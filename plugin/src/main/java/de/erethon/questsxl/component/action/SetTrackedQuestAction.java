@@ -1,5 +1,6 @@
 package de.erethon.questsxl.component.action;
 
+import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.common.script.QConfig;
 import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
@@ -20,7 +21,7 @@ import de.erethon.questsxl.quest.QQuest;
 public class SetTrackedQuestAction extends QBaseAction {
 
     @QParamDoc(name = "quest", description = "ID of the quest to set as the tracked quest.")
-    private QQuest quest = null;
+    private String questId;
     @QParamDoc(name = "priority", description = "Priority. Higher values equal a higher priority", def = "1")
     private int priority = 0;
 
@@ -28,10 +29,9 @@ public class SetTrackedQuestAction extends QBaseAction {
     @Override
     public void playInternal(Quester quester) {
         if (!conditions(quester)) return;
-        if (quest == null && findTopParent() instanceof QQuest q) {
-            this.quest = q;
-        }
-        execute(quester, (QPlayer player) -> player.setTrackedQuest(quest, priority));
+        QQuest target = questId == null && findTopParent() instanceof QQuest parentQuest
+                ? parentQuest : QuestsXL.get().getQuestManager().getByName(questId);
+        execute(quester, (QPlayer player) -> player.setTrackedQuest(target, priority));
         onFinish(quester);
     }
 
@@ -39,7 +39,8 @@ public class SetTrackedQuestAction extends QBaseAction {
     @Override
     public void load(QConfig cfg) {
         super.load(cfg);
-        quest = cfg.getQuest("event");
+        questId = cfg.getString("quest", "");
+        if (questId.isBlank()) questId = null;
         priority = cfg.getInt("priority", 1);
     }
 }

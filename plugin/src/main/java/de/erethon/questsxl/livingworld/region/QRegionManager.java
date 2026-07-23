@@ -6,6 +6,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.scheduler.BukkitTask;
 
 import javax.annotation.Nullable;
 import java.io.File;
@@ -24,14 +25,20 @@ public class QRegionManager {
     private final List<QRegion> regions = new ArrayList<>();
     private final Set<QRegion> cache = new HashSet<>();
     private RegionInstanceService instanceService;
+    private final BukkitTask cacheCleanTask;
 
     private final Map<UUID, Location> pos1Map = new HashMap<>();
     private final Map<UUID, Location> pos2Map = new HashMap<>();
 
     public QRegionManager(File regionDataFile) {
         regionData = regionDataFile;
-        new CacheCleanTask().runTaskTimer(QuestsXL.get(), 6000, 18000); // 15 min
+        cacheCleanTask = new CacheCleanTask().runTaskTimer(QuestsXL.get(), 6000, 18000); // 15 min
         load();
+    }
+
+    public void shutdown() {
+        cacheCleanTask.cancel();
+        cache.clear();
     }
 
     @Nullable

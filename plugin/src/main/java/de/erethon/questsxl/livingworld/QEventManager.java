@@ -7,12 +7,13 @@ import org.bukkit.scheduler.BukkitRunnable;
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
 public class QEventManager {
 
-    Set<QEvent> events = new HashSet<>();
+    Set<QEvent> events = new LinkedHashSet<>();
     private EventUpdater updater;
 
     public QEventManager() {

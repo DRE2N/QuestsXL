@@ -60,7 +60,7 @@ import { ServerControlPage } from './components/server/ServerControlPage';
 import { UsedFeaturesPanel } from './components/qxl/UsedFeaturesPanel';
 import { VisualWorkspace } from './components/qxl/VisualWorkspace';
 
-const EMPTY_ASSETS: AssetCatalog = { quests: [], events: [], items: [], mobs: [], dialogues: [], hecateClasses: [], hecateTraitlines: [], spellbookSpells: [], spellbookTraits: [], spellbookEffects: [], entityTypes: [], worlds: [], materials: [], attributes: [] };
+const EMPTY_ASSETS: AssetCatalog = { quests: [], events: [], items: [], blocks: [], mobs: [], dialogues: [], hecateClasses: [], hecateTraitlines: [], spellbookSpells: [], spellbookTraits: [], spellbookEffects: [], entityTypes: [], worlds: [], materials: [], attributes: [] };
 
 type GitDirtyFile = { path: string; livePath?: string; deleted?: boolean; updatedAt?: string };
 type GitStatus = {
@@ -74,6 +74,8 @@ type GitStatus = {
   dirtyFiles: GitDirtyFile[];
   lastPushAt?: string;
   lastCommit?: string;
+  lastPullAt?: string;
+  lastPullCommit?: string;
   lastError?: string;
   errors?: CheckMessage[];
   warnings?: CheckMessage[];
@@ -99,6 +101,25 @@ type BatchPublishResult = {
 
 const bufferKey = (type: string, path: string) => `${type}:${path}`;
 const isBufferChanged = (buffer: EditBuffer) => buffer.dirty;
+
+const normalizedPath = (value: string) => value.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+|\/+$/g, '').toLowerCase();
+
+const messagesForFile = (messages: CheckMessage[], type: string, path: string) => {
+  if (!path) return [];
+  const relativePath = normalizedPath(path);
+  const typedPath = normalizedPath(`${type}/${path}`);
+  return messages.filter((message) => {
+    const source = normalizedPath(message.source || (message.location || '').split(/\s+-\s+/, 1)[0]);
+    if (!source) return false;
+    return source === relativePath || source === typedPath || source.endsWith(`/${typedPath}`);
+  });
+};
+
+const scopedMessages = (messages: CheckMessage[], type: string, path: string) => messages.map((message) => ({
+  ...message,
+  source: message.source || `${type}/${path}`,
+  location: message.location && message.location !== 'draft' ? message.location : path
+}));
 
 export default function App() {
   const initialRoute = useMemo(readRouteFromUrl, []);
@@ -135,6 +156,10 @@ export default function App() {
   const changedBuffers = useMemo(() => Object.values(buffers).filter((buffer) => buffer.type !== 'daedalusModels' && isBufferChanged(buffer)), [buffers]);
   const dirtyPaths = useMemo(() => new Set(changedBuffers.filter((buffer) => buffer.type === selectedType).map((buffer) => buffer.path)), [changedBuffers, selectedType]);
   const changedCount = changedBuffers.length;
+  const currentMessages = useMemo(
+    () => messagesForFile(messages, selectedType, selectedPath),
+    [messages, selectedPath, selectedType]
+  );
 
   const loadSession = async () => {
     try {
@@ -411,7 +436,11 @@ export default function App() {
         body: JSON.stringify({ path: target.path, yaml: target.yaml })
       });
       const nextStatus: ContentStatus = result.valid ? 'staged' : 'invalid';
-      const targetMessages = (result.errors || []).map((message) => ({ ...message, location: message.location || target.path }));
+      const targetMessages = messagesForFile(
+        scopedMessages(result.errors || [], target.type, target.path),
+        target.type,
+        target.path
+      );
       allMessages.push(...targetMessages);
       setBuffers((current) => {
         const key = bufferKey(target.type, target.path);
@@ -423,9 +452,10 @@ export default function App() {
         setMessages(targetMessages);
       }
     }
-    if (targets.length > 1 || allMessages.length > 0) {
-      setMessages(allMessages.length > 0 ? allMessages : [{ title: 'Drafts saved', message: `${targets.length} changed file${targets.length === 1 ? '' : 's'} saved as drafts.` }]);
-    }
+    const selectedMessages = messagesForFile(allMessages, selectedType, selectedPath);
+    setMessages(selectedMessages.length > 0
+      ? selectedMessages
+      : [{ title: 'Drafts saved', message: `${targets.length} changed file${targets.length === 1 ? '' : 's'} saved as drafts.`, location: selectedPath }]);
   };
 
   const validate = async () => {
@@ -440,7 +470,9 @@ export default function App() {
       method: 'POST',
       body: JSON.stringify({ path: selectedPath, yaml })
     });
-    const checks = [...(result.errors || []), ...(result.warnings || [])];
+    const checks = messagesForFile(scopedMessages(
+      [...(result.errors || []), ...(result.warnings || [])], selectedType, selectedPath
+    ), selectedType, selectedPath);
     setMessages(checks.length > 0 ? checks : [{ title: 'Validation passed', message: 'No YAML or content validation issues were reported.', location: selectedPath }]);
     const nextStatus: ContentStatus = result.valid ? 'staged' : 'invalid';
     setStatus(nextStatus);
@@ -498,8 +530,11 @@ export default function App() {
         body: JSON.stringify({ items: targets.map((target) => ({ type: target.type, path: target.path, yaml: target.yaml })) })
       });
       const byKey = new Map((result.files || []).map((file) => [bufferKey(file.type, file.path), file]));
-      (result.files || []).forEach((file) => checks.push(...(file.errors || []).map((message) => ({ ...message, location: message.location || file.path }))));
-      (result.reloads || []).forEach((reload) => checks.push(...(reload.errors || []).map((message) => ({ ...message, location: message.location || reload.plugin }))));
+      (result.files || []).forEach((file) => checks.push(...messagesForFile(
+        scopedMessages(file.errors || [], file.type, file.path),
+        file.type,
+        file.path
+      )));
       setBuffers((current) => {
         const next = { ...current };
         for (const target of targets) {
@@ -507,7 +542,11 @@ export default function App() {
           const existing = next[key] || target;
           const file = byKey.get(key);
           if (!file) continue;
-          const targetChecks = (file.errors || []).map((message) => ({ ...message, location: message.location || target.path }));
+          const targetChecks = messagesForFile(
+            scopedMessages(file.errors || [], target.type, target.path),
+            target.type,
+            target.path
+          );
           next[key] = {
             ...existing,
             baseYaml: file.success ? existing.yaml : existing.baseYaml,
@@ -522,9 +561,14 @@ export default function App() {
       const selectedResult = selectedPath ? byKey.get(bufferKey(selectedType, selectedPath)) : undefined;
       if (selectedResult) {
         setStatus(selectedResult.success ? 'published' : 'invalid');
-        setMessages((selectedResult.errors || []).map((message) => ({ ...message, location: message.location || selectedPath })));
+        setMessages(messagesForFile(
+          scopedMessages(selectedResult.errors || [], selectedType, selectedPath),
+          selectedType,
+          selectedPath
+        ));
       }
-      setMessages(checks.length > 0 ? checks : [{ title: 'Publish complete', message: `${targets.length} file${targets.length === 1 ? '' : 's'} published successfully.` }]);
+      const selectedChecks = messagesForFile(checks, selectedType, selectedPath);
+      setMessages(selectedChecks.length > 0 ? selectedChecks : [{ title: 'Publish complete', message: `${targets.length} file${targets.length === 1 ? '' : 's'} published successfully.`, location: selectedPath }]);
       setPublishOpen(false);
       await loadGitStatus();
       if (checks.length > 0 || !result.success) {
@@ -761,11 +805,11 @@ export default function App() {
             : dashboardOpen
             ? <Dashboard types={types} onOpenType={openContentType} onOpenServer={openServer} />
             : <>
-                {structuredContent && messages.length > 0 && (
+                {structuredContent && currentMessages.length > 0 && (
                   <Box p="md" pb={0}>
                     <Paper p="sm" withBorder>
-                      <Stack gap="xs">
-                        {messages.map((message, index) => <CheckMessageCard key={index} message={message} />)}
+                      <Stack gap="xs" className="checkMessageList">
+                        {currentMessages.map((message, index) => <CheckMessageCard key={index} message={message} />)}
                       </Stack>
                     </Paper>
                   </Box>
@@ -794,10 +838,10 @@ export default function App() {
               <UsedFeaturesPanel doc={doc} catalog={catalog} disabled={!canEdit} />
             </Tabs.Panel>
             <Tabs.Panel value="errors" className="tabPanel">
-              <Stack p="sm">
+              <Stack p="sm" className="checkMessageList checkMessageListFill">
                 {doc.parseError && <Paper p="sm" withBorder><Text fw={600} c="red">YAML parse error</Text><Text size="sm">{doc.parseError}</Text></Paper>}
-                {messages.length === 0 && !doc.parseError && <Text c="dimmed">No validation messages.</Text>}
-                {messages.map((message, index) => (
+                {currentMessages.length === 0 && !doc.parseError && <Text c="dimmed">No validation messages for this file.</Text>}
+                {currentMessages.map((message, index) => (
                   <CheckMessageCard key={index} message={message} />
                 ))}
               </Stack>
@@ -871,6 +915,19 @@ export default function App() {
             const result = await api<GitStatus>('/api/git/push', { method: 'POST', body: JSON.stringify({ commitMessage }) });
             setGitStatus(result);
             setMessages(result.errors?.length ? result.errors : [{ title: 'Git push complete', message: result.lastCommit ? `Pushed ${result.lastCommit}` : 'No Git changes needed a commit.', location: result.branch }]);
+            return result;
+          }}
+          onPull={async () => {
+            const result = await api<GitStatus>('/api/git/pull', { method: 'POST', body: '' });
+            setGitStatus(result);
+            if (result.errors?.length) {
+              setMessages(result.errors);
+              return result;
+            }
+            setBuffers({});
+            setMessages([{ title: 'Git pull complete', message: `Server content now matches ${result.branch} at ${result.lastPullCommit || 'the remote head'}.`, location: result.branch }]);
+            setGitOpen(false);
+            window.location.reload();
             return result;
           }}
           onSaveConfig={async (values) => {
@@ -991,18 +1048,21 @@ function UserManagementModal({ opened, onClose, users, onRefresh, onSetRole }: {
   );
 }
 
-function GitExportModal({ opened, onClose, me, status, onRefresh, onPush, onSaveConfig, onClear }: {
+function GitExportModal({ opened, onClose, me, status, onRefresh, onPush, onPull, onSaveConfig, onClear }: {
   opened: boolean;
   onClose: () => void;
   me: WebUser;
   status: GitStatus | null;
   onRefresh: () => Promise<GitStatus | null>;
   onPush: (commitMessage: string) => Promise<GitStatus>;
+  onPull: () => Promise<GitStatus>;
   onSaveConfig: (values: Record<string, string>) => Promise<GitStatus>;
   onClear: () => Promise<GitStatus>;
 }) {
   const [saving, setSaving] = useState(false);
   const [pushing, setPushing] = useState(false);
+  const [pulling, setPulling] = useState(false);
+  const [pullConfirmOpen, setPullConfirmOpen] = useState(false);
   const [commitMessage, setCommitMessage] = useState('');
   const [form, setForm] = useState<Record<string, string>>({});
   const [configOpen, setConfigOpen] = useState(false);
@@ -1046,9 +1106,20 @@ function GitExportModal({ opened, onClose, me, status, onRefresh, onPush, onSave
       setPushing(false);
     }
   };
+  const pull = async () => {
+    setPulling(true);
+    try {
+      const result = await onPull();
+      if (!result.errors?.length) {
+        setPullConfirmOpen(false);
+      }
+    } finally {
+      setPulling(false);
+    }
+  };
 
   return (
-    <Modal opened={opened} onClose={onClose} title="Git export" size="xl">
+    <Modal opened={opened} onClose={onClose} title="Git integration" size="xl">
       <Stack>
         {!status && <Text c="dimmed">Git status is loading.</Text>}
         {status && (
@@ -1065,6 +1136,8 @@ function GitExportModal({ opened, onClose, me, status, onRefresh, onPush, onSave
                 <Text size="sm"><b>Clone:</b> {status.clonePath || 'git-export'}</Text>
                 <Text size="sm"><b>Last push:</b> {status.lastPushAt || 'Never'}</Text>
                 <Text size="sm"><b>Last commit:</b> {status.lastCommit || '-'}</Text>
+                <Text size="sm"><b>Last pull:</b> {status.lastPullAt || 'Never'}</Text>
+                <Text size="sm"><b>Last pulled commit:</b> {status.lastPullCommit || '-'}</Text>
                 {status.lastError && <Text size="sm" c="red"><b>Last error:</b> {status.lastError}</Text>}
               </Stack>
             </Paper>
@@ -1083,6 +1156,7 @@ function GitExportModal({ opened, onClose, me, status, onRefresh, onPush, onSave
                 <Group gap="xs">
                   <Button size="xs" variant="light" onClick={() => void onRefresh()}>Refresh status</Button>
                   {canAdmin && <Button size="xs" variant="subtle" color="red" disabled={!status.dirtyFiles?.length} onClick={() => void onClear()}>Clear queue</Button>}
+                  {canAdmin && <Button size="xs" variant="light" color="red" disabled={!status.configured} onClick={() => setPullConfirmOpen(true)}>Pull changes from Git</Button>}
                   <Button size="xs" disabled={!canPush || !status.configured || !status.dirtyFiles?.length} loading={pushing} onClick={push}>Push changes</Button>
                 </Group>
               </Group>
@@ -1106,7 +1180,7 @@ function GitExportModal({ opened, onClose, me, status, onRefresh, onPush, onSave
                 </Group>
                 <Collapse in={configOpen}>
                   <Stack gap="xs">
-                    <Checkbox label="Enable Git export" checked={form.enabled === 'true'} onChange={(event) => setForm({ ...form, enabled: String(event.currentTarget.checked) })} />
+                    <Checkbox label="Enable Git integration" checked={form.enabled === 'true'} onChange={(event) => setForm({ ...form, enabled: String(event.currentTarget.checked) })} />
                     <TextInput label="Repository URL" value={form.repoUrl || ''} onChange={(event) => setForm({ ...form, repoUrl: event.currentTarget.value })} />
                     <TextInput label="Branch" value={form.branch || ''} onChange={(event) => setForm({ ...form, branch: event.currentTarget.value })} />
                     <PasswordInput label="Token" description="Leave blank to keep the current token unchanged only if the server config already contains one." value={form.token || ''} onChange={(event) => setForm({ ...form, token: event.currentTarget.value })} />
@@ -1121,6 +1195,16 @@ function GitExportModal({ opened, onClose, me, status, onRefresh, onPush, onSave
               </Paper>
             )}
             {[...(status.errors || []), ...(status.warnings || [])].map((message, index) => <CheckMessageCard key={index} message={message} />)}
+            <Modal opened={pullConfirmOpen} onClose={() => !pulling && setPullConfirmOpen(false)} title="Hard reset server content from Git" centered>
+              <Stack>
+                <Text>This permanently replaces all Hermes-managed server content with <Code>{status.branch}</Code> from Git.</Text>
+                <Text size="sm" c="red">Local published changes, queued Git changes, open editor buffers, deleted or untracked managed files, and Hermes drafts will be discarded. This cannot be undone from Hermes.</Text>
+                <Group justify="flex-end">
+                  <Button variant="subtle" disabled={pulling} onClick={() => setPullConfirmOpen(false)}>Cancel</Button>
+                  <Button color="red" loading={pulling} onClick={() => void pull()}>Hard reset from Git</Button>
+                </Group>
+              </Stack>
+            </Modal>
           </>
         )}
       </Stack>

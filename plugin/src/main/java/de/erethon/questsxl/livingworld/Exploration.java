@@ -63,6 +63,20 @@ public class Exploration {
         standaloneExplorables.clear();
     }
 
+    /** Atomically replaces authored exploration definitions after a successful parse/link pass. */
+    public void replaceContent(Collection<ExplorationSet> newSets,
+                               Collection<PointOfInterest> newPointsOfInterest,
+                               Collection<LootChest> newLootChests) {
+        stopVFX();
+        sets.clear();
+        pointsOfInterest.clear();
+        lootChests.clear();
+        standaloneExplorables.clear();
+        sets.addAll(newSets);
+        pointsOfInterest.addAll(newPointsOfInterest);
+        lootChests.addAll(newLootChests);
+    }
+
     public void addSet(ExplorationSet set) {
         if (set != null) {
             sets.add(set);

@@ -6,7 +6,6 @@ import de.erethon.questsxl.common.script.QLocation;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
-import de.erethon.questsxl.common.script.VariableProvider;
 
 import java.util.Map;
 
@@ -24,28 +23,21 @@ import java.util.Map;
                 "  radius: 10"
         }
 )
-public class LocationCondition extends QBaseCondition implements VariableProvider {
+public class LocationCondition extends QBaseCondition {
 
     @QParamDoc(name = "location", description = "The location the player has to be in range of. QLocation", required = true)
     private QLocation location;
     @QParamDoc(name = "range", description = "The radius the player has to be in.", def = "1")
     private double radius;
 
-    private double lastDistance = 0;
-
     @Override
     public boolean checkInternal(Quester quester) {
-        lastDistance = quester.getLocation().distance(location.get(quester.getLocation()));
-        if (lastDistance <= radius) {
+        double distance = quester.getLocation().distance(location.get(quester.getLocation()));
+        publishVariables(Map.of("distance", new QVariable(distance)));
+        if (distance <= radius) {
             return success(quester);
         }
         return fail(quester);
-    }
-
-    /** Exposes %distance% to child actions (onSuccess / onFail). */
-    @Override
-    public Map<String, QVariable> provideVariables(Quester quester) {
-        return Map.of("distance", new QVariable(lastDistance));
     }
 
     @Override

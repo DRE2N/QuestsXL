@@ -6,7 +6,6 @@ import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
-import de.erethon.questsxl.common.script.VariableProvider;
 import de.erethon.questsxl.player.QPlayer;
 import de.erethon.questsxl.livingworld.region.QRegion;
 
@@ -21,32 +20,29 @@ import java.util.Map;
                 "  region: region_id",
         }
 )
-public class RegionCondition extends QBaseCondition implements VariableProvider {
+public class RegionCondition extends QBaseCondition {
 
     @QParamDoc(name = "region", description = "The ID of the region.", required = true)
-    QRegion region;
+    String regionId;
 
     @Override
     public boolean checkInternal(Quester quester) {
         if (!(quester instanceof QPlayer player)) {
-            return check(quester);
+            return fail(quester);
         }
+        QRegion region = QuestsXL.get().getRegionManager().getByID(regionId);
+        if (region == null) return fail(quester);
+        publishVariables(Map.of("region_id", new QVariable(region.getId())));
         if (player.isInRegion(region)) {
             return success(player);
         }
         return fail(player);
     }
 
-    /** Exposes %region_id% to child actions (onSuccess / onFail). */
-    @Override
-    public Map<String, QVariable> provideVariables(Quester quester) {
-        return Map.of("region_id", new QVariable(region != null ? region.getId() : ""));
-    }
-
     @Override
     public void load(QConfig cfg) {
         super.load(cfg);
-        region = QuestsXL.get().getRegionManager().getByID(cfg.getString("region"));
+        regionId = cfg.getString("region");
     }
 
 }

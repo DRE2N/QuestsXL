@@ -5,7 +5,6 @@ import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
-import de.erethon.questsxl.common.script.VariableProvider;
 import de.erethon.questsxl.player.QPlayer;
 
 import java.util.Map;
@@ -20,31 +19,24 @@ import java.util.Map;
                 "  maxTime: 12000",
         }
 )
-public class MinecraftTimeCondition extends QBaseCondition implements VariableProvider {
+public class MinecraftTimeCondition extends QBaseCondition {
 
     @QParamDoc(name = "minTime", description = "The minimum in-game time in ticks (0-24000).", required = true)
     private int minTime;
     @QParamDoc(name = "maxTime", description = "The maximum in-game time in ticks (0-24000).", required = true)
     private int maxTime;
 
-    private long lastTime = 0;
-
     @Override
     public boolean checkInternal(Quester quester) {
         if (!(quester instanceof QPlayer player)) {
             return fail(quester);
         }
-        lastTime = player.getPlayer().getWorld().getTime();
-        if (lastTime >= minTime && lastTime <= maxTime) {
+        long time = player.getPlayer().getWorld().getTime();
+        publishVariables(Map.of("minecraft_time", new QVariable(time)));
+        if (time >= minTime && time <= maxTime) {
             return success(quester);
         }
         return fail(quester);
-    }
-
-    /** Exposes %minecraft_time% to child actions (onSuccess / onFail). */
-    @Override
-    public Map<String, QVariable> provideVariables(Quester quester) {
-        return Map.of("minecraft_time", new QVariable(lastTime));
     }
 
     @Override

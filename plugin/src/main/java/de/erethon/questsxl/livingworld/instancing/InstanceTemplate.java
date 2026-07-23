@@ -3,6 +3,7 @@ package de.erethon.questsxl.livingworld.instancing;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.Blocks;
 import org.bukkit.World;
 import org.bukkit.util.BoundingBox;
 
@@ -24,6 +25,8 @@ public class InstanceTemplate {
      * Only non-air blocks are stored for efficiency.
      */
     private final Map<BlockPos, BlockState> baseBlocks = new HashMap<>();
+    private final Map<Long, Map<BlockPos, BlockState>> baseBlocksByChunk = new HashMap<>();
+    private int indexedBaseBlockCount = -1;
 
     /**
      * Block entities (chests, furnaces, etc.) stored by their position.
@@ -58,6 +61,7 @@ public class InstanceTemplate {
 
         baseBlocks.clear();
         baseBlockEntities.clear();
+        invalidateBlockIndex();
 
         InstanceBlockCapture.captureRegion(world, bounds, baseBlocks, baseBlockEntities);
     }
@@ -79,15 +83,18 @@ public class InstanceTemplate {
             return cached;
         }
 
-        // For blocks not in our map (air blocks), read from world or return air
-        return InstanceBlockCapture.getBlockStateFromWorld(world, pos);
+        // Air is intentionally omitted from the snapshot.
+        return Blocks.AIR.defaultBlockState();
     }
 
     /**
      * Checks if a position is within this template's bounds.
      */
     public boolean containsPosition(BlockPos pos) {
-        return bounds != null && bounds.contains(pos.getX(), pos.getY(), pos.getZ());
+        return bounds != null
+                && pos.getX() >= getMinBlockX() && pos.getX() <= getMaxBlockX()
+                && pos.getY() >= getMinBlockY() && pos.getY() <= getMaxBlockY()
+                && pos.getZ() >= getMinBlockZ() && pos.getZ() <= getMaxBlockZ();
     }
 
     /**
@@ -123,6 +130,26 @@ public class InstanceTemplate {
         return baseBlocks;
     }
 
+    public Map<BlockPos, BlockState> getBaseBlocksInChunk(int chunkX, int chunkZ) {
+        if (indexedBaseBlockCount != baseBlocks.size()) {
+            baseBlocksByChunk.clear();
+            baseBlocks.forEach((pos, state) -> baseBlocksByChunk
+                    .computeIfAbsent(chunkKey(pos.getX() >> 4, pos.getZ() >> 4), ignored -> new HashMap<>())
+                    .put(pos, state));
+            indexedBaseBlockCount = baseBlocks.size();
+        }
+        return baseBlocksByChunk.getOrDefault(chunkKey(chunkX, chunkZ), Map.of());
+    }
+
+    public void invalidateBlockIndex() {
+        indexedBaseBlockCount = -1;
+        baseBlocksByChunk.clear();
+    }
+
+    private long chunkKey(int chunkX, int chunkZ) {
+        return (chunkX & 0xffffffffL) | ((chunkZ & 0xffffffffL) << 32);
+    }
+
     public Map<BlockPos, CompoundTag> getBaseBlockEntities() {
         return baseBlockEntities;
     }
@@ -140,9 +167,9 @@ public class InstanceTemplate {
      */
     public BlockPos getMinPos() {
         return new BlockPos(
-            (int) bounds.getMinX(),
-            (int) bounds.getMinY(),
-            (int) bounds.getMinZ()
+            getMinBlockX(),
+            getMinBlockY(),
+            getMinBlockZ()
         );
     }
 
@@ -151,9 +178,16 @@ public class InstanceTemplate {
      */
     public BlockPos getMaxPos() {
         return new BlockPos(
-            (int) bounds.getMaxX(),
-            (int) bounds.getMaxY(),
-            (int) bounds.getMaxZ()
+            getMaxBlockX(),
+            getMaxBlockY(),
+            getMaxBlockZ()
         );
     }
+
+    public int getMinBlockX() { return (int) Math.floor(bounds.getMinX()); }
+    public int getMinBlockY() { return (int) Math.floor(bounds.getMinY()); }
+    public int getMinBlockZ() { return (int) Math.floor(bounds.getMinZ()); }
+    public int getMaxBlockX() { return (int) Math.floor(bounds.getMaxX()); }
+    public int getMaxBlockY() { return (int) Math.floor(bounds.getMaxY()); }
+    public int getMaxBlockZ() { return (int) Math.floor(bounds.getMaxZ()); }
 }

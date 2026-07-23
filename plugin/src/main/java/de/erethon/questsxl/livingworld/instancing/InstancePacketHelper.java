@@ -1,22 +1,12 @@
 package de.erethon.questsxl.livingworld.instancing;
 
-import io.netty.buffer.Unpooled;
-import it.unimi.dsi.fastutil.shorts.ShortSet;
+import it.unimi.dsi.fastutil.shorts.Short2ObjectLinkedOpenHashMap;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
-import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.protocol.game.ClientboundBlockUpdatePacket;
-import net.minecraft.network.protocol.game.ClientboundForgetLevelChunkPacket;
-import net.minecraft.network.protocol.game.ClientboundLevelChunkWithLightPacket;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.level.ChunkPos;
 import net.minecraft.world.level.block.state.BlockState;
-import net.minecraft.world.level.chunk.LevelChunk;
-import net.minecraft.world.level.lighting.LevelLightEngine;
-import org.bukkit.Bukkit;
-import org.bukkit.World;
-import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.craftbukkit.entity.CraftPlayer;
 import org.bukkit.entity.Player;
 
@@ -44,53 +34,6 @@ public class InstancePacketHelper {
     public static void sendBlockUpdate(Player player, org.bukkit.Location location, BlockState state) {
         BlockPos pos = new BlockPos(location.getBlockX(), location.getBlockY(), location.getBlockZ());
         sendBlockUpdate(player, pos, state);
-    }
-
-    /**
-     * Refreshes a chunk for a player by sending forget + resend.
-     * This forces the client to request the chunk again, allowing packet interception.
-     *
-     * @param player The player
-     * @param world The world
-     * @param chunkX Chunk X coordinate
-     * @param chunkZ Chunk Z coordinate
-     */
-    public static void refreshChunk(Player player, World world, int chunkX, int chunkZ) {
-        ServerPlayer serverPlayer = ((CraftPlayer) player).getHandle();
-        ServerLevel level = ((CraftWorld) world).getHandle();
-
-        // Send forget packet
-        ChunkPos chunkPos = new ChunkPos(chunkX, chunkZ);
-        ClientboundForgetLevelChunkPacket forgetPacket = new ClientboundForgetLevelChunkPacket(chunkPos);
-        serverPlayer.connection.send(forgetPacket);
-
-        // Re-send the chunk data
-        // Schedule this to happen after a tick to ensure the forget is processed
-        Bukkit.getScheduler().runTaskLater(
-                de.erethon.questsxl.QuestsXL.get(),
-                () -> sendChunk(player, world, chunkX, chunkZ),
-                1L
-        );
-    }
-
-    /**
-     * Sends a full chunk packet to a player.
-     */
-    public static void sendChunk(Player player, World world, int chunkX, int chunkZ) {
-        ServerPlayer serverPlayer = ((CraftPlayer) player).getHandle();
-        ServerLevel level = ((CraftWorld) world).getHandle();
-
-        LevelChunk chunk = level.getChunk(chunkX, chunkZ);
-        LevelLightEngine lightEngine = level.getLightEngine();
-
-        ClientboundLevelChunkWithLightPacket packet = new ClientboundLevelChunkWithLightPacket(
-                chunk,
-                lightEngine,
-                null, // sky light bits
-                null  // block light bits
-        );
-
-        serverPlayer.connection.send(packet);
     }
 
     /**
@@ -136,8 +79,8 @@ public class InstancePacketHelper {
             java.util.List<java.util.Map.Entry<BlockPos, BlockState>> updates
     ) {
         // Create and send ClientboundSectionBlocksUpdatePacket
-        short[] positions = new short[updates.size()];
-        BlockState[] states = new BlockState[updates.size()];
+        Short2ObjectLinkedOpenHashMap<BlockState> statesByPosition =
+                new Short2ObjectLinkedOpenHashMap<>(updates.size());
 
         for (int i = 0; i < updates.size(); i++) {
             var entry = updates.get(i);
@@ -147,16 +90,20 @@ public class InstancePacketHelper {
             int localX = pos.getX() & 15;
             int localY = pos.getY() & 15;
             int localZ = pos.getZ() & 15;
-            positions[i] = (short) (localX << 8 | localZ << 4 | localY);
-            states[i] = entry.getValue();
+            short localPosition = (short) (localX << 8 | localZ << 4 | localY);
+            statesByPosition.put(localPosition, entry.getValue());
         }
 
         net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket packet =
-                new net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket(
-                        sectionPos, ShortSet.of(positions), states
-                );
+                createSectionBlocksUpdatePacket(sectionPos, statesByPosition);
 
         player.connection.send(packet);
+    }
+
+    static net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket createSectionBlocksUpdatePacket(
+            SectionPos sectionPos, Short2ObjectLinkedOpenHashMap<BlockState> statesByPosition) {
+        return new net.minecraft.network.protocol.game.ClientboundSectionBlocksUpdatePacket(
+                sectionPos, statesByPosition);
     }
 
     /**

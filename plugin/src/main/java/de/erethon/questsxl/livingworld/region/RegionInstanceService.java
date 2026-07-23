@@ -178,19 +178,18 @@ public class RegionInstanceService implements Listener {
             if (current != null && current.getTemplate().getId().equals(templateId)) {
                 return; // Already in this instance
             }
-            // Leave current instance before entering new one
-            instanceManager.leaveInstance(qPlayer);
         }
 
-        try {
-            QuestsXL.log("[RegionInstanceService] Player " + qPlayer.getPlayer().getName() +
-                        " entering instance for region " + region.getId());
-            instanceManager.enterInstance(qPlayer, templateId);
+        QuestsXL.log("[RegionInstanceService] Player " + qPlayer.getPlayer().getName() +
+                    " entering instance for region " + region.getId());
+        instanceManager.enterInstance(qPlayer, templateId).whenComplete((instance, error) -> {
+            if (error != null) {
+                QuestsXL.log("[RegionInstanceService] Error entering instance for region "
+                        + region.getId() + ": " + error.getMessage());
+                return;
+            }
             currentRegionInstance.put(qPlayer.getPlayer().getUniqueId(), templateId);
-        } catch (Exception e) {
-            QuestsXL.log("[RegionInstanceService] Error entering instance for region " + region.getId() + ": " + e.getMessage());
-            e.printStackTrace();
-        }
+        });
     }
 
     /**

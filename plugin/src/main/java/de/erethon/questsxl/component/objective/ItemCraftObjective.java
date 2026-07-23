@@ -7,7 +7,6 @@ import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.script.QTranslatable;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
-import de.erethon.questsxl.common.script.VariableProvider;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
 import org.bukkit.event.inventory.CraftItemEvent;
@@ -23,30 +22,23 @@ import java.util.Map;
                 "  item: 'erethon:fancy_sword' # Needs to be quoted due to the colon."
         }
 )
-public class ItemCraftObjective extends QBaseObjective<CraftItemEvent> implements VariableProvider {
+public class ItemCraftObjective extends QBaseObjective<CraftItemEvent> {
 
     @QParamDoc(name = "item", description = "The key of the item that needs to be crafted. Hephaestus. Same as in /give")
     private NamespacedKey id;
 
-    private int lastProgress = 0;
-
     @Override
     public void check(ActiveObjective active, CraftItemEvent e) {
         Player player = (Player) e.getWhoClicked();
+        var eventPlayer = getRelevantPlayer(active, player);
+        if (eventPlayer == null) return;
         HItemStack item = plugin.getItemLibrary().get(e.getRecipe().getResult());
-        if (conditions(player) && item.getItem().getKey().equals(id)) {
-            lastProgress = active.getProgress() + 1;
-            checkCompletion(active, this, plugin.getDatabaseManager().getCurrentPlayer(player));
+        if (item != null && item.getItem() != null && conditions(eventPlayer, eventPlayer) && item.getItem().getKey().equals(id)) {
+            setRuntimeVariables(active, Map.of(
+                    "progress", new QVariable(active.getProgress() + 1),
+                    "goal", new QVariable(progressGoal)));
+            checkCompletion(active, this, eventPlayer);
         }
-    }
-
-    /** Exposes %progress% and %goal% to child actions (onComplete / onProgress). */
-    @Override
-    public Map<String, QVariable> provideVariables(Quester quester) {
-        return Map.of(
-                "progress", new QVariable(lastProgress),
-                "goal", new QVariable(progressGoal)
-        );
     }
 
     @Override

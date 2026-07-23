@@ -1,0 +1,17 @@
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: hermes-web
+  namespace: erethon
+spec:
+  rules:
+    - host: hermes.example.erethon.de
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: hermes-web
+                port:
+                  name: http

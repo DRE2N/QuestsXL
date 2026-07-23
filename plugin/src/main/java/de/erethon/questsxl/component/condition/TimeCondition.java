@@ -1,18 +1,23 @@
 package de.erethon.questsxl.component.condition;
 
-import de.erethon.bedrock.misc.NumberUtil;
 import de.erethon.questsxl.common.script.QConfig;
 import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
-import de.erethon.questsxl.common.script.VariableProvider;
+import de.erethon.questsxl.content.ComponentNode;
+import de.erethon.questsxl.content.ComponentValidationContributor;
+import de.erethon.questsxl.content.ContentDiagnostic;
+import de.erethon.questsxl.content.ContentValidator;
+import de.erethon.questsxl.content.DiagnosticSeverity;
 
-import java.text.SimpleDateFormat;
-import java.util.Date;
-import java.util.HashMap;
+import java.time.DateTimeException;
+import java.time.LocalTime;
+import java.time.ZoneId;
 import java.util.Map;
+import java.util.Set;
 import java.util.TimeZone;
+import java.util.List;
 
 @QLoadableDoc(
         value = "time",
@@ -27,9 +32,11 @@ import java.util.TimeZone;
                 "  timeZone: ECT"
         }
 )
-public class TimeCondition extends QBaseCondition implements VariableProvider {
+public class TimeCondition extends QBaseCondition implements ComponentValidationContributor {
 
-    SimpleDateFormat dateFormat = new SimpleDateFormat("HH,mm");
+    private static final Set<String> LEGACY_TIME_ZONE_IDS = Set.of(TimeZone.getAvailableIDs());
+
+    private ZoneId zoneId = resolveZoneId("ECT");
 
     @QParamDoc(name = "minHour", description = "The minimum hour.")
     int minHour;
@@ -40,33 +47,22 @@ public class TimeCondition extends QBaseCondition implements VariableProvider {
     @QParamDoc(name = "maxMinute", description = "The maximum minute.")
     int maxMinute;
 
-    private int lastHour = 0;
-    private int lastMinute = 0;
-
     @Override
     public boolean checkInternal(Quester quester) {
-        String[] formatted = dateFormat.format(new Date()).split(",");
-        lastHour = NumberUtil.parseInt(formatted[0]);
-        lastMinute = NumberUtil.parseInt(formatted[1]);
-        if (lastHour > maxHour || lastHour < minHour) {
+        LocalTime now = LocalTime.now(zoneId);
+        int hour = now.getHour();
+        int minute = now.getMinute();
+        publishVariables(Map.of("time_hour", new QVariable(hour), "time_minute", new QVariable(minute)));
+        if (hour > maxHour || hour < minHour) {
             return fail(quester);
         }
-        if (lastHour == minHour && lastMinute < minMinute) {
+        if (hour == minHour && minute < minMinute) {
             return fail(quester);
         }
-        if (lastHour == maxHour && lastMinute > maxMinute) {
+        if (hour == maxHour && minute > maxMinute) {
             return fail(quester);
         }
         return success(quester);
-    }
-
-    /** Exposes %time_hour% and %time_minute% to child actions (onSuccess / onFail). */
-    @Override
-    public Map<String, QVariable> provideVariables(Quester quester) {
-        Map<String, QVariable> vars = new HashMap<>();
-        vars.put("time_hour", new QVariable(lastHour));
-        vars.put("time_minute", new QVariable(lastMinute));
-        return vars;
     }
 
     @Override
@@ -77,7 +73,35 @@ public class TimeCondition extends QBaseCondition implements VariableProvider {
         maxHour = cfg.getInt("maxHour");
         maxMinute = cfg.getInt("maxMinute");
         String timeZone = cfg.getString("timeZone", "ECT");
-        dateFormat.setTimeZone(TimeZone.getTimeZone(timeZone));
+        zoneId = resolveZoneId(timeZone);
     }
 
+    static ZoneId resolveZoneId(String configuredId) {
+        String id = configuredId == null ? "" : configuredId.trim();
+        if (id.isEmpty()) throw new IllegalArgumentException("timeZone must not be empty");
+        try {
+            return ZoneId.of(id, ZoneId.SHORT_IDS);
+        } catch (DateTimeException modernIdFailure) {
+            if (LEGACY_TIME_ZONE_IDS.contains(id)) {
+                return TimeZone.getTimeZone(id).toZoneId();
+            }
+            throw new IllegalArgumentException("Unknown time-zone ID: " + id, modernIdFailure);
+        }
+    }
+
+    @Override
+    public List<ContentValidator<ComponentNode>> contentValidators() {
+        return List.of((node, context, diagnostics) -> {
+            String configured = node.parameter("timeZone");
+            if (configured == null) return; // Runtime default ECT is supported.
+            try {
+                resolveZoneId(configured);
+            } catch (IllegalArgumentException exception) {
+                diagnostics.accept(new ContentDiagnostic("QXL-INVALID-TIME-ZONE", DiagnosticSeverity.ERROR,
+                        exception.getMessage(), "Use an IANA zone such as Europe/Berlin or a supported legacy ID.",
+                        node.source().kind(), node.source().id(), node.source().path(),
+                        node.path() + ".timeZone", null, null, node.type(), configured));
+            }
+        });
+    }
 }

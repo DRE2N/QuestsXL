@@ -27,6 +27,7 @@ import de.erethon.questsxl.livingworld.QEventDao.EventObjectiveProgressData;
 import de.erethon.questsxl.livingworld.QEventDao.EventStateData;
 import de.erethon.questsxl.quest.ActiveQuest;
 import de.erethon.questsxl.quest.QQuest;
+import de.erethon.questsxl.runtime.KeyedOperationQueue;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -49,6 +50,7 @@ public class QDatabaseManager extends EDatabaseManager {
 
     private final Map<UUID, QPlayer> uuidqPlayerMap = new ConcurrentHashMap<>();
     private final Map<UUID, QPlayer> minecraftUUIDtoQPlayerMap = new ConcurrentHashMap<>();
+    private final KeyedOperationQueue<String> operations;
 
     private final QPlayerDao playerDao;
     private final QEventDao eventDao;
@@ -64,6 +66,33 @@ public class QDatabaseManager extends EDatabaseManager {
         playerDao = getDao(QPlayerDao.class);
         eventDao = getDao(QEventDao.class);
         instanceDao = getDao(InstanceDao.class);
+        operations = new KeyedOperationQueue<>(asyncExecutor);
+    }
+
+    private CompletableFuture<Void> enqueueWrite(String key, Runnable write) {
+        return operations.enqueue(key, write);
+    }
+
+    private <T> CompletableFuture<T> afterWrites(String key, java.util.function.Supplier<T> read) {
+        return operations.afterPending(key, read);
+    }
+
+    private String persistenceKey(ObjectiveHolder holder) {
+        if (holder instanceof QPlayer player) return characterKey(player.getCharacterId());
+        if (holder instanceof QEvent event) return "event:" + event.getId();
+        return "holder:" + holder.getUniqueId();
+    }
+
+    private String characterKey(UUID characterId) {
+        return "character:" + characterId;
+    }
+
+    public <T> CompletableFuture<T> submitCharacterOperation(UUID characterId, java.util.function.Supplier<T> operation) {
+        return operations.enqueue(characterKey(characterId), operation);
+    }
+
+    public <T> CompletableFuture<T> submitGlobalOperation(String namespace, java.util.function.Supplier<T> operation) {
+        return operations.enqueue("global:" + namespace, operation);
     }
 
     @Override
@@ -340,6 +369,21 @@ public class QDatabaseManager extends EDatabaseManager {
             QuestsXL.log("Applied migration 7: Apartment template chunks");
         }
 
+        if (currentVersion < 8) {
+            QuestsXL.log("Applying migration 8: Reliable instance metadata and virtual drops");
+
+            handle.execute("ALTER TABLE q_instance_templates ADD COLUMN IF NOT EXISTS rentable BOOLEAN NOT NULL DEFAULT FALSE");
+            handle.execute("ALTER TABLE q_character_instances ADD COLUMN IF NOT EXISTS dropped_items BYTEA");
+            handle.execute("""
+                UPDATE q_instance_templates
+                SET rentable = TRUE
+                WHERE template_id IN (SELECT DISTINCT template_id FROM q_apartment_rentals)
+            """);
+
+            handle.execute("INSERT INTO q_schema_version (version) VALUES (8)");
+            QuestsXL.log("Applied migration 8: Reliable instance metadata and virtual drops");
+        }
+
         QuestsXL.log("Database schema is up to date");
     }
 
@@ -448,9 +492,13 @@ public class QDatabaseManager extends EDatabaseManager {
     }
 
     public CompletableFuture<Void> saveObjectiveProgress(ActiveObjective activeObjective) {
-        return CompletableFuture.runAsync(() -> {
+        String serializedObjectiveData = serializeObjectiveData(activeObjective);
+        int savedProgress = activeObjective.getProgress();
+        boolean savedCompleted = activeObjective.isCompleted();
+        var holder = activeObjective.getHolder();
+        String writeKey = persistenceKey(holder);
+        return enqueueWrite(writeKey, () -> {
             try {
-                var holder = activeObjective.getHolder();
                 var completable = activeObjective.getCompletable();
                 var stage = activeObjective.getStage();
                 var objective = activeObjective.getObjective();
@@ -458,11 +506,8 @@ public class QDatabaseManager extends EDatabaseManager {
                 String objectiveId = generateObjectiveId(objective, stage);
                 String objectiveType = QRegistries.OBJECTIVES.getId(objective.getClass());
 
-                String objectiveData = serializeObjectiveData(activeObjective);
-
                 if (holder instanceof QPlayer qPlayer) {
-                    UUID characterId = getCurrentCharacterId(qPlayer.getPlayer());
-                    if (characterId == null) return;
+                    UUID characterId = qPlayer.getCharacterId();
 
                     String completableType = getCompletableType(completable);
                     String completableId = getCompletableId(completable);
@@ -474,9 +519,9 @@ public class QDatabaseManager extends EDatabaseManager {
                         stage.getId(),
                         objectiveId,
                         objectiveType,
-                        activeObjective.getProgress(),
-                        activeObjective.isCompleted(),
-                        objectiveData
+                        savedProgress,
+                        savedCompleted,
+                        serializedObjectiveData
                     );
                 } else if (holder instanceof QEvent event) {
                     eventDao.saveEventObjective(
@@ -484,49 +529,55 @@ public class QDatabaseManager extends EDatabaseManager {
                         stage.getId(),
                         objectiveId,
                         objectiveType,
-                        activeObjective.getProgress(),
-                        activeObjective.isCompleted(),
-                        objectiveData
+                        savedProgress,
+                        savedCompleted,
+                        serializedObjectiveData
                     );
                 }
             } catch (Exception e) {
                 QuestsXL.log("Failed to save objective progress: " + e.getMessage());
                 e.printStackTrace();
             }
-        }, asyncExecutor);
+        });
     }
 
     public CompletableFuture<Void> loadObjectivesForCompletable(ObjectiveHolder holder, Completable completable) {
-        return CompletableFuture.runAsync(() -> {
+        return afterWrites(persistenceKey(holder), () -> {
+            java.util.List<ObjectiveRestoreData> restores = new java.util.ArrayList<>();
             try {
                 if (holder instanceof QPlayer qPlayer) {
-                    UUID characterId = getCurrentCharacterId(qPlayer.getPlayer());
-                    if (characterId == null) return;
+                    UUID characterId = qPlayer.getCharacterId();
 
                     String completableType = getCompletableType(completable);
                     String completableId = getCompletableId(completable);
 
                     var objectives = playerDao.getCharacterObjectivesForCompletable(characterId, completableType, completableId);
                     for (var objData : objectives) {
-                        restoreActiveObjective(holder, completable, objData.stageId, objData.objectiveId, objData.objectiveType, objData.progress, objData.completed, objData.objectiveData);
+                        restores.add(new ObjectiveRestoreData(objData.stageId, objData.objectiveId, objData.objectiveType,
+                                objData.progress, objData.completed, objData.objectiveData));
                     }
                 } else if (holder instanceof QEvent event) {
                     var objectives = eventDao.getEventObjectives(event.getId());
                     for (var objData : objectives) {
-                        restoreActiveObjective(holder, completable, objData.stageId, objData.objectiveId, objData.objectiveType, objData.progress, objData.completed, objData.objectiveData);
+                        restores.add(new ObjectiveRestoreData(objData.stageId, objData.objectiveId, objData.objectiveType,
+                                objData.progress, objData.completed, objData.objectiveData));
                     }
                 }
             } catch (Exception e) {
                 QuestsXL.log("Failed to load objective progress: " + e.getMessage());
                 e.printStackTrace();
             }
-        }, asyncExecutor);
+            return restores;
+        }).thenCompose(restores -> CompletableFuture.allOf(restores.stream()
+                .map(data -> restoreActiveObjective(holder, completable, data.stageId(), data.objectiveId(),
+                        data.objectiveType(), data.progress(), data.completed(), data.objectiveData()))
+                .toArray(CompletableFuture[]::new)));
     }
 
     public CompletableFuture<Void> removeObjectiveProgress(ActiveObjective activeObjective) {
-        return CompletableFuture.runAsync(() -> {
+        var holder = activeObjective.getHolder();
+        return enqueueWrite(persistenceKey(holder), () -> {
             try {
-                var holder = activeObjective.getHolder();
                 var completable = activeObjective.getCompletable();
                 var stage = activeObjective.getStage();
                 var objective = activeObjective.getObjective();
@@ -534,8 +585,7 @@ public class QDatabaseManager extends EDatabaseManager {
                 String objectiveId = generateObjectiveId(objective, stage);
 
                 if (holder instanceof QPlayer qPlayer) {
-                    UUID characterId = getCurrentCharacterId(qPlayer.getPlayer());
-                    if (characterId == null) return;
+                    UUID characterId = qPlayer.getCharacterId();
 
                     String completableType = getCompletableType(completable);
                     String completableId = getCompletableId(completable);
@@ -548,16 +598,12 @@ public class QDatabaseManager extends EDatabaseManager {
                 QuestsXL.log("Failed to remove objective progress: " + e.getMessage());
                 e.printStackTrace();
             }
-        }, asyncExecutor);
+        });
     }
 
     public CompletableFuture<Void> savePlayerData(QPlayer qPlayer) {
-        return CompletableFuture.runAsync(() -> {
-            UUID characterId = getCurrentCharacterId(qPlayer.getPlayer());
-            if (characterId == null) {
-                QuestsXL.log("Could not save data for player " + qPlayer.getPlayer().getName() + " - no character selected.");
-                return;
-            }
+        UUID characterId = qPlayer.getCharacterId();
+        return enqueueWrite(characterKey(characterId), () -> {
 
             for (var entry : qPlayer.getActiveQuests().entrySet()) {
                 var activeQuest = entry.getKey();
@@ -581,15 +627,12 @@ public class QDatabaseManager extends EDatabaseManager {
                 playerDao.saveExplorationData(characterId, explorationJson);
             }
             QuestsXL.log("Saved data for player " + qPlayer.getPlayer().getName() + " (Character ID: " + characterId + ")");
-        }, asyncExecutor);
+        });
     }
 
     public CompletableFuture<Void> loadPlayerData(QPlayer qPlayer) {
-        return CompletableFuture.supplyAsync(() -> {
-            UUID characterId = getCurrentCharacterId(qPlayer.getPlayer());
-            if (characterId == null) {
-                return null;
-            }
+        UUID characterId = qPlayer.getCharacterId();
+        return afterWrites(characterKey(characterId), () -> {
 
             // Load basic data synchronously
             var activeQuests = playerDao.getActiveQuests(characterId);
@@ -598,63 +641,57 @@ public class QDatabaseManager extends EDatabaseManager {
             var explorationData = playerDao.getExplorationData(characterId);
 
             return new Object[] { characterId, activeQuests, completedQuests, scores, explorationData };
-        }, asyncExecutor).thenCompose(data -> {
+        }).thenCompose(data -> {
             if (data == null) {
                 return CompletableFuture.completedFuture(null);
             }
 
-            UUID characterId = (UUID) data[0];
+            UUID loadedCharacterId = (UUID) data[0];
             var activeQuests = (java.util.List<ActiveQuestData>) data[1];
             var completedQuests = (java.util.List<CompletedQuestData>) data[2];
             var scores = (java.util.List<ScoreData>) data[3];
             var explorationData = (java.util.Optional<String>) data[4];
 
-            // Process completed quests and scores first (no async dependencies)
-            for (var questData : completedQuests) {
-                var quest = QuestsXL.get().getQuestManager().getByName(questData.questId);
-                if (quest != null) {
-                    qPlayer.getCompletedQuests().put(quest, questData.completedAt);
-                }
-            }
-
-            for (var scoreData : scores) {
-                qPlayer.getScores().put(scoreData.scoreName, scoreData.scoreValue);
-            }
-
-            // Load exploration data
-            if (explorationData.isPresent() && !explorationData.get().isEmpty()) {
-                try {
-                    String jsonString = explorationData.get();
-                    if (!jsonString.equals("JsonObject") && jsonString.startsWith("{") && jsonString.endsWith("}")) {
-                        var json = com.google.gson.JsonParser.parseString(jsonString).getAsJsonObject();
-                        qPlayer.setExplorer(PlayerExplorer.fromJson(qPlayer, json));
-                    } else {
-                        QuestsXL.log("Invalid exploration data format for character " + characterId + ": " + jsonString);
-                        qPlayer.setExplorer(new PlayerExplorer(qPlayer));
-                    }
-                } catch (Exception e) {
-                    QuestsXL.log("Failed to load exploration data for character " + characterId + ": " + e.getMessage());
-                    e.printStackTrace();
-                    qPlayer.setExplorer(new PlayerExplorer(qPlayer));
-                }
-            } else {
-                qPlayer.setExplorer(new PlayerExplorer(qPlayer));
-            }
-
-            // Load active quests and their objectives asynchronously without blocking
             List<CompletableFuture<Void>> questLoadFutures = new ArrayList<>();
-            for (var questData : activeQuests) {
-                var quest = QuestsXL.get().getQuestManager().getByName(questData.questId);
-                if (quest != null) {
-                    var activeQuest = new ActiveQuest(qPlayer, quest, questData.currentStage);
-                    qPlayer.getActiveQuests().put(activeQuest, questData.startedAt);
-                    // Don't block! Add to list of futures instead
-                    questLoadFutures.add(loadObjectivesForCompletable(qPlayer, quest));
+            return de.erethon.questsxl.runtime.MainThreadExecutor.submit(() -> {
+                if (qPlayer.isClosed()) return;
+                for (var questData : completedQuests) {
+                    var quest = QuestsXL.get().getQuestManager().getByName(questData.questId);
+                    if (quest != null) {
+                        qPlayer.getCompletedQuests().put(quest, questData.completedAt);
+                    }
                 }
-            }
 
-            // Wait for all quest objectives to load without blocking the thread pool
-            return CompletableFuture.allOf(questLoadFutures.toArray(new CompletableFuture[0]));
+                for (var scoreData : scores) {
+                    qPlayer.getScores().put(scoreData.scoreName, scoreData.scoreValue);
+                }
+
+                PlayerExplorer restoredExplorer = new PlayerExplorer(qPlayer);
+                if (explorationData.isPresent() && !explorationData.get().isEmpty()) {
+                    try {
+                        String jsonString = explorationData.get();
+                        if (!jsonString.equals("JsonObject") && jsonString.startsWith("{") && jsonString.endsWith("}")) {
+                            restoredExplorer = PlayerExplorer.fromJson(qPlayer,
+                                    com.google.gson.JsonParser.parseString(jsonString).getAsJsonObject());
+                        } else {
+                            QuestsXL.log("Invalid exploration data format for character " + loadedCharacterId + ": " + jsonString);
+                        }
+                    } catch (Exception e) {
+                        QuestsXL.log("Failed to load exploration data for character " + loadedCharacterId + ": " + e.getMessage());
+                    }
+                }
+                qPlayer.setExplorer(restoredExplorer);
+
+                for (var questData : activeQuests) {
+                    var quest = QuestsXL.get().getQuestManager().getByName(questData.questId);
+                    if (quest != null) {
+                        var activeQuest = new ActiveQuest(qPlayer, quest, questData.currentStage);
+                        qPlayer.getActiveQuests().put(activeQuest, questData.startedAt);
+                        questLoadFutures.add(loadObjectivesForCompletable(qPlayer, quest));
+                    }
+                }
+            }).thenCompose(ignored -> CompletableFuture.allOf(
+                    questLoadFutures.toArray(new CompletableFuture[0])));
         });
     }
 
@@ -671,6 +708,23 @@ public class QDatabaseManager extends EDatabaseManager {
         if (characterId == null) {
             return null;
         }
+        List<UUID> staleCharacterIds = new ArrayList<>();
+        for (var entry : uuidqPlayerMap.entrySet()) {
+            if (!entry.getKey().equals(characterId)
+                    && entry.getValue().getPlayer().getUniqueId().equals(player.getUniqueId())) {
+                if (QuestsXL.get().getInteractionManager() != null) {
+                    QuestsXL.get().getInteractionManager().onPlayerLeave(entry.getValue());
+                }
+                staleCharacterIds.add(entry.getKey());
+            }
+        }
+        for (UUID staleCharacterId : staleCharacterIds) {
+            QPlayer stale = uuidqPlayerMap.remove(staleCharacterId);
+            if (stale != null) {
+                stale.saveToDatabase();
+                de.erethon.questsxl.runtime.MainThreadExecutor.execute(stale::close);
+            }
+        }
         QPlayer existing = uuidqPlayerMap.get(characterId);
         if (existing != null) {
             return existing;
@@ -679,9 +733,13 @@ public class QDatabaseManager extends EDatabaseManager {
         // Create outside of computeIfAbsent to avoid deadlock
         // The QPlayer constructor calls loadFromDatabase which may trigger other code
         // that tries to access this same map, causing a deadlock in computeIfAbsent
-        QPlayer newPlayer = new QPlayer(player);
+        QPlayer newPlayer = new QPlayer(player, characterId);
         QPlayer result = uuidqPlayerMap.putIfAbsent(characterId, newPlayer);
-        return result != null ? result : newPlayer;
+        if (result != null) {
+            newPlayer.close();
+            return result;
+        }
+        return newPlayer;
     }
 
     public QPlayer getCurrentPlayerByUUID(UUID playerUUID) {
@@ -700,9 +758,13 @@ public class QDatabaseManager extends EDatabaseManager {
      * This ensures stale player references are not kept around.
      */
     public void removePlayer(Player player) {
-        UUID characterId = getCurrentCharacterId(player);
-        if (characterId != null) {
-            uuidqPlayerMap.remove(characterId);
+        List<UUID> ownedCharacters = uuidqPlayerMap.entrySet().stream()
+                .filter(entry -> entry.getValue().getPlayer().getUniqueId().equals(player.getUniqueId()))
+                .map(Map.Entry::getKey)
+                .toList();
+        for (UUID characterId : ownedCharacters) {
+            QPlayer removed = uuidqPlayerMap.remove(characterId);
+            if (removed != null) de.erethon.questsxl.runtime.MainThreadExecutor.execute(removed::close);
         }
     }
 
@@ -711,10 +773,16 @@ public class QDatabaseManager extends EDatabaseManager {
      * This should be called during plugin reload to ensure fresh player instances are created.
      */
     public void clearPlayers() {
+        for (QPlayer player : uuidqPlayerMap.values()) {
+            de.erethon.questsxl.runtime.MainThreadExecutor.execute(player::close);
+        }
         uuidqPlayerMap.clear();
     }
 
     private String generateObjectiveId(QObjective<?> objective, QStage stage) {
+        if (objective.componentPath() != null && !objective.componentPath().equals(objective.id())) {
+            return "stages." + stage.getId() + "." + objective.componentPath();
+        }
         String objectiveKey = findObjectiveKeyInStage(objective, stage);
         if (objectiveKey != null) {
             return objectiveKey;
@@ -812,11 +880,15 @@ public class QDatabaseManager extends EDatabaseManager {
 
     private String serializeObjectiveData(ActiveObjective activeObjective) {
         com.google.gson.JsonObject json = new com.google.gson.JsonObject();
+        json.addProperty("schema_version", 2);
+        json.addProperty("activation_id", activeObjective.getActivationId().toString());
+        json.addProperty("component_path", activeObjective.getComponentPath());
+        json.add("component_state", activeObjective.serializeRuntimeState());
         json.addProperty("created_at", System.currentTimeMillis());
         return json.toString();
     }
 
-    private void restoreActiveObjective(ObjectiveHolder holder, Completable completable, int stageId, String objectiveId, String objectiveType, int progress, boolean completed, String objectiveData) {
+    private CompletableFuture<Void> restoreActiveObjective(ObjectiveHolder holder, Completable completable, int stageId, String objectiveId, String objectiveType, int progress, boolean completed, String objectiveData) {
         try {
             var stage = completable.getStages().stream()
                 .filter(s -> s.getId() == stageId)
@@ -825,28 +897,50 @@ public class QDatabaseManager extends EDatabaseManager {
 
             if (stage == null) {
                 QuestsXL.log("Could not find stage " + stageId + " for completable " + getCompletableId(completable));
-                return;
+                return CompletableFuture.completedFuture(null);
             }
 
             QObjective<?> matchingObjective = findObjectiveByConfigKey(stage, objectiveId, objectiveType);
 
             if (matchingObjective == null) {
                 QuestsXL.log("Could not find matching objective with ID '" + objectiveId + "' of type " + objectiveType + " in stage " + stageId);
-                return;
+                return CompletableFuture.completedFuture(null);
             }
 
-            ActiveObjective activeObjective = new ActiveObjective(holder, completable, stage, matchingObjective);
-            activeObjective.setProgress(progress);
-            activeObjective.setCompleted(completed);
-
-            holder.addObjective(activeObjective);
-            QuestsXL.get().getObjectiveEventManager().register(activeObjective);
-
-            QuestsXL.log("Restored objective: " + objectiveType + " (ID: " + objectiveId + ") with progress " + progress + "/" + (completed ? "completed" : "active"));
+            com.google.gson.JsonObject serialized = parseObjectiveData(objectiveData);
+            java.util.UUID activationId = serialized.has("activation_id")
+                    ? java.util.UUID.fromString(serialized.get("activation_id").getAsString())
+                    : java.util.UUID.randomUUID();
+            com.google.gson.JsonObject state = serialized.has("component_state") && serialized.get("component_state").isJsonObject()
+                    ? serialized.getAsJsonObject("component_state") : new com.google.gson.JsonObject();
+            return de.erethon.questsxl.runtime.MainThreadExecutor.submit(() -> {
+                ActiveObjective activeObjective = ActiveObjective.restoring(holder, completable, stage, matchingObjective, activationId);
+                activeObjective.setProgress(progress);
+                activeObjective.setCompleted(completed);
+                holder.addObjective(activeObjective);
+                activeObjective.resume(state);
+                QuestsXL.get().getObjectiveEventManager().register(activeObjective);
+                QuestsXL.log("Restored objective: " + objectiveType + " (ID: " + objectiveId + ") with progress " + progress + "/" + (completed ? "completed" : "active"));
+            });
         } catch (Exception e) {
             QuestsXL.log("Failed to restore objective: " + e.getMessage());
             e.printStackTrace();
+            return CompletableFuture.completedFuture(null);
         }
+    }
+
+    private com.google.gson.JsonObject parseObjectiveData(String objectiveData) {
+        if (objectiveData == null || objectiveData.isBlank()) return new com.google.gson.JsonObject();
+        try {
+            var parsed = com.google.gson.JsonParser.parseString(objectiveData);
+            return parsed.isJsonObject() ? parsed.getAsJsonObject() : new com.google.gson.JsonObject();
+        } catch (RuntimeException ignored) {
+            return new com.google.gson.JsonObject();
+        }
+    }
+
+    private record ObjectiveRestoreData(int stageId, String objectiveId, String objectiveType, int progress,
+                                        boolean completed, String objectiveData) {
     }
 
     /**
@@ -855,6 +949,11 @@ public class QDatabaseManager extends EDatabaseManager {
      */
     private QObjective<?> findObjectiveByConfigKey(QStage stage, String objectiveId, String objectiveType) {
         try {
+            QObjective<?> pathMatch = stage.getGoals().stream()
+                    .filter(candidate -> objectiveId.equals(candidate.componentPath())
+                            || objectiveId.equals("stages." + stage.getId() + "." + candidate.componentPath()))
+                    .findFirst().orElse(null);
+            if (pathMatch != null) return pathMatch;
             var completable = stage.getOwner();
             YamlConfiguration cfg = null;
 
@@ -1015,7 +1114,7 @@ public class QDatabaseManager extends EDatabaseManager {
 
                     // Restore current stage
                     if (data.currentStageId > 0) {
-                        event.setCurrentStage(data.currentStageId);
+                        event.restoreCurrentStage(data.currentStageId);
                     }
 
                     // Restore scores
@@ -1081,10 +1180,7 @@ public class QDatabaseManager extends EDatabaseManager {
         try {
             com.google.gson.JsonObject json = new com.google.gson.JsonObject();
             for (Map.Entry<QPlayer, Integer> entry : participation.entrySet()) {
-                UUID characterId = getCurrentCharacterId(entry.getKey().getPlayer());
-                if (characterId != null) {
-                    json.addProperty(characterId.toString(), entry.getValue());
-                }
+                json.addProperty(entry.getKey().getCharacterId().toString(), entry.getValue());
             }
             return json.toString();
         } catch (Exception e) {

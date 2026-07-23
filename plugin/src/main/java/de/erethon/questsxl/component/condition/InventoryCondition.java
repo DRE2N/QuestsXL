@@ -7,7 +7,6 @@ import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
-import de.erethon.questsxl.common.script.VariableProvider;
 import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
@@ -27,7 +26,7 @@ import java.util.Map;
                 "  amount: 1",
         }
 )
-public class InventoryCondition extends QBaseCondition implements VariableProvider {
+public class InventoryCondition extends QBaseCondition {
 
     @QParamDoc(name = "material", description = "The material of the item.")
     private Material material;
@@ -36,38 +35,32 @@ public class InventoryCondition extends QBaseCondition implements VariableProvid
     @QParamDoc(name = "item", description = "The Hephaestus item to check for.")
     private HItem item;
 
-    private int lastItemCount = 0;
-
     @Override
     public boolean checkInternal(Quester quester) {
         if (!(quester instanceof QPlayer player)) {
             return fail(quester);
         }
         if (material != null) {
-            lastItemCount = Arrays.stream(player.getPlayer().getInventory().getContents())
+            int itemCount = Arrays.stream(player.getPlayer().getInventory().getContents())
                     .filter(s -> s != null && s.getType() == material)
                     .mapToInt(ItemStack::getAmount)
                     .sum();
-            if (lastItemCount >= amount) {
+            publishVariables(Map.of("item_count", new QVariable(itemCount)));
+            if (itemCount >= amount) {
                 return success(player);
             }
         } else {
             ItemStack base = item.getBaseItem().getDefaultInstance().getBukkitStack();
-            lastItemCount = Arrays.stream(player.getPlayer().getInventory().getContents())
+            int itemCount = Arrays.stream(player.getPlayer().getInventory().getContents())
                     .filter(s -> s != null && s.isSimilar(base))
                     .mapToInt(ItemStack::getAmount)
                     .sum();
-            if (lastItemCount >= amount) {
+            publishVariables(Map.of("item_count", new QVariable(itemCount)));
+            if (itemCount >= amount) {
                 return success(player);
             }
         }
         return fail(player);
-    }
-
-    /** Exposes %item_count% (how many of the item the player actually has) to child actions. */
-    @Override
-    public Map<String, QVariable> provideVariables(Quester quester) {
-        return Map.of("item_count", new QVariable(lastItemCount));
     }
 
     @Override

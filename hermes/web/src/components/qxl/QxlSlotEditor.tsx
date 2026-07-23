@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ActionIcon, Badge, Box, Button, Group, Paper, Select, Stack, Text, TextInput } from '@mantine/core';
 import { IconArrowDown, IconArrowUp, IconCopy, IconTrash } from '@tabler/icons-react';
-import type { AssetCatalog, Catalog, EntryCategory, QxlDocument, QxlEntry, Selection } from '../../api/types';
+import type { AssetCatalog, Catalog, EntryCategory, QxlDocument, QxlEntry, Selection, VariableOption } from '../../api/types';
 import { variablesForQxlSelection } from '../../catalog/variables';
 import { ValueField } from '../fields/ValueField';
 import {
@@ -23,7 +23,7 @@ import { stringify } from 'yaml';
 import { useEffect } from 'react';
 import { Textarea } from '@mantine/core';
 
-export function QxlSlotEditor({ title, slot, category, entries, catalog, assets, disabled, onChange }: {
+export function QxlSlotEditor({ title, slot, category, entries, catalog, assets, disabled, variableOptions, onChange }: {
   title: string;
   slot: string;
   category: EntryCategory;
@@ -31,13 +31,14 @@ export function QxlSlotEditor({ title, slot, category, entries, catalog, assets,
   catalog: Catalog;
   assets: AssetCatalog;
   disabled: boolean;
+  variableOptions?: VariableOption[];
   onChange: (entries: QxlEntry[]) => void;
 }) {
   const [selection, setSelection] = useState<Selection>({ kind: 'root' });
   const doc = useMemo(() => syntheticDoc(slot, entries), [slot, entries]);
   const docEntries = doc.rootSlots[slot] || [];
   const selectedEntry = selection.kind === 'entry' ? findEntry(doc, selection.id)?.entry : null;
-  const variables = variablesForQxlSelection(doc, selection, catalog);
+  const variables = variableOptions ?? variablesForQxlSelection(doc, selection, catalog);
   const mutate = (mutator: (draft: QxlDocument) => Selection | void) => {
     const draft = cloneDoc(doc);
     const nextSelection = mutator(draft);
@@ -72,19 +73,20 @@ export function QxlSlotEditor({ title, slot, category, entries, catalog, assets,
       </Stack>
       {selectedEntry && (
         <Paper p="sm" withBorder mt="sm">
-          <QxlEntryEditor entry={selectedEntry} catalog={catalog} assets={assets} disabled={disabled} variables={variables} mutate={mutate} />
+          <QxlEntryEditor entry={selectedEntry} catalog={catalog} assets={assets} disabled={disabled} variables={variables} variableOptions={variableOptions} mutate={mutate} />
         </Paper>
       )}
     </Paper>
   );
 }
 
-function QxlEntryEditor({ entry, catalog, assets, disabled, variables, mutate }: {
+function QxlEntryEditor({ entry, catalog, assets, disabled, variables, variableOptions, mutate }: {
   entry: QxlEntry;
   catalog: Catalog;
   assets: AssetCatalog;
   disabled: boolean;
   variables: ReturnType<typeof variablesForQxlSelection>;
+  variableOptions?: VariableOption[];
   mutate: (mutator: (draft: QxlDocument) => Selection | void) => void;
 }) {
   const catalogEntry = catalogFor(catalog, entry.category).find((item) => item.id === entry.type);
@@ -130,6 +132,7 @@ function QxlEntryEditor({ entry, catalog, assets, disabled, variables, mutate }:
           catalog={catalog}
           assets={assets}
           disabled={disabled}
+          variableOptions={variableOptions}
           onChange={(nextEntries) => mutate((draft) => { const target = findEntry(draft, entry.id)?.entry; if (target) target.slots[nestedSlot.name] = nextEntries; })}
         />
       ))}

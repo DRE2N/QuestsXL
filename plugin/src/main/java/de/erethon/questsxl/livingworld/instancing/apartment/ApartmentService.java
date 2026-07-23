@@ -4,6 +4,7 @@ import de.erethon.bedrock.chat.MessageUtil;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.livingworld.instancing.InstanceDao;
 import de.erethon.questsxl.livingworld.instancing.InstanceManager;
+import de.erethon.questsxl.livingworld.instancing.InstancePersistence;
 import de.erethon.questsxl.livingworld.instancing.InstanceTemplate;
 import de.erethon.questsxl.livingworld.instancing.InstancedArea;
 import de.erethon.questsxl.player.QPlayer;
@@ -15,6 +16,10 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.event.player.PlayerMoveEvent;
+import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
 import org.bukkit.persistence.PersistentDataContainer;
 import org.bukkit.persistence.PersistentDataType;
 
@@ -24,10 +29,13 @@ import java.util.HashSet;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.BiPredicate;
+import java.util.function.Supplier;
 
 /**
  * Service that bridges apartment rent signs to the instancing system.
@@ -43,6 +51,9 @@ public class ApartmentService implements Listener {
     public interface PaymentHandler {
         CompletableFuture<Boolean> hasFunds(Player player, double amount);
         CompletableFuture<Boolean> withdraw(Player player, double amount);
+        default CompletableFuture<Boolean> refund(Player player, double amount) {
+            return CompletableFuture.completedFuture(false);
+        }
     }
 
     private final QuestsXL plugin;
@@ -62,6 +73,9 @@ public class ApartmentService implements Listener {
     private final Map<String, Map<String, Set<ChunkPos>>> templateChunks = new ConcurrentHashMap<>(); // templateId -> world -> chunks
     private final Map<String, Map<ChunkPos, Set<String>>> worldChunkIndex = new ConcurrentHashMap<>(); // world -> chunk -> templateIds
     private final Map<UUID, String> currentApartment = new ConcurrentHashMap<>(); // player UUID -> current apartment template
+    private final Map<UUID, String> manuallyLeftApartment = new ConcurrentHashMap<>();
+    private final Set<UUID> entryInFlight = ConcurrentHashMap.newKeySet();
+    private final Map<String, CompletableFuture<Boolean>> rentalOperations = new ConcurrentHashMap<>();
 
     public record ChunkPos(int x, int z) { }
 
@@ -73,7 +87,7 @@ public class ApartmentService implements Listener {
         this.priceKey = new NamespacedKey(plugin, "apartment_price");
         this.durationKey = new NamespacedKey(plugin, "apartment_duration");
         loadConfig();
-        loadTemplateChunks();
+        refreshTemplateIndex();
         Bukkit.getPluginManager().registerEvents(this, plugin);
     }
 
@@ -88,36 +102,60 @@ public class ApartmentService implements Listener {
         rentDurationMinutes = cfg.getLong("apartments.rentDurationMinutes", 1440L);
     }
 
-    private void loadTemplateChunks() {
-        if (instanceDao == null) return;
-        var rows = instanceDao.getAllTemplateChunks();
-        QuestsXL.log("[ApartmentService] Loading template chunks, found " + (rows == null ? 0 : rows.size()) + " rows");
-
+    public void refreshTemplateIndex() {
         templateChunks.clear();
         worldChunkIndex.clear();
-        if (rows == null || rows.isEmpty()) {
-            QuestsXL.log("[ApartmentService] No template chunks found in database");
-            return;
-        }
-
-        for (var row : rows) {
-            templateChunks.computeIfAbsent(row.templateId, k -> new ConcurrentHashMap<>())
-                    .computeIfAbsent(row.worldName, k -> ConcurrentHashMap.newKeySet())
-                    .add(new ChunkPos(row.chunkX, row.chunkZ));
-            worldChunkIndex
-                    .computeIfAbsent(row.worldName, k -> new ConcurrentHashMap<>())
-                    .computeIfAbsent(new ChunkPos(row.chunkX, row.chunkZ), k -> ConcurrentHashMap.newKeySet())
-                    .add(row.templateId);
-            QuestsXL.log("[ApartmentService] Indexed template " + row.templateId + " at chunk (" + row.chunkX + ", " + row.chunkZ + ") in world " + row.worldName);
+        for (InstanceTemplate template : instanceManager.getTemplates()) {
+            if (!template.isRentable() || template.getWorld() == null || template.getBounds() == null) {
+                continue;
+            }
+            String worldName = template.getWorld().getName();
+            for (int cx = template.getMinBlockX() >> 4; cx <= template.getMaxBlockX() >> 4; cx++) {
+                for (int cz = template.getMinBlockZ() >> 4; cz <= template.getMaxBlockZ() >> 4; cz++) {
+                    ChunkPos chunk = new ChunkPos(cx, cz);
+                    templateChunks.computeIfAbsent(template.getId(), key -> new ConcurrentHashMap<>())
+                            .computeIfAbsent(worldName, key -> ConcurrentHashMap.newKeySet()).add(chunk);
+                    worldChunkIndex.computeIfAbsent(worldName, key -> new ConcurrentHashMap<>())
+                            .computeIfAbsent(chunk, key -> ConcurrentHashMap.newKeySet()).add(template.getId());
+                }
+            }
         }
         QuestsXL.log("[ApartmentService] Loaded " + templateChunks.size() + " templates into chunk index");
+        Bukkit.getScheduler().runTask(plugin, () ->
+                Bukkit.getOnlinePlayers().forEach(this::reconcilePlayer));
     }
 
     @EventHandler(ignoreCancelled = true)
     private void onMove(PlayerMoveEvent event) {
         if (!event.hasChangedBlock()) return;
         if (event.getFrom().getChunk().equals(event.getTo().getChunk())) return;
-        Player player = event.getPlayer();
+        reconcilePlayer(event.getPlayer());
+    }
+
+    @EventHandler
+    private void onTeleport(PlayerTeleportEvent event) {
+        Bukkit.getScheduler().runTask(plugin, () -> reconcilePlayer(event.getPlayer()));
+    }
+
+    @EventHandler
+    private void onWorldChanged(PlayerChangedWorldEvent event) {
+        Bukkit.getScheduler().runTask(plugin, () -> reconcilePlayer(event.getPlayer()));
+    }
+
+    @EventHandler
+    private void onJoin(PlayerJoinEvent event) {
+        Bukkit.getScheduler().runTaskLater(plugin, () -> reconcilePlayer(event.getPlayer()), 20L);
+    }
+
+    @EventHandler
+    private void onQuit(PlayerQuitEvent event) {
+        currentApartment.remove(event.getPlayer().getUniqueId());
+        manuallyLeftApartment.remove(event.getPlayer().getUniqueId());
+        lastAttempt.remove(event.getPlayer().getUniqueId());
+        entryInFlight.remove(event.getPlayer().getUniqueId());
+    }
+
+    public void reconcilePlayer(Player player) {
         QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(player);
         if (qPlayer == null) {
             return;
@@ -126,6 +164,14 @@ public class ApartmentService implements Listener {
         String worldName = player.getWorld().getName();
         int cx = player.getLocation().getBlockX() >> 4;
         int cz = player.getLocation().getBlockZ() >> 4;
+
+        String manuallyLeft = manuallyLeftApartment.get(player.getUniqueId());
+        if (manuallyLeft != null) {
+            if (isNearApartment(manuallyLeft, worldName, cx, cz)) {
+                return;
+            }
+            manuallyLeftApartment.remove(player.getUniqueId(), manuallyLeft);
+        }
 
         // Check if player should leave current apartment
         String currentTemplate = currentApartment.get(player.getUniqueId());
@@ -164,15 +210,70 @@ public class ApartmentService implements Listener {
             return;
         }
 
-        QuestsXL.log("[ApartmentService] Player " + player.getName() + " near apartment chunks " + cx + "," + cz + ", checking templates: " + nearbyTemplates);
-        for (String templateId : nearbyTemplates) {
-            // Only check templates that are marked as rentable
-            var template = instanceManager.getTemplate(templateId);
-            if (template == null || !template.isRentable()) {
-                continue;
-            }
-            throttledEnter(player, qPlayer, templateId, false);
+        tryEnterActiveRental(player, qPlayer, nearbyTemplates);
+    }
+
+    private void tryEnterActiveRental(Player player, QPlayer qPlayer, Set<String> nearbyTemplates) {
+        UUID playerId = player.getUniqueId();
+        UUID characterId = plugin.getDatabaseManager().getCurrentCharacterId(player);
+        long now = System.currentTimeMillis();
+        if (instanceDao == null || characterId == null
+                || now - lastAttempt.getOrDefault(playerId, 0L) < 2000L || !entryInFlight.add(playerId)) {
+            return;
         }
+        lastAttempt.put(playerId, now);
+
+        InstancePersistence.fetchActiveRentals(instanceDao, characterId, Instant.now()).thenApply(rows -> rows.stream()
+                .map(row -> row.templateId)
+                .filter(nearbyTemplates::contains)
+                .toList()).whenComplete((active, error) -> Bukkit.getScheduler().runTask(plugin, () -> {
+            if (error != null) {
+                entryInFlight.remove(playerId);
+                QuestsXL.log("[ApartmentService] Failed to query active rentals: " + error.getMessage());
+                return;
+            }
+            if (!player.isOnline() || instanceManager.isInInstance(qPlayer)
+                    || !characterId.equals(plugin.getDatabaseManager().getCurrentCharacterId(player))) {
+                entryInFlight.remove(playerId);
+                return;
+            }
+            var selected = chooseNearestTemplate(player, active);
+            if (selected.isEmpty()) {
+                entryInFlight.remove(playerId);
+                return;
+            }
+            String templateId = selected.get();
+            instanceManager.enterInstance(qPlayer, templateId).whenComplete((instance, enterError) ->
+                    Bukkit.getScheduler().runTask(plugin, () -> {
+                        entryInFlight.remove(playerId);
+                        if (enterError != null) {
+                            QuestsXL.log("[ApartmentService] Failed to enter apartment '" + templateId
+                                    + "': " + enterError.getMessage());
+                            return;
+                        }
+                        currentApartment.put(playerId, templateId);
+                    }));
+        }));
+    }
+
+    private java.util.Optional<String> chooseNearestTemplate(Player player, List<String> templateIds) {
+        return templateIds.stream()
+                .map(instanceManager::getTemplate)
+                .filter(Objects::nonNull)
+                .filter(InstanceTemplate::isRentable)
+                .min(java.util.Comparator
+                        .comparing((InstanceTemplate template) -> !template.containsPosition(new net.minecraft.core.BlockPos(
+                                player.getLocation().getBlockX(), player.getLocation().getBlockY(), player.getLocation().getBlockZ())))
+                        .thenComparingDouble(template -> distanceSquaredToBounds(player, template))
+                        .thenComparing(InstanceTemplate::getId))
+                .map(InstanceTemplate::getId);
+    }
+
+    private double distanceSquaredToBounds(Player player, InstanceTemplate template) {
+        double x = Math.max(template.getMinBlockX(), Math.min(player.getX(), template.getMaxBlockX()));
+        double y = Math.max(template.getMinBlockY(), Math.min(player.getY(), template.getMaxBlockY()));
+        double z = Math.max(template.getMinBlockZ(), Math.min(player.getZ(), template.getMaxBlockZ()));
+        return player.getLocation().distanceSquared(new org.bukkit.Location(player.getWorld(), x, y, z));
     }
 
     private boolean isNearApartment(String templateId, String worldName, int playerChunkX, int playerChunkZ) {
@@ -192,6 +293,16 @@ public class ApartmentService implements Listener {
 
     public NamespacedKey getTemplateKey() {
         return templateKey;
+    }
+
+    public void onInstanceLeft(Player player, String templateId) {
+        currentApartment.remove(player.getUniqueId(), templateId);
+    }
+
+    /** Prevents proximity loading from undoing an explicit leave until the player walks away. */
+    public void suppressProximityEntry(Player player, String templateId) {
+        manuallyLeftApartment.put(player.getUniqueId(), templateId);
+        currentApartment.remove(player.getUniqueId(), templateId);
     }
 
     public void setRentGuard(BiPredicate<Player, String> rentGuard) {
@@ -259,6 +370,10 @@ public class ApartmentService implements Listener {
             MessageUtil.sendMessage(player, QuestsXL.ERROR + "Template '" + templateId + "' not found");
             return CompletableFuture.completedFuture(null);
         }
+        if (!template.isRentable()) {
+            MessageUtil.sendMessage(player, QuestsXL.ERROR + "Apartment '" + templateId + "' is not currently rentable.");
+            return CompletableFuture.completedFuture(null);
+        }
 
         if (!rentGuard.test(player, templateId)) {
             MessageUtil.sendMessage(player, QuestsXL.ERROR + "You cannot rent this right now.");
@@ -268,44 +383,48 @@ public class ApartmentService implements Listener {
         double price = sign != null ? getSignPrice(sign) : rentCost;
         long duration = sign != null ? getSignDuration(sign) : rentDurationMinutes;
 
-        return ensureRental(player, qPlayer, templateId, price, duration).thenApply(allowed -> {
-            if (!allowed) {
-                return null;
-            }
-            return instanceManager.enterInstance(qPlayer, templateId);
-        });
-    }
-
-    private void throttledEnter(Player player, QPlayer qPlayer, String templateId, boolean announce) {
-        long now = System.currentTimeMillis();
-        long last = lastAttempt.getOrDefault(player.getUniqueId(), 0L);
-        if (now - last < 2000) {
-            QuestsXL.log("[ApartmentService] Throttled apartment entry for " + player.getName() + " (template: " + templateId + ")");
-            return;
+        UUID expectedCharacter = plugin.getDatabaseManager().getCurrentCharacterId(player);
+        UUID playerId = player.getUniqueId();
+        if (!entryInFlight.add(playerId)) {
+            return CompletableFuture.completedFuture(null);
         }
-        lastAttempt.put(player.getUniqueId(), now);
-
-        QuestsXL.log("[ApartmentService] Checking rental for " + player.getName() + " (template: " + templateId + ")");
-        ensureRental(player, qPlayer, templateId).thenAccept(allowed -> {
-            QuestsXL.log("[ApartmentService] Rental check result for " + player.getName() + " (template: " + templateId + "): " + allowed);
+        CompletableFuture<InstancedArea> entry = ensureRental(player, qPlayer, templateId, price, duration)
+                .thenCompose(allowed -> onMainThread(() -> {
             if (!allowed) {
-                return;
+                return CompletableFuture.<InstancedArea>completedFuture(null);
             }
-            Bukkit.getScheduler().runTask(plugin, () -> {
-                if (!instanceManager.isInInstance(qPlayer)) {
-                    QuestsXL.log("[ApartmentService] Entering apartment instance for " + player.getName() + " (template: " + templateId + ")");
-                    instanceManager.enterInstance(qPlayer, templateId);
-                    currentApartment.put(player.getUniqueId(), templateId);
-                    if (announce) {
-                        MessageUtil.sendMessage(player, "&aEntering your apartment instance for '&e" + templateId + "&a'.");
-                    }
-                }
+            if (!player.isOnline() || expectedCharacter == null
+                    || !expectedCharacter.equals(plugin.getDatabaseManager().getCurrentCharacterId(player))
+                    || plugin.getDatabaseManager().getCurrentPlayer(player) != qPlayer) {
+                return CompletableFuture.<InstancedArea>completedFuture(null);
+            }
+            return instanceManager.enterInstance(qPlayer, templateId).thenApply(instance -> {
+                manuallyLeftApartment.remove(playerId, templateId);
+                currentApartment.put(playerId, templateId);
+                return instance;
             });
-        });
+        })).thenCompose(future -> future);
+        entry.whenComplete((ignored, error) -> entryInFlight.remove(playerId));
+        return entry;
     }
 
-    private CompletableFuture<Boolean> ensureRental(Player player, QPlayer qPlayer, String templateId) {
-        return ensureRental(player, qPlayer, templateId, rentCost, rentDurationMinutes);
+    private <T> CompletableFuture<T> onMainThread(Supplier<T> supplier) {
+        if (Bukkit.isPrimaryThread()) {
+            try {
+                return CompletableFuture.completedFuture(supplier.get());
+            } catch (Exception e) {
+                return CompletableFuture.failedFuture(e);
+            }
+        }
+        CompletableFuture<T> future = new CompletableFuture<>();
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            try {
+                future.complete(supplier.get());
+            } catch (Exception e) {
+                future.completeExceptionally(e);
+            }
+        });
+        return future;
     }
 
     private CompletableFuture<Boolean> ensureRental(Player player, QPlayer qPlayer, String templateId, double price, long durationMinutes) {
@@ -320,16 +439,29 @@ public class ApartmentService implements Listener {
             return CompletableFuture.completedFuture(false);
         }
 
-        QuestsXL.log("[ApartmentService] Querying rental expiry for character " + characterId + " template " + templateId);
-        return CompletableFuture.supplyAsync(() -> instanceDao.getRentalExpiry(characterId, templateId)).thenCompose(expiry -> {
+        String operationKey = characterId + ":" + templateId;
+        return queueRentalOperation(operationKey, () ->
+                InstancePersistence.fetchRentalExpiry(instanceDao, characterId, templateId).thenCompose(expiry -> {
             Instant now = Instant.now();
-            QuestsXL.log("[ApartmentService] Rental expiry for " + player.getName() + " template " + templateId + ": " + expiry + " (now: " + now + ")");
             if (expiry != null && expiry.isAfter(now)) {
                 return CompletableFuture.completedFuture(true);
             }
-            QuestsXL.log("[ApartmentService] Rental expired or not found, attempting to charge and extend");
             return chargeAndExtend(player, characterId, templateId, now.plus(Duration.ofMinutes(durationMinutes)), price);
-        });
+        }));
+    }
+
+    private CompletableFuture<Boolean> queueRentalOperation(
+            String key, Supplier<CompletableFuture<Boolean>> operation) {
+        CompletableFuture<Boolean> next;
+        synchronized (rentalOperations) {
+            CompletableFuture<Boolean> previous = rentalOperations.getOrDefault(
+                    key, CompletableFuture.completedFuture(true));
+            next = previous.handle((ignored, error) -> null).thenCompose(ignored -> operation.get());
+            rentalOperations.put(key, next);
+        }
+        CompletableFuture<Boolean> queued = next;
+        next.whenComplete((ignored, error) -> rentalOperations.remove(key, queued));
+        return next;
     }
 
     private CompletableFuture<Boolean> chargeAndExtend(Player player, UUID characterId, String templateId, Instant newExpiry, double price) {
@@ -347,15 +479,28 @@ public class ApartmentService implements Listener {
                     MessageUtil.sendMessage(player, QuestsXL.ERROR + "Payment failed.");
                     return CompletableFuture.completedFuture(false);
                 }
-                return persistRental(characterId, templateId, newExpiry);
+                return persistRental(characterId, templateId, newExpiry)
+                        .<CompletableFuture<Boolean>>handle((persisted, error) -> error == null
+                                ? CompletableFuture.completedFuture(persisted)
+                                : compensateRentalFailure(player, characterId, templateId, price, error))
+                        .thenCompose(future -> future);
             });
         });
     }
 
-    private CompletableFuture<Boolean> persistRental(UUID characterId, String templateId, Instant expiry) {
-        return CompletableFuture.supplyAsync(() -> {
-            instanceDao.upsertRental(characterId, templateId, expiry);
-            return true;
+    private CompletableFuture<Boolean> compensateRentalFailure(Player player, UUID characterId,
+                                                                  String templateId, double price,
+                                                                  Throwable persistenceError) {
+        return paymentHandler.refund(player, price).handle((refunded, refundError) -> {
+            if (refundError != null || !Boolean.TRUE.equals(refunded)) {
+                QuestsXL.log("[ApartmentService] CRITICAL: rental persistence and payment refund failed for "
+                        + characterId + "/" + templateId);
+            }
+            throw new CompletionException(persistenceError);
         });
+    }
+
+    private CompletableFuture<Boolean> persistRental(UUID characterId, String templateId, Instant expiry) {
+        return InstancePersistence.saveRental(instanceDao, characterId, templateId, expiry);
     }
 }

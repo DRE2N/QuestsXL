@@ -73,6 +73,7 @@ public class RunAsAction extends QBaseAction {
     }
 
     private void run(QPlayer player)  {
+        if (player == null || !player.isDataLoaded()) return;
         for (QAction action : actions) {
             action.play(player);
         }

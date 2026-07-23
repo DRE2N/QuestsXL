@@ -5,7 +5,6 @@ import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
-import de.erethon.questsxl.common.script.VariableProvider;
 import de.erethon.questsxl.player.QPlayer;
 
 import java.util.Map;
@@ -20,31 +19,24 @@ import java.util.Map;
                 "  max: 20"
         }
 )
-public class LevelCondition extends QBaseCondition implements VariableProvider {
+public class LevelCondition extends QBaseCondition {
 
     @QParamDoc(name = "min", description = "The minimum level required.", def = "0")
     private int min;
     @QParamDoc(name = "max", description = "The maximum level allowed.", def = "Integer.MAX_VALUE")
     private int max;
 
-    private int lastLevel = 0;
-
     @Override
     public boolean checkInternal(Quester quester) {
         if (!(quester instanceof QPlayer player)) {
             return fail(quester);
         }
-        lastLevel = player.getPlayer().getLevel();
-        if (lastLevel >= min && lastLevel <= max) {
+        int level = player.getPlayer().getLevel();
+        publishVariables(Map.of("level", new QVariable(level)));
+        if (level >= min && level <= max) {
             return success(quester);
         }
         return fail(quester);
-    }
-
-    /** Exposes %level% to child actions (onSuccess / onFail). */
-    @Override
-    public Map<String, QVariable> provideVariables(Quester quester) {
-        return Map.of("level", new QVariable(lastLevel));
     }
 
     @Override

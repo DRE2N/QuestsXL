@@ -92,7 +92,7 @@ public class InstanceBlockCapture {
 
                 for (Map.Entry<BlockPos, BlockEntity> entry : chunk.getBlockEntities().entrySet()) {
                     BlockPos pos = entry.getKey();
-                    if (isWithinBounds(pos, bounds)) {
+                    if (isWithinInclusiveBounds(pos, bounds)) {
                         BlockEntity blockEntity = entry.getValue();
                         // Use saveWithFullMetadata to include the block entity type ID in the NBT
                         CompoundTag nbt = blockEntity.saveWithFullMetadata(level.registryAccess());
@@ -106,8 +106,10 @@ public class InstanceBlockCapture {
     /**
      * Checks if a block position is within the given bounds.
      */
-    private static boolean isWithinBounds(BlockPos pos, BoundingBox bounds) {
-        return bounds.contains(pos.getX(), pos.getY(), pos.getZ());
+    private static boolean isWithinInclusiveBounds(BlockPos pos, BoundingBox bounds) {
+        return pos.getX() >= Math.floor(bounds.getMinX()) && pos.getX() <= Math.floor(bounds.getMaxX())
+                && pos.getY() >= Math.floor(bounds.getMinY()) && pos.getY() <= Math.floor(bounds.getMaxY())
+                && pos.getZ() >= Math.floor(bounds.getMinZ()) && pos.getZ() <= Math.floor(bounds.getMaxZ());
     }
 
     /**

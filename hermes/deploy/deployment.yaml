@@ -1,0 +1,71 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: hermes-web
+  namespace: erethon
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: hermes-web
+  template:
+    metadata:
+      labels:
+        app: hermes-web
+    spec:
+      serviceAccountName: hermes-web
+      containers:
+        - name: hermes-web
+          image: ghcr.io/malfrador/hermes-web:latest
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 3000
+              name: http
+          env:
+            - name: PORT
+              value: "3000"
+            - name: HERMES_PLUGIN_URL
+              value: "http://mc.mc-dev.svc.cluster.local:8081"
+            - name: HERMES_KUBE_API
+              value: "https://kubernetes.default.svc:443"
+            - name: HERMES_KUBE_INSECURE_SKIP_TLS_VERIFY
+              value: "true"
+            - name: HERMES_SERVERS
+              value: |
+                [
+                  {
+                    "id": "dev",
+                    "label": "Dev",
+                    "namespace": "mc-dev",
+                    "statefulSet": "mc",
+                    "podLabelSelector": "app=mc",
+                    "container": "mc",
+                    "pluginUrl": "http://mc.mc-dev.svc.cluster.local:8081"
+                  },
+                  {
+                    "id": "fun",
+                    "label": "Friends",
+                    "namespace": "mc-fun",
+                    "statefulSet": "mc",
+                    "podLabelSelector": "app=mc",
+                    "container": "mc"
+                  }
+                ]
+            - name: HERMES_WEB_SESSION_SECONDS
+              value: "2592000"
+            - name: HERMES_POSTGRES_URL
+              valueFrom:
+                secretKeyRef:
+                  name: hermes-control
+                  key: HERMES_POSTGRES_URL
+            - name: HERMES_HECATE_SESSION_SECRET
+              valueFrom:
+                secretKeyRef:
+                  name: hermes-control
+                  key: HERMES_HECATE_SESSION_SECRET
+          readinessProbe:
+            httpGet:
+              path: /
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10

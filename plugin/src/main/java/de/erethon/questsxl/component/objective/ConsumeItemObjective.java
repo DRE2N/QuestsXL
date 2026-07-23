@@ -24,7 +24,7 @@ import java.util.Set;
                 "  item: 'minecraft:apple,minecraft:bread' # Needs to be quoted due to the colon."
         }
 )
-public class ConsumeItemObjective extends QBaseObjective<PlayerItemConsumeEvent> {
+public class ConsumeItemObjective extends QBaseObjective<PlayerItemConsumeEvent> implements de.erethon.questsxl.content.ComponentValidationContributor {
 
     private final HItemLibrary itemLibrary = QuestsXL.get().getItemLibrary();
 
@@ -73,5 +73,10 @@ public class ConsumeItemObjective extends QBaseObjective<PlayerItemConsumeEvent>
     @Override
     public Class<PlayerItemConsumeEvent> getEventType() {
         return PlayerItemConsumeEvent.class;
+    }
+
+    @Override
+    public java.util.List<de.erethon.questsxl.content.ContentValidator<de.erethon.questsxl.content.ComponentNode>> contentValidators() {
+        return java.util.List.of(de.erethon.questsxl.content.ComponentValidators.itemReferences("item", true));
     }
 }

@@ -28,7 +28,7 @@ import java.util.Set;
                 "  consume: true"
         }
 )
-public class ItemUseObjective extends QBaseObjective<PlayerInteractEvent> {
+public class ItemUseObjective extends QBaseObjective<PlayerInteractEvent> implements de.erethon.questsxl.content.ComponentValidationContributor {
 
     private final HItemLibrary itemLibrary = QuestsXL.get().getItemLibrary();
 
@@ -104,5 +104,10 @@ public class ItemUseObjective extends QBaseObjective<PlayerInteractEvent> {
     @Override
     public Class<PlayerInteractEvent> getEventType() {
         return PlayerInteractEvent.class;
+    }
+
+    @Override
+    public java.util.List<de.erethon.questsxl.content.ContentValidator<de.erethon.questsxl.content.ComponentNode>> contentValidators() {
+        return java.util.List.of(de.erethon.questsxl.content.ComponentValidators.itemReferences("item", true));
     }
 }

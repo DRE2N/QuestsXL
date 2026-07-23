@@ -6,7 +6,6 @@ import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.Quester;
 import de.erethon.questsxl.common.script.QVariable;
-import de.erethon.questsxl.common.script.VariableProvider;
 import de.erethon.questsxl.error.FriendlyError;
 import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.NamespacedKey;
@@ -28,7 +27,7 @@ import java.util.Map;
                 "  max_value: 20"
         }
 )
-public class AttributeCondition extends QBaseCondition implements VariableProvider {
+public class AttributeCondition extends QBaseCondition implements de.erethon.questsxl.content.ComponentValidationContributor {
 
     @QParamDoc(description = "The ID of the attribute to check.", required = true)
     private Attribute attribute;
@@ -36,8 +35,6 @@ public class AttributeCondition extends QBaseCondition implements VariableProvid
     private double minValue;
     @QParamDoc(description = "The maximum value the attribute has to be.", def = "4096")
     private double maxValue;
-
-    private double lastValue = 0;
 
     @Override
     public boolean checkInternal(Quester quester) {
@@ -48,17 +45,12 @@ public class AttributeCondition extends QBaseCondition implements VariableProvid
         if (p.getAttribute(attribute) == null) {
             return fail(quester);
         }
-        lastValue = p.getAttribute(attribute).getValue();
-        if (lastValue >= minValue && lastValue <= maxValue) {
+        double value = p.getAttribute(attribute).getValue();
+        publishVariables(Map.of("attribute_value", new QVariable(value)));
+        if (value >= minValue && value <= maxValue) {
             return success(quester);
         }
         return fail(quester);
-    }
-
-    /** Exposes %attribute_value% to child actions (onSuccess / onFail). */
-    @Override
-    public Map<String, QVariable> provideVariables(Quester quester) {
-        return Map.of("attribute_value", new QVariable(lastValue));
     }
 
     @Override
@@ -70,5 +62,10 @@ public class AttributeCondition extends QBaseCondition implements VariableProvid
         }
         minValue = cfg.getDouble("min_value", 0);
         maxValue = cfg.getDouble("max_value", 4096);
+    }
+
+    @Override
+    public java.util.List<de.erethon.questsxl.content.ContentValidator<de.erethon.questsxl.content.ComponentNode>> contentValidators() {
+        return java.util.List.of(de.erethon.questsxl.content.ComponentValidators.minecraftAttribute("id"));
     }
 }

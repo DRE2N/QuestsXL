@@ -19,9 +19,11 @@ import org.bukkit.World;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 
 /**
 * Represents a point of interest in the world that can be discovered by players.
@@ -38,7 +40,7 @@ public class PointOfInterest implements QComponent, Explorable {
     private double radius = 3;
 
     private Map<Integer, List<QAction>> rewardActions = new HashMap<>();
-    private Set<QCondition> conditions = new HashSet<>();
+    private final Set<QCondition> conditions = new LinkedHashSet<>();
 
     public PointOfInterest() {
         // Default constructor for QLineConfig parsing
@@ -72,7 +74,9 @@ public class PointOfInterest implements QComponent, Explorable {
                 }
             }
         }
-        player.getExplorer().completeExplorable(set, this, System.currentTimeMillis());
+        if (set == null || !player.getExplorer().completeExplorable(set, this, System.currentTimeMillis())) {
+            return false;
+        }
         player.getPlayer().playSound(location, Sound.ENTITY_PLAYER_LEVELUP, 0.66f, 2);
         for (List<QAction> actions : rewardActions.values()) {
             for (QAction action : actions) {
@@ -119,10 +123,14 @@ public class PointOfInterest implements QComponent, Explorable {
     }
 
     public static PointOfInterest fromQLineConfig(QLineConfig section) {
+        return fromQLineConfig(section, id -> QuestsXL.get().getExploration().getSet(id));
+    }
+
+    public static PointOfInterest fromQLineConfig(QLineConfig section, Function<String, ExplorationSet> setResolver) {
         try {
             PointOfInterest poi = new PointOfInterest();
             poi.id = section.getName();
-            poi.set = QuestsXL.get().getExploration().getSet(section.getString("parentSet"));
+            poi.set = setResolver.apply(section.getString("parentSet"));
             if (poi.set == null) {
                 throw new IllegalArgumentException("Parent set not found");
             }

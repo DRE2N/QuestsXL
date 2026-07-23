@@ -6,14 +6,13 @@ import type { AssetCatalog, Catalog, ComponentEntry, EntryCategory, QxlEntry, Va
 import { allVariableOptions } from '../../catalog/variables';
 import { ValueField } from '../fields/ValueField';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
+import { QxlSlotEditor } from '../qxl/QxlSlotEditor';
 
 type DialogueSelection =
   | { kind: 'root' }
   | { kind: 'stage'; stageKey: string }
   | { kind: 'message'; stageKey: string; index: number }
-  | { kind: 'option'; stageKey: string; index: number }
-  | { kind: 'stageEntry'; stageKey: string; slot: 'conditions' | 'actions'; entryId: string }
-  | { kind: 'optionAction'; stageKey: string; optionIndex: number; entryId: string };
+  | { kind: 'option'; stageKey: string; index: number };
 
 type DialogueDocument = {
   sender: unknown;
@@ -188,7 +187,7 @@ function DialogueInspector({ doc, selection, catalog, assets, variables, disable
         <ValueField label="sender" description="Speaker name shown above the dialogue." value={translatableFrom(doc.sender)} kind="translatable" disabled={disabled} variables={variables} onChange={(value) => onMutate((draft) => { draft.sender = translatableMap(value); })} />
         <DialogueNpcIdField value={doc.npcId} assets={assets} disabled={disabled} onChange={(value) => onMutate((draft) => { draft.npcId = value; })} />
         <ValueField label="canStartFromNPC" description="If false, only actions/scripts can start this dialogue." value={doc.canStartFromNPC} kind="boolean" disabled={disabled} onChange={(value) => onMutate((draft) => { draft.canStartFromNPC = Boolean(value); })} />
-        <ComponentSlotEditor title="Root conditions" category="condition" entries={doc.conditions} catalog={catalog} assets={assets} variables={variables} disabled={disabled} onAdd={(type) => onMutate((draft) => addRootEntry(draft, type, catalog))} onChange={(entryId, updater) => onMutate((draft) => updateRootEntry(draft, entryId, updater))} onDelete={(entryId) => onMutate((draft) => deleteRootEntry(draft, entryId))} />
+        <QxlSlotEditor title="Root conditions" slot="conditions" category="condition" entries={doc.conditions} catalog={catalog} assets={assets} variableOptions={variables} disabled={disabled} onChange={(entries) => onMutate((draft) => { draft.conditions = entries; })} />
         <ValueField label="Raw extras" value={doc.extras} kind="raw" disabled={disabled} onChange={(value) => onMutate((draft) => { draft.extras = asRecord(value); })} />
       </Stack>
     );
@@ -206,17 +205,7 @@ function DialogueInspector({ doc, selection, catalog, assets, variables, disable
     const option = stage.options[selection.index];
     return <OptionInspector stage={stage} option={option} index={selection.index} doc={doc} catalog={catalog} assets={assets} variables={variables} disabled={disabled} onMutate={onMutate} />;
   }
-  const entry = selection.kind === 'stageEntry'
-    ? stage[selection.slot].find((item) => item.id === selection.entryId)
-    : stage.options[selection.optionIndex]?.actions.find((item) => item.id === selection.entryId);
-  if (!entry) return <Text c="dimmed">Entry no longer exists.</Text>;
-  return (
-    <Stack gap="sm">
-      <Text fw={700}>{entry.category}: {entry.type}</Text>
-      <EntryEditor entry={entry} catalog={catalog} assets={assets} variables={variables} disabled={disabled} onChange={(updater) => onMutate((draft) => updateSelectedEntry(draft, selection, updater))} />
-      <Button color="red" variant="light" disabled={disabled} onClick={() => onMutate((draft) => deleteSelectedEntry(draft, selection))}>Delete entry</Button>
-    </Stack>
-  );
+  return <Text c="dimmed">Select a dialogue entry.</Text>;
 }
 
 function StageInspector({ stage, doc, catalog, assets, variables, disabled, onMutate }: { stage: DialogueStage; doc: DialogueDocument; catalog: Catalog; assets: AssetCatalog; variables: VariableOption[]; disabled: boolean; onMutate: (mutator: (draft: DialogueDocument) => DialogueSelection | void) => void }) {
@@ -229,8 +218,8 @@ function StageInspector({ stage, doc, catalog, assets, variables, disabled, onMu
       <NumberInput label="Index" description="Numeric stage key referenced by option next=..." value={Number(stage.key)} disabled={disabled} onChange={(value) => onMutate((draft) => renameStage(draft, stage.key, String(value ?? stage.key)))} />
       <TextInput label="id" description="Human-readable stage id used for debugging." value={stage.id} disabled={disabled} onChange={(event) => onMutate((draft) => { findStage(draft, stage.key).id = event.currentTarget.value; })} />
       <ValueField label="autoNext" description="Automatically continue after all messages finish." value={stage.autoNext} kind="boolean" disabled={disabled} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).autoNext = Boolean(value); })} />
-      <ComponentSlotEditor title="Conditions" category="condition" entries={stage.conditions} catalog={catalog} assets={assets} variables={variables} disabled={disabled} onAdd={(type) => onMutate((draft) => addStageEntry(draft, stage.key, 'conditions', type, catalog))} onChange={(entryId, updater) => onMutate((draft) => updateStageEntry(draft, stage.key, 'conditions', entryId, updater))} onDelete={(entryId) => onMutate((draft) => deleteStageEntry(draft, stage.key, 'conditions', entryId))} />
-      <ComponentSlotEditor title="Actions" category="action" entries={stage.actions} catalog={catalog} assets={assets} variables={variables} disabled={disabled} onAdd={(type) => onMutate((draft) => addStageEntry(draft, stage.key, 'actions', type, catalog))} onChange={(entryId, updater) => onMutate((draft) => updateStageEntry(draft, stage.key, 'actions', entryId, updater))} onDelete={(entryId) => onMutate((draft) => deleteStageEntry(draft, stage.key, 'actions', entryId))} />
+      <QxlSlotEditor title="Conditions" slot="conditions" category="condition" entries={stage.conditions} catalog={catalog} assets={assets} variableOptions={variables} disabled={disabled} onChange={(entries) => onMutate((draft) => { findStage(draft, stage.key).conditions = entries; })} />
+      <QxlSlotEditor title="Actions" slot="actions" category="action" entries={stage.actions} catalog={catalog} assets={assets} variableOptions={variables} disabled={disabled} onChange={(entries) => onMutate((draft) => { findStage(draft, stage.key).actions = entries; })} />
       <ValueField label="Raw extras" value={stage.extras} kind="raw" disabled={disabled} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).extras = asRecord(value); })} />
       <Text size="xs" c="dimmed">{stage.options.length} branches from this stage. Targets: {stage.options.map((option) => option.next ? stageLabel(doc, option.next) : 'End').join(', ') || 'none'}</Text>
     </Stack>
@@ -284,50 +273,8 @@ function OptionInspector({ stage, option, index, doc, catalog, assets, variables
       <ValueField label="hint" description="Optional hover/help text." value={option.hint} kind="translatable" disabled={disabled} variables={variables} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).options[index].hint = String(value ?? ''); })} />
       <Select label="next" description="Branch target. End dialogue writes no next= field." data={stageOptions} value={option.next} disabled={disabled} searchable onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).options[index].next = value || ''; })} />
       <ValueField label="default" description="Default option for keyboard/auto selection." value={option.default} kind="boolean" disabled={disabled} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).options[index].default = Boolean(value); })} />
-      <ComponentSlotEditor title="Option actions" category="action" entries={option.actions} catalog={catalog} assets={assets} variables={variables} disabled={disabled} onAdd={(type) => onMutate((draft) => addOptionAction(draft, stage.key, index, type, catalog))} onChange={(entryId, updater) => onMutate((draft) => updateOptionAction(draft, stage.key, index, entryId, updater))} onDelete={(entryId) => onMutate((draft) => deleteOptionAction(draft, stage.key, index, entryId))} />
+      <QxlSlotEditor title="Option actions" slot="actions" category="action" entries={option.actions} catalog={catalog} assets={assets} variableOptions={variables} disabled={disabled} onChange={(entries) => onMutate((draft) => { findStage(draft, stage.key).options[index].actions = entries; })} />
       {option.extras.length > 0 && <Textarea label="Unsupported option fragments" value={option.extras.join('\n')} disabled={disabled} autosize minRows={2} onChange={(event) => onMutate((draft) => { findStage(draft, stage.key).options[index].extras = event.currentTarget.value.split('\n').filter(Boolean); })} />}
-    </Stack>
-  );
-}
-
-function ComponentSlotEditor({ title, category, entries, catalog, assets, variables, disabled, onAdd, onChange, onDelete }: { title: string; category: EntryCategory; entries: QxlEntry[]; catalog: Catalog; assets: AssetCatalog; variables: VariableOption[]; disabled: boolean; onAdd: (type: string) => void; onChange: (entryId: string, updater: (entry: QxlEntry) => void) => void; onDelete: (entryId: string) => void }) {
-  const options = catalogFor(catalog, category).map((entry) => ({ value: entry.id, label: entry.id }));
-  return (
-    <Paper p="sm" withBorder className="slotBox">
-      <Group justify="space-between" mb="xs">
-        <Text fw={600} size="sm">{title}</Text>
-        <Select size="xs" placeholder={`Add ${category}`} data={options} searchable disabled={disabled} onChange={(value) => value && onAdd(value)} w={170} />
-      </Group>
-      <Stack gap="xs">
-        {entries.map((entry) => (
-          <Paper key={entry.id} p="xs" withBorder>
-            <Group justify="space-between" align="start">
-              <Box flex={1}>
-                <EntryEditor entry={entry} catalog={catalog} assets={assets} variables={variables} disabled={disabled} onChange={(updater) => onChange(entry.id, updater)} />
-              </Box>
-              <ActionIcon color="red" variant="subtle" disabled={disabled} onClick={() => onDelete(entry.id)}><IconTrash size={16} /></ActionIcon>
-            </Group>
-          </Paper>
-        ))}
-        {entries.length === 0 && <Text size="sm" c="dimmed">No {title.toLowerCase()} configured.</Text>}
-      </Stack>
-    </Paper>
-  );
-}
-
-function EntryEditor({ entry, catalog, assets, variables, disabled, onChange }: { entry: QxlEntry; catalog: Catalog; assets: AssetCatalog; variables: VariableOption[]; disabled: boolean; onChange: (updater: (entry: QxlEntry) => void) => void }) {
-  const catalogEntry = catalogFor(catalog, entry.category).find((item) => item.id === entry.type);
-  const params = mergeParams(entry, catalogEntry);
-  return (
-    <Stack gap="xs">
-      <Group grow>
-        <TextInput label="key" value={entry.key} disabled={disabled} onChange={(event) => onChange((target) => { target.key = event.currentTarget.value; })} />
-        <Select label="type" data={catalogFor(catalog, entry.category).map((item) => ({ value: item.id, label: item.id }))} value={entry.type} disabled={disabled} searchable onChange={(value) => value && onChange((target) => { target.type = value; target.params = { ...defaultParams(value, entry.category, catalog), ...target.params }; })} />
-      </Group>
-      {params.map((param) => (
-        <ValueField key={param.name} label={param.name} description={param.description} value={entry.params[param.name]} kind={param.editorKind} param={param} disabled={disabled} assets={assets} variables={variables} onChange={(value) => onChange((target) => { target.params[param.name] = value; })} />
-      ))}
-      <ValueField label="extras" value={entry.extras} kind="raw" disabled={disabled} onChange={(value) => onChange((target) => { target.extras = asRecord(value); })} />
     </Stack>
   );
 }
@@ -659,89 +606,6 @@ function moveOption(doc: DialogueDocument, stageKey: string, index: number, dire
   return { kind: 'option', stageKey, index: index + direction };
 }
 
-function addRootEntry(doc: DialogueDocument, type: string, catalog: Catalog): DialogueSelection {
-  doc.conditions.push(newEntry(type, 'condition', catalog, doc.conditions, 'conditions'));
-  refreshDialogueIds(doc);
-  return { kind: 'root' };
-}
-
-function updateRootEntry(doc: DialogueDocument, entryId: string, updater: (entry: QxlEntry) => void) {
-  const entry = doc.conditions.find((item) => item.id === entryId);
-  if (entry) updater(entry);
-}
-
-function deleteRootEntry(doc: DialogueDocument, entryId: string) {
-  doc.conditions = doc.conditions.filter((entry) => entry.id !== entryId);
-}
-
-function addStageEntry(doc: DialogueDocument, stageKey: string, slot: 'conditions' | 'actions', type: string, catalog: Catalog): DialogueSelection {
-  const stage = findStage(doc, stageKey);
-  const category = slot === 'conditions' ? 'condition' : 'action';
-  stage[slot].push(newEntry(type, category, catalog, stage[slot], `stages.${stageKey}.${slot}`));
-  refreshDialogueIds(doc);
-  return { kind: 'stageEntry', stageKey, slot, entryId: stage[slot][stage[slot].length - 1].id };
-}
-
-function updateStageEntry(doc: DialogueDocument, stageKey: string, slot: 'conditions' | 'actions', entryId: string, updater: (entry: QxlEntry) => void) {
-  const entry = findStage(doc, stageKey)[slot].find((item) => item.id === entryId);
-  if (entry) updater(entry);
-}
-
-function deleteStageEntry(doc: DialogueDocument, stageKey: string, slot: 'conditions' | 'actions', entryId: string) {
-  const stage = findStage(doc, stageKey);
-  stage[slot] = stage[slot].filter((entry) => entry.id !== entryId);
-}
-
-function addOptionAction(doc: DialogueDocument, stageKey: string, optionIndex: number, type: string, catalog: Catalog): DialogueSelection {
-  const option = findStage(doc, stageKey).options[optionIndex];
-  option.actions.push(newEntry(type, 'action', catalog, option.actions, `stages.${stageKey}.options.${optionIndex}.actions`));
-  refreshDialogueIds(doc);
-  return { kind: 'optionAction', stageKey, optionIndex, entryId: option.actions[option.actions.length - 1].id };
-}
-
-function updateOptionAction(doc: DialogueDocument, stageKey: string, optionIndex: number, entryId: string, updater: (entry: QxlEntry) => void) {
-  const entry = findStage(doc, stageKey).options[optionIndex].actions.find((item) => item.id === entryId);
-  if (entry) updater(entry);
-}
-
-function deleteOptionAction(doc: DialogueDocument, stageKey: string, optionIndex: number, entryId: string) {
-  const option = findStage(doc, stageKey).options[optionIndex];
-  option.actions = option.actions.filter((entry) => entry.id !== entryId);
-}
-
-function updateSelectedEntry(doc: DialogueDocument, selection: DialogueSelection, updater: (entry: QxlEntry) => void) {
-  if (selection.kind === 'stageEntry') return updateStageEntry(doc, selection.stageKey, selection.slot, selection.entryId, updater);
-  if (selection.kind === 'optionAction') return updateOptionAction(doc, selection.stageKey, selection.optionIndex, selection.entryId, updater);
-}
-
-function deleteSelectedEntry(doc: DialogueDocument, selection: DialogueSelection): DialogueSelection {
-  if (selection.kind === 'stageEntry') deleteStageEntry(doc, selection.stageKey, selection.slot, selection.entryId);
-  if (selection.kind === 'optionAction') deleteOptionAction(doc, selection.stageKey, selection.optionIndex, selection.entryId);
-  return selection.kind === 'stageEntry' ? { kind: 'stage', stageKey: selection.stageKey } : selection.kind === 'optionAction' ? { kind: 'option', stageKey: selection.stageKey, index: selection.optionIndex } : { kind: 'root' };
-}
-
-function newEntry(type: string, category: EntryCategory, catalog: Catalog, siblings: QxlEntry[], path: string): QxlEntry {
-  const key = nextKey(siblings.map((entry) => entry.key), type);
-  return makeEntry(`${path}.${key}`, key, type, category, defaultParams(type, category, catalog), {}, {});
-}
-
-function defaultParams(type: string, category: EntryCategory, catalog: Catalog) {
-  const params: Record<string, unknown> = {};
-  for (const param of catalogFor(catalog, category).find((entry) => entry.id === type)?.params || []) {
-    if (!param.slotCategory && param.required) params[param.name] = defaultValue(param);
-  }
-  return params;
-}
-
-function defaultValue(param: { defaultValue?: string; editorKind?: string; options?: string[] }) {
-  if (param.defaultValue && param.defaultValue !== ' ') return parseScalar(param.defaultValue.replaceAll('`', ''));
-  if (param.editorKind === 'boolean') return false;
-  if (param.editorKind === 'number') return 0;
-  if (param.editorKind === 'translatable') return 'en=; de=';
-  if (param.editorKind === 'enum' && param.options?.length) return param.options[0];
-  return '';
-}
-
 function makeEntry(path: string, key: string, type: string, category: EntryCategory, params: Record<string, unknown>, slots: Record<string, QxlEntry[]>, extras: Record<string, unknown>): QxlEntry {
   return { id: `entry:${path}`, key, type, category, params, slots, extras };
 }
@@ -821,11 +685,6 @@ function uniqueAssetOptions(options: Array<{ id: string }>) {
   return Array.from(byId.values());
 }
 
-function mergeParams(entry: QxlEntry, catalogEntry?: ComponentEntry) {
-  const names = new Set([...(catalogEntry?.params || []).filter((param) => !param.slotCategory).map((param) => param.name), ...Object.keys(entry.params)]);
-  return Array.from(names).map((name) => catalogEntry?.params.find((param) => param.name === name) || { name, required: false, defaultValue: '', description: 'Custom parameter', javaType: 'Object', editorKind: 'raw' as const });
-}
-
 function slotDefinitions(category: EntryCategory, catalogEntry?: ComponentEntry): Array<{ name: string; category: EntryCategory }> {
   const slots: Array<{ name: string; category: EntryCategory }> = [];
   if (category === 'action') slots.push({ name: 'conditions', category: 'condition' }, { name: 'runAfter', category: 'action' });
@@ -873,14 +732,6 @@ function nextNumericKey(existing: string[]) {
   let index = 0;
   while (existing.includes(String(index))) index++;
   return String(index);
-}
-
-function nextKey(existing: string[], base: string) {
-  const cleaned = base.replace(/[^A-Za-z0-9_-]/g, '_') || 'entry';
-  if (!existing.includes(cleaned)) return cleaned;
-  let i = 2;
-  while (existing.includes(`${cleaned}_${i}`)) i++;
-  return `${cleaned}_${i}`;
 }
 
 function parseScalar(value: string): unknown {

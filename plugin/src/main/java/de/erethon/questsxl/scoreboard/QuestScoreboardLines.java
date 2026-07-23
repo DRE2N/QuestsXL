@@ -46,8 +46,11 @@ public class QuestScoreboardLines implements ScoreboardLines {
     @Override
     public List<ScoreboardComponent> getLines(@NotNull EPlayer ePlayer) {
         QPlayer player = plugin.getDatabaseManager().getCurrentPlayerByUUID(ePlayer.getUniqueId());
-        if (player == null) {
-            // The player is most likely in character selection
+        if (player == null || !player.isDataLoaded()) {
+            // Character selection/creation and asynchronous QXL restoration are
+            // normal states. Returning no lines keeps Aergia from treating the
+            // absent character-scoped model as a scoreboard error.
+            playerCache.remove(ePlayer.getUniqueId());
             return List.of();
         }
         // Check if tracked event is still active, untrack if not
@@ -263,7 +266,7 @@ public class QuestScoreboardLines implements ScoreboardLines {
     private boolean conditionsMet(QPlayer player, ActiveObjective activeObjective) {
         for (QCondition condition : activeObjective.getObjective().getConditions()) {
             try {
-                if (!condition.check(player)) return false;
+                if (!condition.checkWithoutActions(player)) return false;
             } catch (Exception ignored) {}
         }
         return true;

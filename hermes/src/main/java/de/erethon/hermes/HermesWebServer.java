@@ -268,6 +268,17 @@ public class HermesWebServer {
                         : "";
                 sendJson(exchange, 200, plugin.getGitExportService().push(commitMessage, user.playerName()).join());
             }));
+            case "/pull" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.ADMIN, user -> {
+                Map<String, Object> result = new HashMap<>(plugin.getGitExportService().pullToServer().join());
+                List<?> errors = (List<?>) result.getOrDefault("errors", List.of());
+                if (errors.isEmpty()) {
+                    List<Map<String, Object>> warnings = new java.util.ArrayList<>(contentService.reloadAfterGitPull().join());
+                    Map<String, Object> modelReload = modelFileService.reload().join();
+                    warnings.addAll((List<Map<String, Object>>) modelReload.getOrDefault("errors", List.of()));
+                    result.put("warnings", warnings);
+                }
+                sendJson(exchange, 200, result);
+            }));
             case "/clear" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.ADMIN, user ->
                     sendJson(exchange, 200, plugin.getGitExportService().clearQueue())));
             case "/config" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.ADMIN, user -> {

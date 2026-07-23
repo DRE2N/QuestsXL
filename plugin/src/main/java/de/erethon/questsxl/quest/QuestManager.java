@@ -2,10 +2,11 @@ package de.erethon.questsxl.quest;
 
 import de.erethon.bedrock.chat.MessageUtil;
 import de.erethon.questsxl.QuestsXL;
+import de.erethon.questsxl.error.FriendlyError;
 
 import java.io.File;
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -13,7 +14,7 @@ public class QuestManager {
 
     QuestsXL plugin = QuestsXL.get();
 
-    Set<QQuest> quests = new HashSet<>();
+    Set<QQuest> quests = new LinkedHashSet<>();
 
     public QQuest getByName(String name) {
         QuestsXL.log("Searching for quest " + name + " Quests: " + quests.size());
@@ -28,8 +29,10 @@ public class QuestManager {
 
     public void load() {
         quests.clear();
-        QuestsXL.log("Loading quests (" + QuestsXL.QUESTS.listFiles().length + ") files in quests folder)");
-        for (File file : QuestsXL.QUESTS.listFiles()){
+        File[] files = QuestsXL.QUESTS.listFiles();
+        QuestsXL.log("Loading quests (" + (files == null ? 0 : files.length) + ") files in quests folder)");
+        if (files == null) return;
+        for (File file : files){
             if (file.getName().contains("disabled")) {
                 continue;
             }
@@ -37,22 +40,41 @@ public class QuestManager {
                 loadSub(file);
                 continue;
             }
-            quests.add(new QQuest(file));
+            if (file.isFile() && file.getName().endsWith(".yml")) loadQuest(file);
         }
         QuestsXL.log("Loaded " + quests.size() + " quests.");
     }
 
         public void loadSub(File file) {
-            for (File f : file.listFiles()){
+            File[] files = file.listFiles();
+            if (files == null) return;
+            for (File f : files){
                 if (f.getName().contains("disabled")) {
                     continue;
                 }
                 if (f.isDirectory()) {
                     loadSub(f);
+                    continue;
                 }
-                quests.add(new QQuest(f));
+                if (f.getName().endsWith(".yml")) loadQuest(f);
             }
         }
+
+    private void loadQuest(File file) {
+        try {
+            quests.add(new QQuest(file));
+        } catch (Throwable exception) {
+            if (exception instanceof Error fatal
+                    && !(fatal instanceof LinkageError)
+                    && !(fatal instanceof AssertionError)) throw fatal;
+            QuestsXL.log("Rejected invalid quest " + file.getPath() + ": " + exception.getMessage());
+            if (!(exception instanceof RuntimeException)) {
+                QuestsXL.get().addRuntimeError(new FriendlyError(file.getPath(),
+                        "Failed to load quest " + file.getName(), exception.getMessage(),
+                        "The remaining quests will continue loading.").addStacktrace(exception.getStackTrace()));
+            }
+        }
+    }
 
     public Set<QQuest> getQuests() {
         return quests;

@@ -19,7 +19,8 @@ import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
-import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.scheduler.BukkitTask;
+import de.erethon.questsxl.runtime.RuntimeStateSpec;
 
 import java.time.Duration;
 import java.util.HashMap;
@@ -51,7 +52,8 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
     @QParamDoc(name = "holdTitle", description = "Title shown above the progress bar subtitle while holding. Supports QTranslatable format.")
     private QTranslatable holdTitle;
 
-    private int lastBlockX = 0, lastBlockY = 0, lastBlockZ = 0;
+    private static final RuntimeStateSpec<BlockInteractState> STATE = RuntimeStateSpec.activation(
+            "block-interact", ignored -> new BlockInteractState());
 
     private static final TextColor FILLED_COLOR = TextColor.fromCSSHexString("#00aa00");
     private static final TextColor EMPTY_COLOR  = TextColor.fromCSSHexString("#404040");
@@ -59,13 +61,26 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
             Title.Times.times(Duration.ZERO, Duration.ofMillis(200), Duration.ofMillis(400));
     private static final int BAR_WIDTH = 20;
 
-    private final Map<ActiveObjective, Map<UUID, HoldState>> activeHolds = new HashMap<>();
+    private static final class HoldState {
+        private BukkitTask task;
+        private final Player player;
+        private int ticks;
 
-    private record HoldState(BukkitRunnable task, Player player) {
+        private HoldState(Player player) {
+            this.player = player;
+        }
+
         void cancel() {
             player.resetTitle();
-            if (!task.isCancelled()) task.cancel();
+            if (task != null && !task.isCancelled()) task.cancel();
         }
+    }
+
+    private static final class BlockInteractState {
+        private final Map<UUID, HoldState> holds = new HashMap<>();
+        private int lastBlockX;
+        private int lastBlockY;
+        private int lastBlockZ;
     }
 
     @Override
@@ -78,9 +93,10 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
 
         if (shouldCancelEvent) e.setCancelled(true);
 
-        lastBlockX = blockLoc.getBlockX();
-        lastBlockY = blockLoc.getBlockY();
-        lastBlockZ = blockLoc.getBlockZ();
+        BlockInteractState state = active.state(STATE);
+        state.lastBlockX = blockLoc.getBlockX();
+        state.lastBlockY = blockLoc.getBlockY();
+        state.lastBlockZ = blockLoc.getBlockZ();
 
         if (holdTime <= 0) {
             checkCompletion(active, this, plugin.getDatabaseManager().getCurrentPlayer(e.getPlayer()));
@@ -88,7 +104,7 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
         }
 
         Player player = e.getPlayer();
-        Map<UUID, HoldState> holds = activeHolds.computeIfAbsent(active, k -> new HashMap<>());
+        Map<UUID, HoldState> holds = state.holds;
         if (holds.containsKey(player.getUniqueId())) return;
 
         var qPlayer = plugin.getDatabaseManager().getCurrentPlayer(player);
@@ -98,17 +114,14 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
         titleComponent = titleComponent.shadowColor(ShadowColor.none());
         int totalTicks = holdTime * 20;
         Component finalTitleComponent = titleComponent;
-        BukkitRunnable task = new BukkitRunnable() {
-            int ticks = 0;
-
-            @Override
-            public void run() {
+        HoldState hold = new HoldState(player);
+        hold.task = active.getRuntimeScope().repeating(() -> {
                 if (!player.isOnline()
                         || player.getLocation().getWorld() != blockLoc.getWorld()
                         || player.getLocation().distanceSquared(blockLoc) > 16.0) {
                     holds.remove(player.getUniqueId());
                     player.resetTitle();
-                    cancel();
+                    hold.cancel();
                     return;
                 }
 
@@ -118,9 +131,9 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
                         && target.getY() == blockLoc.getBlockY()
                         && target.getZ() == blockLoc.getBlockZ();
 
-                ticks = isLooking ? Math.min(ticks + 1, totalTicks) : Math.max(ticks - 1, 0);
+                hold.ticks = isLooking ? Math.min(hold.ticks + 1, totalTicks) : Math.max(hold.ticks - 1, 0);
 
-                int filled = (int) ((double) ticks / totalTicks * BAR_WIDTH);
+                int filled = (int) ((double) hold.ticks / totalTicks * BAR_WIDTH);
                 Component filledSegment = Component.text(" ").color(FILLED_COLOR).decorate(TextDecoration.STRIKETHROUGH).shadowColor(ShadowColor.none());
                 Component emptySegment  = Component.text(" ").color(EMPTY_COLOR).decorate(TextDecoration.STRIKETHROUGH).shadowColor(ShadowColor.none());
                 Component bar = Component.empty();
@@ -129,32 +142,30 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
                 }
                 player.showTitle(Title.title(finalTitleComponent, bar, TITLE_TIMES));
 
-                if (ticks >= totalTicks) {
+                if (hold.ticks >= totalTicks) {
                     holds.remove(player.getUniqueId());
                     player.resetTitle();
-                    cancel();
+                    hold.cancel();
                     checkCompletion(active, BlockInteractObjective.this, qPlayer);
                 }
-            }
-        };
-        holds.put(player.getUniqueId(), new HoldState(task, player));
-        task.runTaskTimer(plugin, 1L, 1L);
+        }, 1L, 1L);
+        holds.put(player.getUniqueId(), hold);
     }
 
     @Override
     public void onStop(ActiveObjective active) {
-        Map<UUID, HoldState> holds = activeHolds.remove(active);
-        if (holds != null) {
-            holds.values().forEach(HoldState::cancel);
-        }
+        active.state(STATE).holds.values().forEach(HoldState::cancel);
     }
 
     @Override
     public Map<String, QVariable> provideVariables(Quester quester) {
+        ActiveObjective active = quester instanceof de.erethon.questsxl.common.ObjectiveHolder holder
+                ? holder.findObjective(this) : null;
+        BlockInteractState state = active == null ? new BlockInteractState() : active.state(STATE);
         Map<String, QVariable> vars = new HashMap<>();
-        vars.put("block_x", new QVariable(lastBlockX));
-        vars.put("block_y", new QVariable(lastBlockY));
-        vars.put("block_z", new QVariable(lastBlockZ));
+        vars.put("block_x", new QVariable(state.lastBlockX));
+        vars.put("block_y", new QVariable(state.lastBlockY));
+        vars.put("block_z", new QVariable(state.lastBlockZ));
         return vars;
     }
 

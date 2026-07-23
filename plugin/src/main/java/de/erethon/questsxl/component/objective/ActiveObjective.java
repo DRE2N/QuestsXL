@@ -6,6 +6,12 @@ import de.erethon.questsxl.common.ObjectiveHolder;
 import de.erethon.questsxl.common.QStage;
 
 import java.util.Objects;
+import com.google.gson.JsonObject;
+import de.erethon.questsxl.runtime.ComponentStateStore;
+import de.erethon.questsxl.runtime.RuntimeScope;
+import de.erethon.questsxl.runtime.RuntimeStateContext;
+import de.erethon.questsxl.runtime.RuntimeStateSpec;
+import java.util.UUID;
 
 public class ActiveObjective {
 
@@ -15,13 +21,89 @@ public class ActiveObjective {
     private final Completable completable;
     private boolean completed = false;
     private int progress = 0;
+    private final ComponentStateStore stateStore = new ComponentStateStore();
+    private final RuntimeScope runtimeScope = new RuntimeScope();
+    private boolean active;
+    private final UUID activationId;
 
     public ActiveObjective(ObjectiveHolder holder, Completable completable, QStage stage, QObjective<?> objective) {
+        this(holder, completable, stage, objective, true);
+    }
+
+    private ActiveObjective(ObjectiveHolder holder, Completable completable, QStage stage, QObjective<?> objective, boolean start) {
+        this(holder, completable, stage, objective, start, UUID.randomUUID());
+    }
+
+    private ActiveObjective(ObjectiveHolder holder, Completable completable, QStage stage, QObjective<?> objective,
+                            boolean start, UUID activationId) {
         this.holder = holder;
         this.objective = objective;
         this.stage = stage;
         this.completable = completable;
-        objective.onStart(holder);
+        this.activationId = activationId;
+        if (start) {
+            start();
+        }
+    }
+
+    public static ActiveObjective restoring(ObjectiveHolder holder, Completable completable, QStage stage, QObjective<?> objective) {
+        return new ActiveObjective(holder, completable, stage, objective, false);
+    }
+
+    public static ActiveObjective restoring(ObjectiveHolder holder, Completable completable, QStage stage,
+                                            QObjective<?> objective, UUID activationId) {
+        return new ActiveObjective(holder, completable, stage, objective, false, activationId);
+    }
+
+    public void start() {
+        if (active) return;
+        active = true;
+        initializeDeclaredState();
+        objective.onStart(this);
+    }
+
+    public void resume(JsonObject persistedState) {
+        if (active) return;
+        stateStore.hydrate(persistedState);
+        active = true;
+        initializeDeclaredState();
+        objective.onResume(this);
+    }
+
+    private void initializeDeclaredState() {
+        objective.runtimeStateSpec().ifPresent(spec -> initialize(spec));
+    }
+
+    private <S> void initialize(RuntimeStateSpec<S> spec) {
+        stateStore.state(objective, spec, new RuntimeStateContext(holder, runtimeScope));
+    }
+
+    public <S> S state(RuntimeStateSpec<S> spec) {
+        return stateStore.state(objective, spec, new RuntimeStateContext(holder, runtimeScope));
+    }
+
+    public JsonObject serializeRuntimeState() {
+        return stateStore.serializePersisted();
+    }
+
+    public RuntimeScope getRuntimeScope() {
+        return runtimeScope;
+    }
+
+    public UUID getActivationId() {
+        return activationId;
+    }
+
+    public String getComponentPath() {
+        return (stage == null ? "global" : "stages." + stage.getId()) + "." + objective.componentPath();
+    }
+
+    public void stop() {
+        if (!active) return;
+        active = false;
+        objective.onStop(this);
+        runtimeScope.close();
+        stateStore.clear();
     }
 
     public void setCompleted(boolean completed) {

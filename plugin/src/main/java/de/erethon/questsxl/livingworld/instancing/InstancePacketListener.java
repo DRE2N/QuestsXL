@@ -13,6 +13,7 @@ import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
+import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.util.BoundingBox;
@@ -27,7 +28,6 @@ public class InstancePacketListener extends ChannelDuplexHandler {
 
     private final QuestsXL plugin;
     private final ServerPlayer player;
-    private InstanceManager instanceManager;
 
     /**
      * Tracks block breaking progress for survival mode.
@@ -42,10 +42,9 @@ public class InstancePacketListener extends ChannelDuplexHandler {
     }
 
     private InstanceManager getInstanceManager() {
-        if (instanceManager == null) {
-            instanceManager = plugin.getInstanceManager();
-        }
-        return instanceManager;
+        // The manager is replaced during QXL's in-process reload. Never retain
+        // the old one or packets may escape to the physical world afterwards.
+        return plugin.getInstanceManager();
     }
 
     // ==================== Server -> Client ====================
@@ -189,9 +188,8 @@ public class InstancePacketListener extends ChannelDuplexHandler {
         switch (action) {
             case START_DESTROY_BLOCK -> {
                 if (player.getBukkitEntity().getGameMode() == GameMode.CREATIVE) {
-                    // Creative mode - instant break
-                    handleInstanceBlockBreak(pos, instance);
-                    sendBlockBreakAck(ctx, pos, Blocks.AIR.defaultBlockState());
+                    Bukkit.getScheduler().runTask(plugin, () -> getInstanceManager().getInteractionService()
+                            .breakBlock(instance, qPlayer, pos, Long.MAX_VALUE, packet.getSequence()));
                 } else {
                     // Survival mode - start tracking the break
                     currentlyBreaking = pos;
@@ -205,8 +203,9 @@ public class InstancePacketListener extends ChannelDuplexHandler {
                 // Player finished breaking (or thinks they did)
                 if (currentlyBreaking != null && currentlyBreaking.equals(pos)) {
                     // Complete the break
-                    handleInstanceBlockBreak(pos, instance);
-                    sendBlockBreakAck(ctx, pos, Blocks.AIR.defaultBlockState());
+                    long elapsed = System.currentTimeMillis() - breakStartTime;
+                    Bukkit.getScheduler().runTask(plugin, () -> getInstanceManager().getInteractionService()
+                            .breakBlock(instance, qPlayer, pos, elapsed, packet.getSequence()));
                     currentlyBreaking = null;
                     breakStartTime = 0;
                 }
@@ -245,25 +244,9 @@ public class InstancePacketListener extends ChannelDuplexHandler {
             return false; // Neither position in instance
         }
 
-        // Check if the target block is a container (only if clicking in instance)
-        if (clickedInInstance) {
-            BlockState state = instance.getEffectiveBlockState(clickedPos);
-            if (state != null && isContainer(state)) {
-                QuestsXL.log("[Instance] Container click detected at " + clickedPos + ", state: " + state);
-                // Schedule container open on main thread
-                Bukkit.getScheduler().runTask(plugin, () -> handleContainerOpen(clickedPos, instance, qPlayer));
-                return true; // Consume packet
-            }
-        }
-
-        // Handle block placement
-        if (placeInInstance) {
-            // Schedule block placement on main thread
-            Bukkit.getScheduler().runTask(plugin, () -> handleInstanceBlockPlace(placePos, instance, qPlayer));
-            return true; // Consume packet
-        }
-
-        return false;
+        Bukkit.getScheduler().runTask(plugin, () -> getInstanceManager().getInteractionService()
+                .handleUse(instance, qPlayer, packet));
+        return true;
     }
 
     // ==================== Instance Block Operations ====================
@@ -371,18 +354,30 @@ public class InstancePacketListener extends ChannelDuplexHandler {
             int chunkX = chunkPos.x();
             int chunkZ = chunkPos.z();
 
-            int sentCount = 0;
-            for (var entry : instance.getModifiedBlocks().entrySet()) {
-                BlockPos pos = entry.getKey();
-                if ((pos.getX() >> 4) == chunkX && (pos.getZ() >> 4) == chunkZ) {
-                    BlockState state = entry.getValue();
-                    InstancePacketHelper.sendBlockUpdate(qPlayer.getPlayer(), pos, state);
-                    sentCount++;
-                }
-            }
+            java.util.Map<BlockPos, BlockState> updates = new java.util.LinkedHashMap<>();
+            InstanceTemplate template = instance.getTemplate();
+            var level = ((CraftWorld) template.getWorld()).getHandle();
 
-            if (sentCount > 0) {
-                QuestsXL.log("[InstancePacketListener] Sent " + sentCount + " block updates for chunk (" + chunkX + ", " + chunkZ + ")");
+            // The template snapshot only stores non-air blocks. Modified blocks add both
+            // placements and explicit air removals. Sending this union avoids walking and
+            // transmitting the complete apartment cuboid whenever a chunk is refreshed.
+            template.getBaseBlocksInChunk(chunkX, chunkZ).forEach((pos, state) -> {
+                if (!state.equals(level.getBlockState(pos))) {
+                    updates.put(pos, state);
+                }
+            });
+            instance.getModifiedBlocks().forEach((pos, state) -> {
+                if ((pos.getX() >> 4) == chunkX && (pos.getZ() >> 4) == chunkZ) {
+                    BlockState effectiveState = instance.getEffectiveBlockState(pos);
+                    if (!effectiveState.equals(level.getBlockState(pos))) {
+                        updates.put(pos, effectiveState);
+                    } else {
+                        updates.remove(pos);
+                    }
+                }
+            });
+            if (!updates.isEmpty()) {
+                InstancePacketHelper.sendMultiBlockUpdate(qPlayer.getPlayer(), updates);
             }
         }, 2L);
     }

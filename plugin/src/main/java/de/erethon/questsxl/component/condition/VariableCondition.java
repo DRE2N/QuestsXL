@@ -58,7 +58,7 @@ import java.util.Map;
                 "  value_type: number"
         }
 )
-public class VariableCondition extends QBaseCondition implements VariableProvider {
+public class VariableCondition extends QBaseCondition {
 
     /** Supported value types. */
     public enum ValueType { NUMBER, STRING }
@@ -107,10 +107,6 @@ public class VariableCondition extends QBaseCondition implements VariableProvide
     @QParamDoc(name = "case_sensitive", description = "Whether string comparison is case-sensitive.", def = "true")
     private boolean caseSensitive;
 
-    // Snapshot of resolved values — populated during checkInternal, exposed via provideVariables
-    private String resolvedLeft = "";
-    private String resolvedRight = "";
-
     @Override
     protected boolean checkInternal(Quester quester) {
         ExecutionContext ctx = ExecutionContext.current();
@@ -120,8 +116,9 @@ public class VariableCondition extends QBaseCondition implements VariableProvide
             double right = ctx != null ? ctx.resolveDouble(rawRight) : parseDoubleQuiet(rawRight);
 
             // Strip trailing ".0" for whole numbers so %left% / %right% read cleanly
-            resolvedLeft  = formatDouble(left);
-            resolvedRight = formatDouble(right);
+            String resolvedLeft = formatDouble(left);
+            String resolvedRight = formatDouble(right);
+            publishVariables(Map.of("left", new QVariable(resolvedLeft), "right", new QVariable(resolvedRight)));
 
             boolean result = switch (operator) {
                 case EQ  -> left == right;
@@ -141,8 +138,9 @@ public class VariableCondition extends QBaseCondition implements VariableProvide
             String left  = ctx != null ? ctx.resolveString(rawLeft)  : rawLeft;
             String right = ctx != null ? ctx.resolveString(rawRight) : rawRight;
 
-            resolvedLeft  = left  != null ? left  : "";
-            resolvedRight = right != null ? right : "";
+            String resolvedLeft = left  != null ? left  : "";
+            String resolvedRight = right != null ? right : "";
+            publishVariables(Map.of("left", new QVariable(resolvedLeft), "right", new QVariable(resolvedRight)));
 
             String cmpLeft  = caseSensitive ? resolvedLeft  : resolvedLeft.toLowerCase();
             String cmpRight = caseSensitive ? resolvedRight : resolvedRight.toLowerCase();
@@ -160,15 +158,6 @@ public class VariableCondition extends QBaseCondition implements VariableProvide
             };
             return result ? success(quester) : fail(quester);
         }
-    }
-
-    /** Exposes %left% and %right% with their resolved values to child actions. */
-    @Override
-    public Map<String, QVariable> provideVariables(Quester quester) {
-        return Map.of(
-                "left",  new QVariable(resolvedLeft),
-                "right", new QVariable(resolvedRight)
-        );
     }
 
     @Override

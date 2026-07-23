@@ -47,9 +47,9 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     private final List<QStage> stages = new ArrayList<>();
     private final List<QAction> updateActions = new ArrayList<>();
     private final List<QAction> startActions = new ArrayList<>();
-    private final Set<QCondition> startConditions = new HashSet<>();
+    private final Set<QCondition> startConditions = new LinkedHashSet<>();
 
-    private final Map<Integer, Set<QAction>> rewards = new HashMap<>();
+    private final Map<Integer, Set<QAction>> rewards = new LinkedHashMap<>();
     private boolean giveAllRewards = true;
 
     private final Set<ActiveObjective> currentObjectives = new HashSet<>();
@@ -174,7 +174,10 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
                     if (!Bukkit.getOnlinePlayers().contains(player)) {
                         continue;
                     }
-                    playersInRange.add(databaseManager.getCurrentPlayer(player));
+                    QPlayer qPlayer = databaseManager.getCurrentPlayer(player);
+                    if (qPlayer != null && qPlayer.isDataLoaded()) {
+                        playersInRange.add(qPlayer);
+                    }
                 }
                 for (QAction action : updateActions) {
                     action.play(this);
@@ -252,19 +255,15 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
             currentStage = stages.getFirst();
             return;
         }
-        int currentID = currentStage.getId();
-        for (QStage stage : getStages()) {
-            if (stage.getId() == currentID + 1) {
-                next = stage;
-            }
+        int currentIndex = stages.indexOf(currentStage);
+        if (currentIndex >= 0 && currentIndex + 1 < stages.size()) {
+            next = stages.get(currentIndex + 1);
         }
         if (next == null) {
             finish();
             return;
         }
-        clearObjectives();
-        currentStage = next;
-        next.start(this);
+        transitionTo(next);
         QuestsXL.log("Event " + getName() + " progressed to stage " + currentStage.getId());
     }
 
@@ -281,14 +280,20 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     }
 
     public void setCurrentStage(int stageId) {
-        currentStage = stages.stream()
-            .filter(s -> s.getId() == stageId)
-            .findFirst()
-            .orElse(null);
-        if (currentStage != null) {
-            // Save state to database when stage changes
-            databaseManager.saveEventState(this);
-        }
+        QStage target = findStage(stageId).orElseThrow(() ->
+                new IllegalArgumentException("Event " + id + " has no stage with id " + stageId));
+        transitionTo(target);
+    }
+
+    public void restoreCurrentStage(int stageId) {
+        currentStage = findStage(stageId).orElse(null);
+    }
+
+    private void transitionTo(QStage target) {
+        clearObjectives();
+        currentStage = target;
+        target.start(this);
+        databaseManager.saveEventState(this);
     }
 
     @Override
@@ -430,7 +435,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
                 if (rewardSet == null) {
                     continue;
                 }
-                Set<QAction> actionSet = new HashSet<>();
+                Set<QAction> actionSet = new LinkedHashSet<>();
                 for (QComponent loadable : rewardSet) {
                     if (loadable instanceof QAction action) {
                         actionSet.add(action);
@@ -498,14 +503,12 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     public void removeObjective(@NotNull ActiveObjective objective) {
         plugin.getObjectiveEventManager().unregister(objective);
         currentObjectives.remove(objective);
+        objective.removeFromDatabase();
     }
 
     @Override
     public void clearObjectives() {
-        for (ActiveObjective objective : currentObjectives) {
-            plugin.getObjectiveEventManager().unregister(objective);
-        }
-        currentObjectives.clear();
+        removeObjectives(ignored -> true);
 
     }
 

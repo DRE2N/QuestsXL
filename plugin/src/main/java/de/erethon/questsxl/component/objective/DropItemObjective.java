@@ -22,7 +22,7 @@ import org.bukkit.event.player.PlayerDropItemEvent;
                 "  remove: true"
         }
 )
-public class DropItemObjective extends QBaseObjective<PlayerDropItemEvent> {
+public class DropItemObjective extends QBaseObjective<PlayerDropItemEvent> implements de.erethon.questsxl.content.ComponentValidationContributor {
     private final HItemLibrary itemLibrary = QuestsXL.get().getItemLibrary();
 
     @QParamDoc(name = "item", description = "The key of the item that needs to be dropped. Same as in /give", required = true)
@@ -60,5 +60,10 @@ public class DropItemObjective extends QBaseObjective<PlayerDropItemEvent> {
     @Override
     public Class<PlayerDropItemEvent> getEventType() {
         return PlayerDropItemEvent.class;
+    }
+
+    @Override
+    public java.util.List<de.erethon.questsxl.content.ContentValidator<de.erethon.questsxl.content.ComponentNode>> contentValidators() {
+        return java.util.List.of(de.erethon.questsxl.content.ComponentValidators.itemReferences("item", false));
     }
 }

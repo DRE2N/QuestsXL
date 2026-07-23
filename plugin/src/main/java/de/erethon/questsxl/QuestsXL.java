@@ -31,6 +31,7 @@ import de.erethon.questsxl.livingworld.instancing.apartment.ApartmentSignListene
 import de.erethon.questsxl.livingworld.instancing.apartment.TychePaymentHandler;
 import de.erethon.questsxl.livingworld.interaction.InteractionManager;
 import de.erethon.questsxl.listener.PlayerListener;
+import de.erethon.questsxl.listener.PlayerPlacedBlockTracker;
 import de.erethon.questsxl.listener.PluginListener;
 import de.erethon.questsxl.livingworld.AutoTrackingManager;
 import de.erethon.questsxl.livingworld.Exploration;
@@ -48,6 +49,7 @@ import de.erethon.questsxl.scoreboard.QuestScoreboardLines;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
 import org.bukkit.event.HandlerList;
 import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
@@ -100,6 +102,7 @@ public final class QuestsXL extends EPlugin {
     private QCommandCache commandCache;
     private GlobalObjectives globalObjectives;
     private PlayerListener playerListener;
+    private final PlayerPlacedBlockTracker playerPlacedBlockTracker = new PlayerPlacedBlockTracker();
     private Exploration exploration;
     private ExplorationManager explorationManager;
     private ObjectiveEventManager objectiveEventManager;
@@ -115,6 +118,8 @@ public final class QuestsXL extends EPlugin {
     private boolean showStacktraces = true;
 
     private boolean internalReload = false;
+    private volatile boolean coreLoaded = false;
+    private volatile de.erethon.questsxl.content.ContentSnapshot activeContentSnapshot;
 
     private Aergia aergia;
 
@@ -130,6 +135,24 @@ public final class QuestsXL extends EPlugin {
 
     @Override
     public void onEnable() {
+        try {
+            enableSafely();
+        } catch (Throwable failure) {
+            String message = failure.getMessage() == null ? failure.toString() : failure.getMessage();
+            getLogger().log(java.util.logging.Level.SEVERE,
+                    "QuestsXL initialization failed. The plugin will remain enabled in diagnostic mode.", failure);
+            try {
+                errors.add(new FriendlyError("QXL-ENABLE-FAILED", "Plugin initialization failed", message,
+                        "QuestsXL remains enabled; correct the cause and restart or reload." )
+                        .addStacktrace(failure.getStackTrace()));
+            } catch (Throwable diagnosticFailure) {
+                getLogger().log(java.util.logging.Level.SEVERE,
+                        "Could not record the initialization failure as a friendly diagnostic.", diagnosticFailure);
+            }
+        }
+    }
+
+    private void enableSafely() {
         super.onEnable();
         plugin = this;
         ensureConfigDefaults();
@@ -171,11 +194,8 @@ public final class QuestsXL extends EPlugin {
                     environmentConfig.getString("dbPassword"),
                     "org.postgresql.ds.PGSimpleDataSource");
             databaseManager = new QDatabaseManager(connection);
-        }
-        catch (Exception e) {
-            QuestsXL.log("Failed to connect to database. QXL will not work.");
-            e.printStackTrace();
-            return;
+        } catch (Exception exception) {
+            throw new IllegalStateException("Failed to connect to the QuestsXL database", exception);
         }
         exploration = new Exploration();
     }
@@ -185,6 +205,7 @@ public final class QuestsXL extends EPlugin {
         FileConfiguration config = getConfig();
         config.addDefault("apartments.rentCost", 1);
         config.addDefault("apartments.rentDurationMinutes", 1440L);
+        config.addDefault("instances.shutdownSaveTimeoutMillis", 5000L);
         config.options().copyDefaults(true);
         saveConfig();
         reloadConfig();
@@ -213,13 +234,35 @@ public final class QuestsXL extends EPlugin {
      * @param supplier
      */
     public void registerComponent(QRegistry<?> registry, String id, Supplier supplier) {
-        QuestsXL.log("Registering " + id + " with " + supplier.get().getClass().getSimpleName());
         registry.register(id, supplier);
+        if (registry.isValid(id)) QuestsXL.log("Registered component " + id);
     }
 
     // Notably, this is only called on reload and in the ServerLoadEvent (the "Done" message on startup). This is to allow other
     // plugins to load their components before QuestsXL loads the content that uses them.
     public void loadCore() {
+        try {
+            var compilation = new de.erethon.questsxl.content.ContentCompiler().compileDirectory(getDataFolder().toPath());
+            if (!compilation.valid()) {
+                for (var diagnostic : compilation.diagnostics()) {
+                    if (diagnostic.severity() != de.erethon.questsxl.content.DiagnosticSeverity.ERROR) continue;
+                    errors.add(new FriendlyError(diagnostic.code(), diagnostic.message(), diagnostic.message(),
+                            diagnostic.source() + " - " + diagnostic.path()));
+                }
+                getLogger().warning("QuestsXL content validation found errors; continuing with tolerant per-content loading.");
+            }
+            activateCore(compilation.snapshot().orElse(null));
+        } catch (Throwable failure) {
+            String message = failure.getMessage() == null ? failure.toString() : failure.getMessage();
+            errors.add(new FriendlyError("QXL-ACTIVATION-FAILED", "Content activation failed", message,
+                    getDataFolder().getAbsolutePath()).addStacktrace(failure.getStackTrace()));
+            getLogger().log(java.util.logging.Level.SEVERE,
+                    "QuestsXL core loading failed. The plugin remains enabled so diagnostics and Hermes stay available.",
+                    failure);
+        }
+    }
+
+    private void activateCore(de.erethon.questsxl.content.ContentSnapshot snapshot) {
         // Load global macros first — quests and events will use them during load
         macroRegistry = new MacroRegistry();
         macroRegistry.loadFromDirectory(MACROS);
@@ -251,6 +294,7 @@ public final class QuestsXL extends EPlugin {
         eventManager = new QEventManager();
         dialogueManager = new QDialogueManager(DIALOGUES);
         objectiveEventManager = new ObjectiveEventManager(this);
+        getServer().getPluginManager().registerEvents(playerPlacedBlockTracker, this);
         try {
             QuestsXL.log("Loading global objectives...");
             globalObjectives = new GlobalObjectives(GLOBAL_OBJ);
@@ -265,6 +309,9 @@ public final class QuestsXL extends EPlugin {
         playerListener = new PlayerListener();
 
         getServer().getPluginManager().registerEvents(playerListener, this);
+        for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
+            playerListener.injectPacketHandlers(onlinePlayer);
+        }
 
         if (isAergiaEnabled()) {
             if (scoreboardLines != null) {
@@ -321,10 +368,13 @@ public final class QuestsXL extends EPlugin {
             errors.add(new FriendlyError("Docs", "Failed to generate runtime documentation", e.getMessage(), "Schaue im Stacktrace nach dem Fehler.").addStacktrace(e.getStackTrace()));
             MessageUtil.broadcastMessageIf("Errors: " + QuestsXL.get().getErrors().size(), p -> p.hasPermission("qxl.admin.info"));
         }
+        activeContentSnapshot = snapshot;
+        coreLoaded = true;
     }
 
     @Override
     public void onDisable() {
+        coreLoaded = false;
         // Shutdown instance manager
         if (instanceManager != null) {
             instanceManager.shutdown();
@@ -337,15 +387,35 @@ public final class QuestsXL extends EPlugin {
         if (periodicQuestManager != null) {
             periodicQuestManager.shutdown();
         }
-        regionManager.save();
-        blockCollectionManager.save();
-        animationManager.save();
-        for (QPlayer qPlayer : databaseManager.getPlayers()) {
-            qPlayer.saveToDatabase();
+        if (autoTrackingManager != null) {
+            autoTrackingManager.shutdown();
         }
-        if (explorationManager != null) {
-            explorationManager.save();
+        if (regionManager != null) {
+            regionManager.shutdown();
         }
+        if (eventManager != null) {
+            eventManager.shutdown();
+        }
+        if (objectiveEventManager != null) {
+            objectiveEventManager.unregisterAll();
+        }
+        // A reload activates files that have just been validated and published.
+        // Never write the previous in-memory representation over those files.
+        if (!internalReload) {
+            if (regionManager != null) regionManager.save();
+            if (blockCollectionManager != null) blockCollectionManager.save();
+            if (animationManager != null) animationManager.save();
+            if (databaseManager != null) {
+                for (QPlayer qPlayer : databaseManager.getPlayers()) {
+                    qPlayer.saveToDatabase();
+                }
+            }
+            if (explorationManager != null) explorationManager.save();
+        }
+        // Bukkit normally performs this after a real plugin disable. QXL's
+        // in-process reload calls this lifecycle method directly, so cancel all
+        // remaining delayed actions/cutscenes as part of the same boundary.
+        getServer().getScheduler().cancelTasks(this);
         HandlerList.unregisterAll(this);
     }
 
@@ -429,6 +499,10 @@ public final class QuestsXL extends EPlugin {
         return objectiveEventManager;
     }
 
+    public PlayerPlacedBlockTracker getPlayerPlacedBlockTracker() {
+        return playerPlacedBlockTracker;
+    }
+
     public QDatabaseManager getDatabaseManager() {
        return databaseManager;
     }
@@ -457,7 +531,29 @@ public final class QuestsXL extends EPlugin {
     }
 
     public void reload() {
+        if (!coreLoaded) {
+            loadCore();
+            return;
+        }
+        de.erethon.questsxl.content.ContentSnapshot previousSnapshot = activeContentSnapshot;
+        de.erethon.questsxl.content.ContentSnapshot nextSnapshot;
         errors.clear();
+        try {
+            var compilation = new de.erethon.questsxl.content.ContentCompiler().compileDirectory(getDataFolder().toPath());
+            if (!compilation.valid()) {
+                for (var diagnostic : compilation.diagnostics()) {
+                    if (diagnostic.severity() != de.erethon.questsxl.content.DiagnosticSeverity.ERROR) continue;
+                    errors.add(new FriendlyError(diagnostic.code(), diagnostic.message(), diagnostic.message(),
+                            diagnostic.source() + " - " + diagnostic.path()));
+                }
+                getLogger().warning("QuestsXL content validation found errors; continuing reload with tolerant per-content loading.");
+            }
+            nextSnapshot = compilation.snapshot().orElse(null);
+        } catch (java.io.IOException exception) {
+            errors.add(new FriendlyError("QXL-VALIDATION-IO", "Content validation failed", exception.getMessage(),
+                    getDataFolder().getAbsolutePath()));
+            nextSnapshot = null;
+        }
         if (objectiveEventManager != null) {
             objectiveEventManager.unregisterAll();
         }
@@ -466,9 +562,83 @@ public final class QuestsXL extends EPlugin {
         }
         databaseManager.clearPlayers();
         internalReload = true;
-        onDisable();
-        internalReload = false;
-        loadCore();
+        try {
+            onDisable();
+        } finally {
+            internalReload = false;
+        }
+        try {
+            activateCore(nextSnapshot);
+        } catch (RuntimeException activationFailure) {
+            errors.add(new FriendlyError("QXL-ACTIVATION-FAILED", "Content activation failed",
+                    activationFailure.getMessage(), "The previous compiled content was restored.")
+                    .addStacktrace(activationFailure.getStackTrace()));
+            getLogger().log(java.util.logging.Level.SEVERE,
+                    "Content activation failed; restoring the previous compiled snapshot.", activationFailure);
+            restorePreviousSnapshot(previousSnapshot, nextSnapshot);
+        }
+        if (databaseManager != null) {
+            for (org.bukkit.entity.Player player : Bukkit.getOnlinePlayers()) {
+                databaseManager.getCurrentPlayer(player);
+            }
+        }
+    }
+
+    private void restorePreviousSnapshot(de.erethon.questsxl.content.ContentSnapshot previousSnapshot,
+                                         de.erethon.questsxl.content.ContentSnapshot authoredSnapshot) {
+        coreLoaded = false;
+        internalReload = true;
+        try {
+            onDisable();
+        } catch (RuntimeException cleanupFailure) {
+            getLogger().log(java.util.logging.Level.SEVERE,
+                    "Failed to completely clean up the rejected content runtime.", cleanupFailure);
+        } finally {
+            internalReload = false;
+        }
+        if (previousSnapshot == null) {
+            getLogger().severe("No previous content snapshot is available; QuestsXL remains enabled without active content.");
+            return;
+        }
+
+        Path root = getDataFolder().toPath();
+        boolean restored = false;
+        try {
+            if (authoredSnapshot != null) {
+                de.erethon.questsxl.content.ContentSnapshotFiles.replace(root, authoredSnapshot, previousSnapshot);
+            } else {
+                de.erethon.questsxl.content.ContentSnapshotFiles.replace(root, previousSnapshot, previousSnapshot);
+            }
+            activateCore(previousSnapshot);
+            restored = true;
+        } catch (IOException | RuntimeException restoreFailure) {
+            errors.add(new FriendlyError("QXL-ACTIVATION-ROLLBACK-FAILED", "Content rollback failed",
+                    restoreFailure.getMessage(), "A clean plugin restart is required.")
+                    .addStacktrace(restoreFailure.getStackTrace()));
+            getLogger().log(java.util.logging.Level.SEVERE,
+                    "Could not restore the previous content runtime.", restoreFailure);
+        } finally {
+            if (authoredSnapshot != null) {
+                try {
+                    de.erethon.questsxl.content.ContentSnapshotFiles.replace(root, previousSnapshot, authoredSnapshot);
+                } catch (IOException sourceRestoreFailure) {
+                    errors.add(new FriendlyError("QXL-SOURCE-RESTORE-FAILED", "Published sources could not be restored",
+                            sourceRestoreFailure.getMessage(), "Restore the content files from Hermes before restarting.")
+                            .addStacktrace(sourceRestoreFailure.getStackTrace()));
+                    getLogger().log(java.util.logging.Level.SEVERE,
+                            "Could not put the newly authored content files back after rollback.", sourceRestoreFailure);
+                }
+            }
+        }
+        if (!restored) {
+            activeContentSnapshot = null;
+            coreLoaded = false;
+            getLogger().severe("Content rollback failed; QuestsXL remains enabled without an active content snapshot.");
+        }
+    }
+
+    public de.erethon.questsxl.content.ContentSnapshot getActiveContentSnapshot() {
+        return activeContentSnapshot;
     }
 
     public boolean isWEEnabled() {

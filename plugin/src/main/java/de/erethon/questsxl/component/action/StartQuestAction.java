@@ -37,7 +37,7 @@ public class StartQuestAction extends QBaseAction {
     private void startQuest(QPlayer player) {
         QQuest quest = plugin.getQuestManager().getByName(questId);
         if (quest == null) {
-            throw new RuntimeException("Quest " + questId + " does not exist. (QuestAction in " + id() + ")");
+            return;
         }
         if (player.hasQuest(quest)) {
             return;

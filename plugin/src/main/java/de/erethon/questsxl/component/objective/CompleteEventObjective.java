@@ -8,6 +8,10 @@ import de.erethon.questsxl.error.FriendlyError;
 import de.erethon.questsxl.event.QEventCompleteEvent;
 import org.bukkit.entity.Player;
 
+import java.util.Arrays;
+import java.util.LinkedHashSet;
+import java.util.Set;
+
 @QLoadableDoc(
         value = "complete_event",
         description = "Completed when a specific event is completed by the player.",
@@ -21,13 +25,14 @@ import org.bukkit.entity.Player;
 public class CompleteEventObjective extends QBaseObjective<QEventCompleteEvent> {
 
     @QParamDoc(name = "event", description = "The ID of the event that needs to be completed to fulfill this objective.", required = true)
-    private String eventID;
+    private final Set<String> eventIDs = new LinkedHashSet<>();
     @QParamDoc(name = "minParticipation", description = "The minimum participation percentage required to complete the objective.", def = "0")
     private int minParticipation = 0;
 
     @Override
     protected QTranslatable getDefaultDisplayText(Player player) {
-        return QTranslatable.fromString("de=Schließe Event " + eventID + " ab; en=Complete event " + eventID);
+        String events = String.join(", ", eventIDs);
+        return QTranslatable.fromString("de=Schließe Event " + events + " ab; en=Complete event " + events);
     }
 
     @Override
@@ -40,7 +45,7 @@ public class CompleteEventObjective extends QBaseObjective<QEventCompleteEvent> 
         if (!conditions(event.getPlayer())) {
             return;
         }
-        if (eventID != null && !event.getQEvent().getId().equals(eventID)) {
+        if (!eventIDs.isEmpty() && !eventIDs.contains(event.getQEvent().getId())) {
             return;
         }
         if (event.getParticipation() < minParticipation) {
@@ -52,12 +57,12 @@ public class CompleteEventObjective extends QBaseObjective<QEventCompleteEvent> 
     @Override
     public void load(QConfig cfg) {
         super.load(cfg);
-        if (cfg.contains("event")) {
-            eventID = cfg.getString("event");
+        eventIDs.clear();
+        String[] configuredEvents = cfg.getStringArray("event", new String[0]);
+        Arrays.stream(configuredEvents).map(String::trim).filter(value -> !value.isEmpty()).forEach(eventIDs::add);
+        if (eventIDs.isEmpty()) {
+            plugin.addRuntimeError(new FriendlyError(findTopParent().id(), "Invalid event objective", "No event ID specified.", "Add at least one valid event ID."));
         }
         minParticipation = cfg.getInt("minParticipation", 0);
-        if (eventID == null) {
-            plugin.addRuntimeError(new FriendlyError(findTopParent().id(), "Invalid event objective", "No event ID specified.", "Add a valid event ID."));
-        }
     }
 }

@@ -22,13 +22,15 @@ public class StartEventAction extends QBaseAction {
     QuestsXL plugin = QuestsXL.get();
 
     @QParamDoc(name = "event", description = "The ID of the event to start", required = true)
-    QEvent event;
+    String eventId;
     @QParamDoc(name = "skipConditions", description = "Whether to skip the event's conditions", def = "false")
     boolean skipConditions = false;
 
     @Override
     public void playInternal(Quester quester) {
         if (!conditions(quester)) return;
+        QEvent event = plugin.getEventManager().getByID(eventId);
+        if (event == null) throw new IllegalStateException("Event " + eventId + " is not loaded");
         event.startFromAction(skipConditions);
         onFinish(quester);
     }
@@ -36,10 +38,7 @@ public class StartEventAction extends QBaseAction {
     @Override
     public void load(QConfig cfg) {
         super.load(cfg);
-        event = plugin.getEventManager().getByID(cfg.getString("event"));
-        if (event == null) {
-            throw new RuntimeException("Event " + cfg.getString("event") + " does not exist.");
-        }
+        eventId = cfg.getString("event");
         skipConditions = cfg.getBoolean("skipConditions", false);
     }
 }

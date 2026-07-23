@@ -19,6 +19,8 @@ import org.jetbrains.annotations.Nullable;
 
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
+import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
@@ -44,10 +46,12 @@ public class WorldInteraction implements ObjectiveHolder, QComponent {
     private boolean repeatable = true; // Default is repeatable
     private String source = "unknown";
 
-    private final Set<QObjective> objectives = new HashSet<>();
+    private final Set<QObjective> objectives = new LinkedHashSet<>();
     private final Set<ActiveObjective> activeObjectives = ConcurrentHashMap.newKeySet();
     private final Set<QPlayer> playersInRange = ConcurrentHashMap.newKeySet();
     private final Set<UUID> completedCharacters = ConcurrentHashMap.newKeySet();
+    private final Map<UUID, Map<ActiveObjective, Integer>> progressByCharacter = new ConcurrentHashMap<>();
+    private final Map<UUID, Set<ActiveObjective>> completedObjectivesByCharacter = new ConcurrentHashMap<>();
 
     private boolean isActive = false;
     private QComponent parent;
@@ -149,11 +153,14 @@ public class WorldInteraction implements ObjectiveHolder, QComponent {
      * Called when a player enters the activation radius
      */
     public void onPlayerEnter(QPlayer player) {
+        UUID characterId = plugin.getDatabaseManager().getCurrentCharacterId(player.getPlayer());
+        if (characterId == null) {
+            return;
+        }
         // Check if the interaction is non-repeatable and already completed by this player
         if (!repeatable) {
-            UUID characterId = plugin.getDatabaseManager().getCurrentCharacterId(player.getPlayer());
-            if (characterId != null && (completedCharacters.contains(characterId)
-                    || plugin.getDatabaseManager().hasCompletedInteraction(characterId, id))) {
+            if (completedCharacters.contains(characterId)
+                    || plugin.getDatabaseManager().hasCompletedInteraction(characterId, id)) {
                 QuestsXL.log("Player " + player.getName() + " has already completed non-repeatable interaction: " + id);
                 return;
             }
@@ -226,8 +233,50 @@ public class WorldInteraction implements ObjectiveHolder, QComponent {
             return true;
         }
         UUID characterId = plugin.getDatabaseManager().getCurrentCharacterId(player.getPlayer());
-        return characterId == null || (!completedCharacters.contains(characterId)
+        return characterId != null && (!completedCharacters.contains(characterId)
                 && !plugin.getDatabaseManager().hasCompletedInteraction(characterId, id));
+    }
+
+    public void addProgress(QPlayer player, ActiveObjective objective, int amount) {
+        UUID characterId = plugin.getDatabaseManager().getCurrentCharacterId(player.getPlayer());
+        if (characterId == null) {
+            return;
+        }
+        progressByCharacter
+                .computeIfAbsent(characterId, ignored -> new ConcurrentHashMap<>())
+                .merge(objective, amount, Integer::sum);
+    }
+
+    public int getProgress(QPlayer player, ActiveObjective objective) {
+        UUID characterId = plugin.getDatabaseManager().getCurrentCharacterId(player.getPlayer());
+        if (characterId == null) {
+            return 0;
+        }
+        return progressByCharacter.getOrDefault(characterId, Map.of()).getOrDefault(objective, 0);
+    }
+
+    public void setCompleted(QPlayer player, ActiveObjective objective) {
+        if (repeatable) {
+            return;
+        }
+        UUID characterId = plugin.getDatabaseManager().getCurrentCharacterId(player.getPlayer());
+        if (characterId == null) {
+            return;
+        }
+        completedObjectivesByCharacter
+                .computeIfAbsent(characterId, ignored -> ConcurrentHashMap.newKeySet())
+                .add(objective);
+    }
+
+    public boolean isCompleted(QPlayer player, ActiveObjective objective) {
+        if (repeatable) {
+            return false;
+        }
+        UUID characterId = plugin.getDatabaseManager().getCurrentCharacterId(player.getPlayer());
+        if (characterId == null) {
+            return false;
+        }
+        return completedObjectivesByCharacter.getOrDefault(characterId, Set.of()).contains(objective);
     }
 
     // ObjectiveHolder implementation
@@ -277,27 +326,44 @@ public class WorldInteraction implements ObjectiveHolder, QComponent {
      * for all players in range (for non-repeatable interactions only)
      */
     private void checkAndMarkCompletion() {
-        // Check if all objectives in this interaction are completed
+        for (QPlayer player : new HashSet<>(playersInRange)) {
+            checkAndMarkCompletion(player);
+        }
+    }
+
+    public void progress(QPlayer player) {
+        if (!repeatable) {
+            checkAndMarkCompletion(player);
+        }
+    }
+
+    /**
+     * Checks if all objectives are completed for one character and marks only that
+     * character as completed.
+     */
+    private void checkAndMarkCompletion(QPlayer player) {
+        UUID characterId = plugin.getDatabaseManager().getCurrentCharacterId(player.getPlayer());
+        if (characterId == null || completedCharacters.contains(characterId)) {
+            return;
+        }
+
+        Set<ActiveObjective> completedObjectives = completedObjectivesByCharacter.getOrDefault(characterId, Set.of());
         boolean allCompleted = true;
         for (ActiveObjective active : activeObjectives) {
-            if (!active.isCompleted()) {
+            if (!completedObjectives.contains(active)) {
                 allCompleted = false;
                 break;
             }
         }
 
         if (allCompleted) {
-            // Mark this interaction as completed for all players in range
-            Set<QPlayer> completedPlayers = new HashSet<>();
-            for (QPlayer player : playersInRange) {
-                UUID characterId = plugin.getDatabaseManager().getCurrentCharacterId(player.getPlayer());
-                if (characterId != null && completedCharacters.add(characterId)) {
-                    plugin.getDatabaseManager().markInteractionCompleted(characterId, id);
-                    completedPlayers.add(player);
-                    QuestsXL.log("Marked non-repeatable interaction " + id + " as completed for player " + player.getName());
-                }
+            if (completedCharacters.add(characterId)) {
+                plugin.getDatabaseManager().markInteractionCompleted(characterId, id);
+                playersInRange.remove(player);
+                progressByCharacter.remove(characterId);
+                completedObjectivesByCharacter.remove(characterId);
+                QuestsXL.log("Marked non-repeatable interaction " + id + " as completed for player " + player.getName());
             }
-            playersInRange.removeAll(completedPlayers);
             if (playersInRange.isEmpty()) {
                 deactivate();
             }

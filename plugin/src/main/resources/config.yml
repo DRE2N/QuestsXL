@@ -1,0 +1,5 @@
+apartments:
+  rentCost: 1
+  rentDurationMinutes: 1440
+instances:
+  shutdownSaveTimeoutMillis: 5000

@@ -4,7 +4,6 @@ import de.erethon.questsxl.common.script.QConfig;
 import de.erethon.questsxl.common.script.QTranslatable;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
-import de.erethon.questsxl.common.script.VariableProvider;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerInteractEntityEvent;
@@ -12,12 +11,9 @@ import org.bukkit.event.player.PlayerInteractEntityEvent;
 import java.util.HashMap;
 import java.util.Map;
 
-public class EntityInteractObjective extends QBaseObjective<PlayerInteractEntityEvent> implements VariableProvider {
+public class EntityInteractObjective extends QBaseObjective<PlayerInteractEntityEvent> {
 
     String mob;
-
-    private String lastEntityType = "";
-    private String lastEntityName = "";
 
     @Override
     public void check(ActiveObjective active, PlayerInteractEntityEvent e) {
@@ -32,19 +28,12 @@ public class EntityInteractObjective extends QBaseObjective<PlayerInteractEntity
             if (activeNPC == null || !activeNPC.getNpc().getID().equalsIgnoreCase(mob)) {
                 return;
             }*/
+            return;
         }
-        lastEntityType = entity.getType().name();
-        lastEntityName = entity.getName();
+        setRuntimeVariables(active, Map.of(
+                "entity_type", new QVariable(entity.getType().name()),
+                "entity_name", new QVariable(entity.getName())));
         checkCompletion(active, this, plugin.getDatabaseManager().getCurrentPlayer(player));
-    }
-
-    /** Exposes %entity_type% and %entity_name% to child actions (onComplete). */
-    @Override
-    public Map<String, QVariable> provideVariables(Quester quester) {
-        Map<String, QVariable> vars = new HashMap<>();
-        vars.put("entity_type", new QVariable(lastEntityType));
-        vars.put("entity_name", new QVariable(lastEntityName));
-        return vars;
     }
 
     @Override

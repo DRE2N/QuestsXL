@@ -42,6 +42,8 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Matcher;
@@ -52,6 +54,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     private final QuestsXL plugin = QuestsXL.get();
 
     UUID uuid;
+    private final UUID characterId;
     Player player;
     ServerPlayer serverPlayer;
 
@@ -67,9 +70,11 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     private ActiveDialogue activeDialogue = null;
     private ActiveQuest displayed = null;
     private Location compassTarget = null;
-    private boolean isInConversation = false;
+    private volatile boolean isInConversation = false;
     private boolean frozen = false;
     private volatile boolean dataLoaded = false;
+    private volatile boolean closed = false;
+    private volatile Optional<String> currentJobId = Optional.empty();
 
     Pattern pattern = Pattern.compile("\"color\"\\s*:\\s*\"([^\"]*)\"");
     MiniMessage miniMessage = MiniMessage.miniMessage();
@@ -82,13 +87,15 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     private PlayerExplorer explorer;
     private Component explorerContentGuide;
 
-    public QPlayer(@NotNull Player player) {
+    public QPlayer(@NotNull Player player, @NotNull UUID characterId) {
         // Note: Do not, ever, send any messages here. This will cause a recursion loop on player join.
         this.uuid = player.getUniqueId();
+        this.characterId = characterId;
         this.player = player;
         CraftPlayer craftPlayer = (CraftPlayer) player;
         serverPlayer = craftPlayer.getHandle();
         explorer = new PlayerExplorer(this);
+        explorer.start();
         GlobalObjectives globalObjectives = QuestsXL.get().getGlobalObjectives();
         if (globalObjectives != null) {
             for (QObjective objective : globalObjectives.getObjectives()) {
@@ -131,7 +138,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
 
     @Override
     public String getUniqueId() {
-        return player.getUniqueId().toString();
+        return characterId.toString();
     }
 
     public void progressQuest(@NotNull QQuest quest) {
@@ -152,7 +159,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
         var databaseManager = QuestsXL.get().getDatabaseManager();
         if (databaseManager != null) {
             // Load asynchronously to avoid blocking the main thread
-            databaseManager.loadPlayerData(this).thenAccept(result -> {
+            databaseManager.loadPlayerData(this).thenCompose(result -> loadCurrentJob()).thenAccept(result -> {
                 Bukkit.getScheduler().runTask(plugin, () -> {
                     if (plugin.getPeriodicQuestManager() != null) {
                         plugin.getPeriodicQuestManager().syncActiveQuests(this);
@@ -172,6 +179,21 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
         }
     }
 
+    private CompletableFuture<Void> loadCurrentJob() {
+        var jobDatabaseManager = plugin.getJobDatabaseManager();
+        if (jobDatabaseManager == null) {
+            currentJobId = Optional.empty();
+            return CompletableFuture.completedFuture(null);
+        }
+        return jobDatabaseManager.getCharacterJobId(characterId)
+                .thenAccept(jobId -> currentJobId = jobId)
+                .exceptionally(ex -> {
+                    currentJobId = Optional.empty();
+                    QuestsXL.log("Failed to load current job for " + player.getName() + ": " + ex.getMessage());
+                    return null;
+                });
+    }
+
     public void saveToDatabase() {
         var databaseManager = QuestsXL.get().getDatabaseManager();
         if (databaseManager != null) {
@@ -184,7 +206,28 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     }
 
     public void setExplorer(PlayerExplorer explorer) {
+        if (this.explorer != null) {
+            this.explorer.stop();
+        }
         this.explorer = explorer;
+        if (explorer != null && !closed) {
+            explorer.start();
+        }
+    }
+
+    public void close() {
+        if (closed) return;
+        closed = true;
+        if (explorer != null) {
+            explorer.stop();
+        }
+        for (ActiveObjective objective : new HashSet<>(currentObjectives)) {
+            plugin.getObjectiveEventManager().unregister(objective);
+        }
+    }
+
+    public boolean isClosed() {
+        return closed;
     }
 
     /* getter and setter */
@@ -223,16 +266,12 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     public void addActive(@NotNull QQuest quest) {
         ActiveQuest active = new ActiveQuest(this, quest);
         activeQuests.put(active, System.currentTimeMillis());
+        active.start();
     }
 
     @Override
     public void clearObjectives() {
-        for (ActiveObjective objective : currentObjectives) {
-            plugin.getObjectiveEventManager().unregister(objective);
-            // Remove from database when objectives are cleared
-            objective.removeFromDatabase();
-        }
-        currentObjectives.clear();
+        removeObjectives(ignored -> true);
     }
 
     @Override
@@ -495,8 +534,22 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
         return uuid;
     }
 
+    public UUID getCharacterId() {
+        return characterId;
+    }
+
     public boolean isDataLoaded() {
         return dataLoaded;
+    }
+
+    public Optional<String> getCurrentJobId() {
+        return currentJobId;
+    }
+
+    public void setCurrentJobId(@Nullable String jobId) {
+        currentJobId = Optional.ofNullable(jobId)
+                .map(String::trim)
+                .filter(id -> !id.isEmpty());
     }
 
     public static QPlayer get(Player player) {

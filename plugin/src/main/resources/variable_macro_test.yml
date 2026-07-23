@@ -1,0 +1,195 @@
+state:
+  state: DISABLED
+
+range: 50
+cooldown: 0
+
+startLocation:
+  world: Erethon
+  x: 0
+  y: 64
+  z: 0
+
+# ── Macro definitions ─────────────────────────────────────────
+# fanfare(title, subtitle)
+#   Shows a title + chat message combo.
+#
+# add_score(score_name, amount)
+#   Adds <amount> to a named player score and announces it.
+macros:
+  fanfare:
+    title:
+      title: "$1"
+      subtitle: "$2"
+    message:
+      message: "<gray>» $2"
+
+  add_score:
+    score:
+      score: "$1"
+      value: "$2"
+      operation: add
+      scope: player
+    message:
+      message: "<aqua>+$2 $1"
+
+# ── Stage 0 ───────────────────────────
+stages:
+  0:
+    onStart:
+      # Macro invocation — expands to a title action + a chat message action
+      call_fanfare: "<yellow>Variable & Macro Test, Stage 1 — get some friends nearby!, Stage 1"
+
+    objectives:
+      range_check:
+        type: chat
+        message: "ready"
+        exactMatch: true
+        cancel: true
+        conditions:
+          check_range:
+            type: players_in_range
+            mode: in_range_player
+            range: 50
+            min_players: 1
+            max_players: 20
+            onFail:
+              message: "<red>Need ≥1 players nearby. Currently: <white>%players_in_range%"
+            onSuccess:
+              message: "<green>%players_in_range% players in range — let's go!"
+        onComplete:
+          message: "<green>%players_in_range% players confirmed!"
+
+    onFinish:
+      call_fanfare: "<green>Players confirmed!, Moving to stage 2..."
+
+  # ── Stage 1 ───────────────────────────────
+  1:
+    onStart:
+      message: "<yellow>Type the password in chat: <white>open sesame"
+
+    objectives:
+      password:
+        type: chat
+        message: "open sesame"
+        exactMatch: false
+        cancel: true
+        onComplete:
+          message: "<green>Password accepted! You typed: '<white>%chat_message%<green>'"
+
+    onFinish:
+      call_fanfare: "<green>Password correct!, Stage 3 — kill challenge..."
+
+  # ── Stage 2 ───────────────────────────────
+  2:
+    onStart:
+      message: "<red>Break <white>3<red> dirt blocks to proceed!"
+
+    objectives:
+      break_dirt:
+        type: break_block
+        block: minecraft:dirt
+        goal: 3
+        onProgress:
+          call_add_score: "kill_score, %progress% * 10"
+          message:
+            message: "<yellow>Broke <white>%progress%<yellow>/<white>%goal%<yellow> dirt blocks."
+        onComplete:
+          call_add_score: "kill_score, 50"
+          call_fanfare_2: "<green>All blocks broken!, Checking your score..."
+
+    onFinish:
+      call_fanfare: "<gold>Block stage done!, Last stage — score gate..."
+
+  # ── Stage 3 ───────────────────────────────────
+  3:
+    onStart:
+      message: "<aqua>Type <white>claim<aqua> in chat when you're ready. Need 50 kill_score."
+
+    objectives:
+      score_gate:
+        type: chat
+        message: "claim"
+        exactMatch: true
+        cancel: true
+        conditions:
+          enough_score:
+            type: player_score
+            score: kill_score
+            value: 50
+            mode: at_least
+            onFail:
+              message: "<red>Not enough score. You have <white>%score_value%<red>/50."
+            onSuccess:
+              message: "<green>Score OK: <white>%score_value%<green> pts ✓"
+          state_check:
+            type: event_state
+            state: active
+            onSuccess:
+              message: "<gray>Event '<white>%event_id%<gray>' is currently: <white>%event_state%"
+        onComplete:
+          message: "<gold>Score gate passed! Final score: <white>%score_value%"
+
+    onFinish:
+      call_fanfare: "<gold>Score gate cleared!, Stage 5 — variable condition test..."
+
+  # ── Stage 4 — variable condition tests ───────────────────────────────────
+  # Tests the new 'variable' condition in two flavours:
+  #   1. Number: checks that kill_score * 2 is at least 100 (i.e. score ≥ 50)
+  #   2. String: checks that the player name contains at least one character
+  #              (trivially true, but exercises the string path and %left%/%right%)
+  4:
+    onStart:
+      message: "<light_purple>Type <white>vartest<light_purple> to run the variable condition tests."
+
+    objectives:
+      var_check:
+        type: chat
+        message: "vartest"
+        exactMatch: true
+        cancel: true
+        scopeComplete: player
+        conditions:
+          # ── Number comparison ──────────────────────────────────────────
+          # player_score publishes %score_value%; the variable condition can
+          # use it directly because all sibling conditions share one ExecutionContext.
+          enough_score:
+            type: player_score
+            score: kill_score
+            value: 0
+            mode: at_least   # always passes — we want %score_value% in scope
+          number_var:
+            type: variable
+            value_type: number
+            left: "%score_value% * 2"
+            operator: ">="
+            right: "100"
+            onSuccess:
+              message: "<green>[number ✓] %left% ≥ %right% — doubled score is high enough!"
+            onFail:
+              message: "<red>[number ✗] %left% < %right% — doubled score too low. Earn more kill_score!"
+          # ── String comparison ──────────────────────────────────────────
+          # Checks that the resolved player name starts with a non-empty prefix.
+          # Uses case_sensitive: false to exercise that flag.
+          string_var:
+            type: variable
+            value_type: string
+            left: "%player_name%"
+            operator: "!="
+            right: ""
+            case_sensitive: false
+            onSuccess:
+              message: "<green>[string ✓] Player name '<white>%left%<green>' is not empty — as expected."
+            onFail:
+              message: "<red>[string ✗] Player name was empty — that should never happen!"
+        onComplete:
+          message: "<gold>All variable condition tests passed for <white>%player_name%<gold>!"
+
+    onFinish:
+      call_fanfare: "<gold>All tests done!, Collecting your reward..."
+
+# ── Rewards ──────────────────────────────────────────────────
+rewards:
+  0:
+    message: "<gold><bold>★ Event complete! Thanks for testing variables & macros ★"
+

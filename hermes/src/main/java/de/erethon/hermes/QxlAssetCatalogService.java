@@ -46,6 +46,7 @@ public class QxlAssetCatalogService {
         result.put("quests", safeAssets("quests", () -> qxlAssets(de.erethon.questsxl.QuestsXL.QUESTS), catalogWarnings));
         result.put("events", safeAssets("events", () -> qxlAssets(de.erethon.questsxl.QuestsXL.EVENTS), catalogWarnings));
         result.put("items", safeAssets("hephaestus.items", this::items, catalogWarnings));
+        result.put("blocks", safeAssets("qxl.blocks", this::blocks, catalogWarnings));
         result.put("hephaestusUpgrades", safeAssets("hephaestus.upgrades", this::hephaestusUpgrades, catalogWarnings));
         result.put("hephaestusJobs", safeAssets("hephaestus.jobs", this::hephaestusJobs, catalogWarnings));
         result.put("hephaestusVanillaRecipes", safeAssets("hephaestus.vanillaRecipes", this::hephaestusVanillaRecipes, catalogWarnings));
@@ -381,6 +382,30 @@ public class QxlAssetCatalogService {
         } catch (Throwable e) {
             return List.of();
         }
+    }
+
+    public List<Map<String, Object>> blocks() {
+        List<Map<String, Object>> result = Arrays.stream(Material.values())
+                .filter(Material::isBlock)
+                .map(this::materialName)
+                .filter(name -> !name.isBlank())
+                .distinct()
+                .map(name -> Map.<String, Object>of("id", name, "label", name))
+                .collect(java.util.stream.Collectors.toCollection(ArrayList::new));
+        Plugin hephaestus = Bukkit.getPluginManager().getPlugin("Hephaestus");
+        if (hephaestus instanceof Hephaestus plugin && hephaestus.isEnabled()) {
+            plugin.getLibrary().getItems().stream()
+                    .filter(item -> item.getBlockData() != null)
+                    .map(item -> {
+                        Map<String, Object> dto = new LinkedHashMap<>();
+                        dto.put("id", item.getKey().toString());
+                        dto.put("label", item.getKey().toString());
+                        dto.put("baseItem", identifierString(item.getBaseItemKey()));
+                        return dto;
+                    })
+                    .forEach(result::add);
+        }
+        return sortedUniqueById(result);
     }
 
     public List<Map<String, Object>> entityTypes() {

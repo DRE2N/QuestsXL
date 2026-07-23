@@ -6,6 +6,7 @@ import de.erethon.questsxl.quest.ActiveQuest;
 import de.erethon.questsxl.quest.QQuest;
 import org.bukkit.Location;
 import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.scheduler.BukkitTask;
 
 import java.util.Set;
 
@@ -17,6 +18,7 @@ public class AutoTrackingManager {
     private final QuestsXL plugin;
     private static final int AUTO_TRACKING_PRIORITY = 1; // Lower priority than manual tracking
     private static final int UPDATE_INTERVAL = 40; // 2 seconds (40 ticks)
+    private BukkitTask task;
 
     public AutoTrackingManager(QuestsXL plugin) {
         this.plugin = plugin;
@@ -27,12 +29,19 @@ public class AutoTrackingManager {
      * Starts the periodic task that handles automatic tracking
      */
     private void startAutoTrackingTask() {
-        new BukkitRunnable() {
+        task = new BukkitRunnable() {
             @Override
             public void run() {
                 updateAutoTracking();
             }
         }.runTaskTimer(plugin, UPDATE_INTERVAL, UPDATE_INTERVAL);
+    }
+
+    public void shutdown() {
+        if (task != null) {
+            task.cancel();
+            task = null;
+        }
     }
 
     /**
@@ -95,7 +104,8 @@ public class AutoTrackingManager {
 
         for (QEvent event : activeEvents) {
             Location eventLocation = event.getCenterLocation();
-            if (eventLocation == null || !eventLocation.getWorld().equals(playerLocation.getWorld())) {
+            if (eventLocation == null || eventLocation.getWorld() == null
+                    || !eventLocation.getWorld().equals(playerLocation.getWorld())) {
                 continue;
             }
 

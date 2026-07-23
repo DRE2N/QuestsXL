@@ -27,5 +27,16 @@ public class TychePaymentHandler implements ApartmentService.PaymentHandler {
         }
         return economyService.withdraw(player.getUniqueId(), OwnerType.PLAYER, "herone", (long) amount, "Apartment rent", player.getUniqueId()).thenApply(result -> result.status() == TransactionStatus.COMPLETED);
     }
+
+    @Override
+    public CompletableFuture<Boolean> refund(Player player, double amount) {
+        EconomyService economyService = TychePlugin.getEconomyService();
+        if (economyService == null) {
+            return CompletableFuture.completedFuture(false);
+        }
+        return economyService.deposit(player.getUniqueId(), OwnerType.PLAYER, "herone", (long) amount,
+                "Apartment rent refund", player.getUniqueId())
+                .thenApply(result -> result.status() == TransactionStatus.COMPLETED);
+    }
 }
 

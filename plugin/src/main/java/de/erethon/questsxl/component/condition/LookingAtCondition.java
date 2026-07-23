@@ -6,7 +6,6 @@ import de.erethon.questsxl.common.script.QLocation;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
-import de.erethon.questsxl.common.script.VariableProvider;
 import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.Material;
 import org.bukkit.block.Block;
@@ -24,7 +23,7 @@ import java.util.Map;
                 "  block: DIAMOND_BLOCK",
         }
 )
-public class LookingAtCondition extends QBaseCondition implements VariableProvider {
+public class LookingAtCondition extends QBaseCondition {
 
     @QParamDoc(name = "location", description = "The location the player has to be looking at. QLocation")
     QLocation locTarget;
@@ -32,9 +31,6 @@ public class LookingAtCondition extends QBaseCondition implements VariableProvid
     double accuracy;
     @QParamDoc(name = "block", description = "The block the player has to be looking at. Can be used together with location")
     Material block;
-
-    private int lastX = 0, lastY = 0, lastZ = 0;
-    private String lastBlockType = "";
 
     @Override
     public boolean checkInternal(Quester quester) {
@@ -46,10 +42,11 @@ public class LookingAtCondition extends QBaseCondition implements VariableProvid
         if (target == null) {
             return fail(qp);
         }
-        lastX = target.getX();
-        lastY = target.getY();
-        lastZ = target.getZ();
-        lastBlockType = target.getType().name().toLowerCase();
+        publishVariables(Map.of(
+                "looking_at_x", new QVariable(target.getX()),
+                "looking_at_y", new QVariable(target.getY()),
+                "looking_at_z", new QVariable(target.getZ()),
+                "looking_at_block", new QVariable(target.getType().name().toLowerCase())));
         if (block != null) {
             if (target.getType().equals(block)) {
                 return success(qp);
@@ -61,18 +58,6 @@ public class LookingAtCondition extends QBaseCondition implements VariableProvid
         }
         return fail(qp);
     }
-
-    /** Exposes %looking_at_x%, %looking_at_y%, %looking_at_z%, %looking_at_block% to child actions. */
-    @Override
-    public Map<String, QVariable> provideVariables(Quester quester) {
-        Map<String, QVariable> vars = new HashMap<>();
-        vars.put("looking_at_x", new QVariable(lastX));
-        vars.put("looking_at_y", new QVariable(lastY));
-        vars.put("looking_at_z", new QVariable(lastZ));
-        vars.put("looking_at_block", new QVariable(lastBlockType));
-        return vars;
-    }
-
 
     @Override
     public void load(QConfig cfg) {

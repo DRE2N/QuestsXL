@@ -9,6 +9,7 @@ import de.erethon.questsxl.livingworld.respawn.RespawnPoint;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
+import org.bukkit.Location;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.HashMap;
@@ -37,6 +38,14 @@ public class PlayerExplorer {
     public PlayerExplorer(QPlayer qPlayer) {
         this.qPlayer = qPlayer;
         contentGuide = new ContentGuide(qPlayer, this);
+    }
+
+    public void start() {
+        contentGuide.start();
+    }
+
+    public void stop() {
+        contentGuide.stop();
     }
 
     /**
@@ -119,7 +128,7 @@ public class PlayerExplorer {
     }
 
     public boolean hasCompletedSet(ExplorationSet set) {
-        return completedExplorables.containsKey(set);
+        return set != null && set.isCompleted(completedExplorables.get(set));
     }
 
     public boolean hasExplored(Explorable explorable) {
@@ -192,7 +201,10 @@ public class PlayerExplorer {
                     continue;
                 }
 
-                double distance = qPlayer.getPlayer().getLocation().distance(respawnPoint.location());
+                Location playerLocation = qPlayer.getPlayer().getLocation();
+                if (playerLocation.getWorld() == null
+                        || !playerLocation.getWorld().equals(respawnPoint.location().getWorld())) continue;
+                double distance = playerLocation.distance(respawnPoint.location());
                 if (distance <= 3.0) {
                     ExplorationSet set = plugin.getExploration().getSetContaining(respawnPoint);
                     if (set != null) {
@@ -348,8 +360,11 @@ public class PlayerExplorer {
             if (!isRespawnPointUnlocked(respawnPoint)) {
                 continue;
             }
+            Location playerLocation = qPlayer.getPlayer().getLocation();
+            if (playerLocation.getWorld() == null
+                    || !playerLocation.getWorld().equals(respawnPoint.getLocation().getWorld())) continue;
 
-            double distance = qPlayer.getPlayer().getLocation().distance(respawnPoint.getLocation());
+            double distance = playerLocation.distance(respawnPoint.getLocation());
             if (distance < nearestDistance) {
                 nearest = respawnPoint;
                 nearestDistance = distance;

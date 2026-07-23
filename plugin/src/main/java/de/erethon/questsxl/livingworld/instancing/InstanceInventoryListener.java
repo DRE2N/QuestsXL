@@ -5,8 +5,11 @@ import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
+import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
+import org.bukkit.event.inventory.InventoryDragEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.InventoryHolder;
 
@@ -20,6 +23,35 @@ public class InstanceInventoryListener implements Listener {
 
     public InstanceInventoryListener(QuestsXL plugin) {
         this.plugin = plugin;
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onInventoryClick(InventoryClickEvent event) {
+        markVirtualInventoryDirtyNextTick(event.getView().getTopInventory(), event.getWhoClicked());
+    }
+
+    @EventHandler(ignoreCancelled = true)
+    public void onInventoryDrag(InventoryDragEvent event) {
+        markVirtualInventoryDirtyNextTick(event.getView().getTopInventory(), event.getWhoClicked());
+    }
+
+    private void markVirtualInventoryDirtyNextTick(Inventory inventory, org.bukkit.entity.HumanEntity actor) {
+        if (!(inventory.getHolder() instanceof VirtualInventoryHolder virtualHolder)
+                || !(actor instanceof Player player)) {
+            return;
+        }
+        plugin.getServer().getScheduler().runTask(plugin, () -> {
+            virtualHolder.getEntity().syncInventoryToData();
+            markOwningInstanceDirty(player, virtualHolder.getEntity());
+        });
+    }
+
+    private void markOwningInstanceDirty(Player player, VirtualBlockEntity entity) {
+        QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(player);
+        InstancedArea instance = qPlayer == null ? null : plugin.getInstanceManager().getActiveInstance(qPlayer);
+        if (instance != null && instance.getBlockEntities().containsValue(entity)) {
+            instance.markModified();
+        }
     }
 
     @EventHandler
@@ -36,6 +68,10 @@ public class InstanceInventoryListener implements Listener {
             // Sync the inventory contents to NBT
             entity.syncInventoryToData();
 
+            if (event.getPlayer() instanceof Player player) {
+                markOwningInstanceDirty(player, entity);
+            }
+
             QuestsXL.log("[InstanceInventory] Synced inventory to NBT");
         }
     }
@@ -50,6 +86,14 @@ public class InstanceInventoryListener implements Listener {
                 updatePlayerVisibilityForJoin(qPlayer);
             }
         }, 20L);
+    }
+
+    @EventHandler
+    public void onPlayerQuit(PlayerQuitEvent event) {
+        QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(event.getPlayer());
+        if (qPlayer != null && plugin.getInstanceManager().isInInstance(qPlayer)) {
+            plugin.getInstanceManager().leaveInstance(qPlayer);
+        }
     }
 
 

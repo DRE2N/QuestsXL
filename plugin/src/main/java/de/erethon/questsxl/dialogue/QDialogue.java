@@ -17,6 +17,7 @@ import java.io.File;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -74,7 +75,7 @@ public class QDialogue implements QComponent {
 
         npcId = cfg.getString("npcId");
         canStartFromNPC = cfg.getBoolean("canStartFromNPC", true);
-        startConditions = new HashSet<>();
+        startConditions = new LinkedHashSet<>();
         if (cfg.contains("conditions")) {
             startConditions.addAll((Collection<? extends QCondition>) QConfigLoader.load(this, "conditions", cfg, QRegistries.CONDITIONS, source));
             for (QCondition condition : startConditions) {
@@ -133,12 +134,16 @@ public class QDialogue implements QComponent {
     }
 
     public ActiveDialogue start(Quester quester, Runnable onFinish) {
-        if (quester instanceof QPlayer player) {
-            ActiveDialogue activeDialogue = new ActiveDialogue(player, this, onFinish);
-            activeDialogue.start();
-            return activeDialogue;
+        if (quester instanceof QPlayer player && canStart(player)) {
+            return startAfterConditionCheck(player, onFinish);
         }
         return null;
+    }
+
+    ActiveDialogue startAfterConditionCheck(QPlayer player, Runnable onFinish) {
+        ActiveDialogue activeDialogue = new ActiveDialogue(player, this, onFinish);
+        activeDialogue.start();
+        return activeDialogue;
     }
 
     public String getName() {

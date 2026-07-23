@@ -77,17 +77,20 @@ public final class ExplorationSet {
     }
 
     public void setParent(ExplorationSet parent) {
+        if (this.parent == parent) return;
+        if (this.parent != null) {
+            this.parent.children.remove(this);
+        }
         this.parent = parent;
-        parent.children.add(this);
+        if (parent != null) {
+            parent.children.add(this);
+        }
         recalculateAverageLocation();
     }
 
     public Location averageLocation() {
         if (averageLocation == null && !entries.isEmpty()) {
             recalculateAverageLocation();
-        }
-        if (averageLocation == null) {
-            return new Location(Bukkit.getWorlds().getFirst(), 0, 0, 0);
         }
         return averageLocation;
     }
@@ -97,9 +100,7 @@ public final class ExplorationSet {
     }
 
     public void addChild(ExplorationSet child) {
-        if (children == null) {
-            children = Set.of();
-        }
+        if (child == null) return;
         children.add(child);
     }
 
@@ -158,6 +159,7 @@ public final class ExplorationSet {
 
     public void addExplorable(Explorable explorable) {
         if (explorable == null) return;
+        if (entries.stream().anyMatch(existing -> existing.id().equalsIgnoreCase(explorable.id()))) return;
         entries.add(explorable);
         recalculateAverageLocation();
     }
@@ -195,7 +197,11 @@ public final class ExplorationSet {
      * @return true if all entries in this set have been completed, false otherwise
      */
     public boolean isCompleted(Set<CompletedExplorable> completedExplorables) {
-        return entries.stream().allMatch(e -> completedExplorables.stream().anyMatch(c -> c.explorable().equals(e)));
+        if (completedExplorables == null) return false;
+        List<Explorable> required = entries.stream().filter(Explorable::countsForProgress).toList();
+        if (required.isEmpty()) return false;
+        return required.stream().allMatch(e -> completedExplorables.stream()
+                .anyMatch(c -> c.explorable().id().equals(e.id())));
     }
 
     /**
@@ -212,6 +218,10 @@ public final class ExplorationSet {
         double z = 0;
         for (Explorable entry : entries) {
             Location loc = entry.location();
+            if (loc == null || loc.getWorld() != entries.getFirst().location().getWorld()) {
+                averageLocation = null;
+                return;
+            }
             x += loc.getX();
             y += loc.getY();
             z += loc.getZ();

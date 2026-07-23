@@ -21,6 +21,7 @@ import java.io.File;
 import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -32,9 +33,9 @@ public class QQuest implements Completable, QComponent {
     private QTranslatable displayName;
     String description;
     private final List<QStage> stages = new ArrayList<>();
-    private final Set<QCondition> conditions = new HashSet<>();
-    private final Set<QAction> startActions = new HashSet<>();
-    private final Set<QAction> rewards = new HashSet<>();
+    private final Set<QCondition> conditions = new LinkedHashSet<>();
+    private final Set<QAction> startActions = new LinkedHashSet<>();
+    private final Set<QAction> rewards = new LinkedHashSet<>();
 
     /** A quest is a collection of stages that are completed in order to progress. Quests can only belong to {@link QPlayer}s.
      * @param file the file that contains the quest data.
@@ -46,12 +47,13 @@ public class QQuest implements Completable, QComponent {
         cfg = YamlConfiguration.loadConfiguration(file);
         if (cfg.getKeys(false).size() == 0) {
             QuestsXL.get().getErrors().add(new FriendlyError("Quest: " + this.getName(), "Datei ungültig.", "Datei " + file.getName() + " ist ungültig.", "Wahrscheinlich falsche Einrückung."));
-            return;
+            throw new IllegalArgumentException("Quest file is empty: " + fileName);
         }
         try {
             load();
         } catch (Exception e) {
             QuestsXL.get().getErrors().add(new FriendlyError(fileName, "Failed to load quest", e.getMessage(), "Format invalid?").addStacktrace(e.getStackTrace()));
+            throw new IllegalArgumentException("Failed to load quest " + fileName, e);
         }
     }
 
@@ -169,8 +171,7 @@ public class QQuest implements Completable, QComponent {
         // Stages
         ConfigurationSection stageSection = cfg.getConfigurationSection("stages");
         if (stageSection == null) {
-            QuestsXL.log("Quest " + name + " does not contain any stages!");
-            return;
+            throw new IllegalArgumentException("Quest " + name + " does not contain any stages");
         }
         for (String key : stageSection.getKeys(false)) {
             ConfigurationSection stageS = stageSection.getConfigurationSection(key);
@@ -184,8 +185,12 @@ public class QQuest implements Completable, QComponent {
                 stage.load(this, stageS, source);
             } catch (Exception e) {
                 QuestsXL.get().getErrors().add(new FriendlyError("Quest: " + this.getName(), "Stage " + id + " konnte nicht geladen werden.", e.getMessage(), "...").addStacktrace(e.getStackTrace()));
+                throw new IllegalArgumentException("Failed to load stage " + id + " in quest " + name, e);
             }
             stages.add(stage);
+        }
+        if (stages.isEmpty()) {
+            throw new IllegalArgumentException("Quest " + name + " must contain at least one stage");
         }
         QuestsXL.log("Loaded quest " + name + " with " + stages.size() + " stages.");
     }

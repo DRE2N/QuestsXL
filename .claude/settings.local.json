@@ -1,0 +1,10 @@
+{
+  "permissions": {
+    "additionalDirectories": [
+      "C:\\Dev\\Erethon"
+    ],
+    "allow": [
+      "Bash(xargs grep *)"
+    ]
+  }
+}

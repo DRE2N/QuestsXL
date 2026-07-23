@@ -296,6 +296,9 @@ public class QxlComponentCatalogService {
         if (isItemListField(lowerName, javaType)) {
             return "itemList";
         }
+        if (componentId.equalsIgnoreCase("break_block") && lowerName.equals("block")) {
+            return "blockList";
+        }
         if (lowerName.equals("item") || lowerName.equals("block") || lowerName.endsWith("item")) {
             return "item";
         }
@@ -327,6 +330,7 @@ public class QxlComponentCatalogService {
         String kind = editorKind(componentId, name, field, javaType);
         return switch (kind) {
             case "item", "itemList" -> "hephaestus.items";
+            case "blockList" -> "qxl.blocks";
             case "mob", "mobList" -> "aether.mobs";
             case "quest" -> "qxl.quests";
             case "event" -> "qxl.events";

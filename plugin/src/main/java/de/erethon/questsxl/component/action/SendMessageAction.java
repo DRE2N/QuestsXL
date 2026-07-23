@@ -7,11 +7,8 @@ import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.script.QTranslatable;
 import de.erethon.questsxl.common.Quester;
-import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.livingworld.QEvent;
 import de.erethon.questsxl.player.QPlayer;
-
-import java.util.Map;
 
 @QLoadableDoc(
         value = "message",
@@ -31,21 +28,12 @@ public class SendMessageAction extends QBaseAction {
     public void playInternal(Quester quester) {
         if (!conditions(quester)) return;
         if (quester instanceof QEvent event) {
-            Map<String, QVariable> snapshot = ExecutionContext.snapshotVariables();
             for (QPlayer player : event.getPlayersInRange()) {
-                boolean pushed = ExecutionContext.push(player, this);
-                try {
-                    if (pushed && !snapshot.isEmpty()) {
-                        ExecutionContext.publishVariables(snapshot);
-                    }
+                try (var ignored = ExecutionContext.rebind(player, this)) {
                     ExecutionContext ctx = ExecutionContext.current();
                     String resolved = ctx != null ? ctx.resolveString(rawMessage) : rawMessage;
                     QTranslatable message = QTranslatable.fromString(resolved);
                     MessageUtil.sendMessage(player.getPlayer(), message.get());
-                } finally {
-                    if (pushed) {
-                        ExecutionContext.pop();
-                    }
                 }
             }
             onFinish(quester);

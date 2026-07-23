@@ -46,7 +46,18 @@ public interface QObjective<T extends Event> extends QComponent {
 
     QTranslatable getDisplayText(Player player);
 
-    void onStart(ObjectiveHolder player);
+    default void onStart(ActiveObjective active) {
+        onStart(active.getHolder());
+    }
+
+    /** Legacy hook retained for third-party components. New components should use the activation-aware hook. */
+    @Deprecated
+    default void onStart(ObjectiveHolder holder) {
+    }
+
+    /** Called only when persisted state has already been hydrated. */
+    default void onResume(ActiveObjective active) {
+    }
 
     default void onStop(ActiveObjective active) {}
 

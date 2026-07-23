@@ -14,18 +14,18 @@ import de.erethon.questsxl.quest.QQuest;
 import org.bukkit.configuration.ConfigurationSection;
 
 import java.util.Collection;
+import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Set;
 
 public class QStage implements QComponent {
 
-    private final QuestsXL plugin = QuestsXL.get();
-
     private final Completable owner;
-    private final Set<QObjective> goals = new HashSet<>();
-    private final Set<QCondition> conditions = new HashSet<>();
-    private final Set<QAction> startActions = new HashSet<>();
-    private final Set<QAction> completeActions = new HashSet<>();
+    private final Set<QObjective> goals = new LinkedHashSet<>();
+    private final Set<QCondition> conditions = new LinkedHashSet<>();
+    private final Set<QAction> startActions = new LinkedHashSet<>();
+    private final Set<QAction> completeActions = new LinkedHashSet<>();
     private final int id;
     private String startMessage = "";
     private String description = "";
@@ -49,14 +49,17 @@ public class QStage implements QComponent {
      */
     public void start(ObjectiveHolder holder) {
         QuestsXL.log("Starting stage " + id);
-        for (QObjective objective : goals) {
-            QuestsXL.log("Added objective " + objective.getClass().getName());
-            ActiveObjective activeObjective = new ActiveObjective(holder, getQuest(), this, objective);
-            holder.addObjective(activeObjective);
-            plugin.getObjectiveEventManager().register(activeObjective);
-            activeObjective.saveToDatabase();
-        }
+        Collection<ActiveObjective> activated = new ArrayList<>();
         try {
+            for (QObjective objective : goals) {
+                QuestsXL.log("Added objective " + objective.getClass().getName());
+                ActiveObjective activeObjective = ActiveObjective.restoring(holder, owner, this, objective);
+                holder.addObjective(activeObjective);
+                activated.add(activeObjective);
+                activeObjective.start();
+                QuestsXL.get().getObjectiveEventManager().register(activeObjective);
+                activeObjective.saveToDatabase();
+            }
             if (holder instanceof QPlayer player) {
                 for (QAction action : startActions) {
                     action.play(player);
@@ -69,6 +72,9 @@ public class QStage implements QComponent {
             }
         }
         catch (Exception e) {
+            for (ActiveObjective objective : new ArrayList<>(activated)) {
+                holder.removeObjective(objective);
+            }
             FriendlyError error = new FriendlyError(holder.getName() + ".stages." + id, "Failed to start stage " + id, e.getMessage(), "" + id).addStacktrace(e.getStackTrace());
             QuestsXL.get().addRuntimeError(error);
             QuestsXL.log("Failed to start stage " + id + " for " + holder.getName());
@@ -82,6 +88,7 @@ public class QStage implements QComponent {
     public void checkCompleted(ObjectiveHolder holder) {
        if (isCompleted(holder)) {
            QuestsXL.log("Stage is completed!");
+           runCompleteActions(holder);
            holder.progress(owner);
            return;
        }
@@ -138,16 +145,18 @@ public class QStage implements QComponent {
      * @return true if the holder has completed this stage, false otherwise.
      */
     public boolean isCompleted(ObjectiveHolder holder) {
-        for (ActiveObjective activeObjective : holder.getCurrentObjectives()) {
-            if (activeObjective.getStage() == null) {
-                continue;
-            }
-            if (goals.contains(activeObjective.getObjective())) {
-                if (!activeObjective.isCompleted() && !activeObjective.getObjective().isOptional()) {
-                    return false;
-                }
-            }
+        for (QObjective goal : goals) {
+            if (goal.isOptional()) continue;
+            ActiveObjective active = holder.getCurrentObjectives().stream()
+                    .filter(candidate -> candidate.getStage() == this && candidate.getObjective() == goal)
+                    .findFirst()
+                    .orElse(null);
+            if (active == null || !active.isCompleted()) return false;
         }
+        return true;
+    }
+
+    private void runCompleteActions(ObjectiveHolder holder) {
         for (QAction qAction : completeActions) {
             if (holder instanceof QPlayer player) {
                 qAction.play(player);
@@ -156,7 +165,6 @@ public class QStage implements QComponent {
                 qAction.play(event);
             }
         }
-        return true;
     }
 
 

@@ -6,7 +6,6 @@ import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
-import de.erethon.questsxl.common.script.VariableProvider;
 
 import java.util.Map;
 
@@ -20,7 +19,7 @@ import java.util.Map;
                 "  value: 5",
         }
 )
-public class GlobalScoreCondition extends QBaseCondition implements VariableProvider {
+public class GlobalScoreCondition extends QBaseCondition {
 
     @QParamDoc(name = "score", description = "The name of the global score.", required = true)
     private String score;
@@ -29,32 +28,25 @@ public class GlobalScoreCondition extends QBaseCondition implements VariableProv
     @QParamDoc(name = "mode", description = "The mode of the condition. Can be 'at_least' or 'at_most', 'exactly' or 'unset'.", def = "at_least")
     private ScoreConditionMode mode;
 
-    private int lastScoreValue = 0;
-
     @Override
     public boolean checkInternal(Quester quester) {
-        lastScoreValue = QuestsXL.get().getScore(score);
+        int scoreValue = QuestsXL.get().getScore(score);
+        publishVariables(Map.of("score_value", new QVariable(scoreValue)));
         switch (mode) {
             case AT_LEAST:
-                if (lastScoreValue >= value) return success(quester);
+                if (scoreValue >= value) return success(quester);
                 break;
             case AT_MOST:
-                if (lastScoreValue <= value) return success(quester);
+                if (scoreValue <= value) return success(quester);
                 break;
             case EXACTLY:
-                if (lastScoreValue == value) return success(quester);
+                if (scoreValue == value) return success(quester);
                 break;
             case UNSET:
-                if (lastScoreValue == 0) return success(quester);
+                if (scoreValue == 0) return success(quester);
                 break;
         }
         return fail(quester);
-    }
-
-    /** Exposes %score_value% to child actions (onSuccess / onFail). */
-    @Override
-    public Map<String, QVariable> provideVariables(Quester quester) {
-        return Map.of("score_value", new QVariable(lastScoreValue));
     }
 
     @Override

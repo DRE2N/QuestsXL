@@ -157,6 +157,7 @@ function exampleValue(param: { editorKind?: string; javaType?: string }) {
   if (param.editorKind === 'boolean') return 'true';
   if (param.editorKind === 'location') return '{ world: Erethon, x: 0, y: 64, z: 0 }';
   if (param.editorKind === 'item') return 'erethon:item';
+  if (param.editorKind === 'blockList') return 'minecraft:stone,erethon:custom_block';
   if (param.editorKind === 'mob') return 'MobId';
   if (param.editorKind === 'translatable') return '"en=Text;de=Text"';
   return '...';

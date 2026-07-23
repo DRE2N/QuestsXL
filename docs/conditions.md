@@ -213,13 +213,14 @@ inventory_contains:
 ```
 
 ## inverted
-This condition is successful if all of its conditions are not successful.
+Inverts nested conditions and combines their inverted results using AND or OR. OR preserves the legacy behavior: the inverted condition succeeds when at least one nested condition fails.
 
 #### Parameters:
 
 | Parameter | Description | Default | Required |
 |-----------|-------------|---------|----------|
-| `conditions` | A list of conditions that must not be successful for this condition to be successful. |  | true |
+| `mode` | How to combine the inverted condition results. AND requires every nested condition to fail; OR requires at least one nested condition to fail. | OR | false |
+| `conditions` | The conditions whose results are inverted before they are combined. |  | true |
 
 ```yaml
 <no short syntax>
@@ -227,6 +228,7 @@ This condition is successful if all of its conditions are not successful.
 
 ```yaml
 inverted:
+  mode: and
   conditions:
   - event_state: id=example; state=disabled
 ```
@@ -515,7 +517,7 @@ This condition is successful if the player is in water, rain or a bubble column.
 wet:
 ```
 
+
 ```yaml
 wet:
 ```
-

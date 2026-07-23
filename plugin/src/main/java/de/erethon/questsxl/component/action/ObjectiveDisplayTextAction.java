@@ -25,10 +25,9 @@ import de.erethon.questsxl.quest.QQuest;
 public class ObjectiveDisplayTextAction extends QBaseAction {
 
     @QParamDoc(name = "id", description = "The ID of the quest or event to set the objective for. Defaults to the top parent if not specified.")
-    private Completable completable;
+    private String completableId;
     @QParamDoc(name = "text", description = "The text to display, empty to clear", def = " ")
     private String text;
-    private String currentText;
 
     private static String PROGRESS_PLACEHOLDER = "%progress%";
     private static String GOAL_PLACEHOLDER = "%goal%";
@@ -36,9 +35,9 @@ public class ObjectiveDisplayTextAction extends QBaseAction {
     @Override
     public void playInternal(Quester quester) {
         if (!conditions(quester)) return;
-        if (completable == null && findTopParent() instanceof Completable c) {
-            completable = c;
-        }
+        Completable completable = resolveCompletable();
+        if (completable == null) return;
+        String currentText;
         if (getParent() instanceof QObjective<?> objective) {
             currentText = replacePlaceholders(objective, quester);
         } else {
@@ -52,6 +51,14 @@ public class ObjectiveDisplayTextAction extends QBaseAction {
             }
         });
         onFinish(quester);
+    }
+
+    private Completable resolveCompletable() {
+        if (completableId == null || completableId.isBlank()) {
+            return findTopParent() instanceof Completable parent ? parent : null;
+        }
+        Completable quest = QuestsXL.get().getQuestManager().getByName(completableId);
+        return quest != null ? quest : QuestsXL.get().getEventManager().getByID(completableId);
     }
 
     private String replacePlaceholders(QObjective objective, Quester quester) {
@@ -73,9 +80,6 @@ public class ObjectiveDisplayTextAction extends QBaseAction {
     public void load(QConfig cfg) {
         super.load(cfg);
         text = cfg.getString("text", "");
-        completable = QuestsXL.get().getQuestManager().getByName(cfg.getString("id"));
-        if (completable == null) {
-            completable = QuestsXL.get().getEventManager().getByID(cfg.getString("id"));
-        }
+        completableId = cfg.getString("id");
     }
 }

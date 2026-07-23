@@ -45,23 +45,31 @@ public class PlayerListener extends AbstractListener {
 
     @EventHandler
     public void onLogin(PlayerJoinEvent event) {
-        CraftPlayer bukkitPlayer = (CraftPlayer) event.getPlayer();
+        injectPacketHandlers(event.getPlayer());
+    }
+
+    /** Replaces stale handlers for players who remain online across an in-process QXL reload. */
+    public void injectPacketHandlers(Player player) {
+        CraftPlayer bukkitPlayer = (CraftPlayer) player;
         ServerPlayer serverPlayer = bukkitPlayer.getHandle();
-        QPacketListener packetHandler = new QPacketListener(plugin, serverPlayer);
         ChannelPipeline pipeline = serverPlayer.connection.connection.channel.pipeline();
-        if (pipeline.get("qxl_handler") != null) {
-            pipeline.remove("qxl_handler");
-        }
-        pipeline.addAfter("packet_handler", "qxl_handler", packetHandler); // Server -> QXL -> Client
+        Runnable install = () -> {
+            if (pipeline.get("qxl_handler") != null) {
+                pipeline.remove("qxl_handler");
+            }
+            pipeline.addAfter("packet_handler", "qxl_handler", new QPacketListener(plugin, serverPlayer));
 
-        // Add instance packet listener
-        InstancePacketListener instancePacketHandler =
-                new InstancePacketListener(plugin, serverPlayer);
-        if (pipeline.get("qxl_instance_handler") != null) {
-            pipeline.remove("qxl_instance_handler");
+            if (pipeline.get("qxl_instance_handler") != null) {
+                pipeline.remove("qxl_instance_handler");
+            }
+            pipeline.addBefore("packet_handler", "qxl_instance_handler",
+                    new InstancePacketListener(plugin, serverPlayer));
+        };
+        if (pipeline.channel().eventLoop().inEventLoop()) {
+            install.run();
+        } else {
+            pipeline.channel().eventLoop().execute(install);
         }
-        pipeline.addBefore("packet_handler", "qxl_instance_handler", instancePacketHandler);
-
     }
 
     @EventHandler
@@ -112,7 +120,9 @@ public class PlayerListener extends AbstractListener {
             Bukkit.getPluginManager().callEvent(new QRegionEnterEvent(player, regionTo));
             qp.getRegions().add(regionTo);
         }
-        if (event.getFrom().getChunk() != event.getTo().getChunk()) {
+        boolean changedChunk = event.getFrom().getBlockX() >> 4 != event.getTo().getBlockX() >> 4
+                || event.getFrom().getBlockZ() >> 4 != event.getTo().getBlockZ() >> 4;
+        if (changedChunk) {
             qp.getExplorer().updateClosestSet();
 
             // Trigger automatic tracking update when player moves to a new chunk
@@ -121,19 +131,24 @@ public class PlayerListener extends AbstractListener {
             }
         }
 
-        // Check for proximity-based explorable discoveries on every move
-        qp.getExplorer().checkProximityDiscoveries();
+        boolean changedBlock = event.getFrom().getBlockX() != event.getTo().getBlockX()
+                || event.getFrom().getBlockY() != event.getTo().getBlockY()
+                || event.getFrom().getBlockZ() != event.getTo().getBlockZ();
+        if (changedBlock) {
+            qp.getExplorer().checkProximityDiscoveries();
+        }
     }
 
     @EventHandler
     public void onChat(AsyncChatEvent event) {
         QPlayer player = databaseManager.getCurrentPlayer(event.getPlayer());
-        if (player == null) {
+        if (player == null || !player.isDataLoaded()) {
             return; // Player likely in char selection
         }
         if (player.isInConversation()) {
-            MessageUtil.sendActionBarMessage(player.getPlayer(), QuestsXL.ERROR + "Du kannst den Chat jetzt nicht nutzen.");
             event.setCancelled(true); // TODO: Aergia seems to ignore this
+            Bukkit.getScheduler().runTask(plugin, () -> MessageUtil.sendActionBarMessage(
+                    player.getPlayer(), QuestsXL.ERROR + "Du kannst den Chat jetzt nicht nutzen."));
         }
     }
 

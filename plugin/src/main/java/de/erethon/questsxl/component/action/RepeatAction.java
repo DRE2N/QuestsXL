@@ -8,6 +8,11 @@ import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.Quester;
 import de.erethon.questsxl.error.FriendlyError;
 import org.bukkit.scheduler.BukkitRunnable;
+import de.erethon.questsxl.common.ObjectiveHolder;
+import de.erethon.questsxl.runtime.ComponentStateStore;
+import de.erethon.questsxl.runtime.RuntimeScope;
+import de.erethon.questsxl.runtime.RuntimeStateContext;
+import de.erethon.questsxl.runtime.RuntimeStateSpec;
 
 import java.util.Set;
 
@@ -34,9 +39,13 @@ public class RepeatAction extends QBaseAction {
     @QParamDoc(name = "actions", description = "The list of actions to repeat", required = true)
     Set<QAction> actions;
 
-    int current = 0;
+    private static final RuntimeStateSpec<RepeatState> STATE = RuntimeStateSpec.invocation(
+            "repeat", ignored -> new RepeatState());
 
-    BukkitRunnable task;
+    @Override
+    public java.util.Optional<RuntimeStateSpec<RepeatState>> runtimeStateSpec() {
+        return java.util.Optional.of(STATE);
+    }
 
     @Override
     public void playInternal(Quester quester) {
@@ -45,16 +54,17 @@ public class RepeatAction extends QBaseAction {
         ExecutionContext ctx = ExecutionContext.current();
         final long delay = ctx != null ? ctx.resolveLong(rawDelay) : parseLong(rawDelay);
         final int repetitions = ctx != null ? ctx.resolveInt(rawRepetitions) : parseInt(rawRepetitions);
-        cancel();
-        task = new BukkitRunnable() {
-            @Override
-            public void run() {
-                if (current >= repetitions) {
+        RuntimeScope scope = new RuntimeScope();
+        ComponentStateStore store = new ComponentStateStore();
+        RepeatState state = store.state(this, STATE,
+                new RuntimeStateContext((ObjectiveHolder) quester, scope));
+        scope.repeating(() -> {
+                if (state.current >= repetitions) {
                     onFinish(quester);
-                    cancel();
+                    scope.close();
                     return;
                 }
-                current++;
+                state.current++;
                 for (QAction action : actions) {
                     try {
                         action.play(quester);
@@ -63,9 +73,7 @@ public class RepeatAction extends QBaseAction {
                         plugin.addRuntimeError(error);
                     }
                 }
-            }
-        };
-        task.runTaskTimer(plugin, delay, delay);
+        }, delay, Math.max(1L, delay));
     }
 
     private static long parseLong(String s) {
@@ -78,10 +86,7 @@ public class RepeatAction extends QBaseAction {
 
     @Override
     public void cancel() {
-        if (task != null) {
-            current = 0;
-            task.cancel();
-        }
+        // Invocation scopes are independent and cancel themselves when complete.
     }
 
     @Override
@@ -90,5 +95,9 @@ public class RepeatAction extends QBaseAction {
         actions = cfg.getActions(this, "actions");
         rawDelay = cfg.getString("delay", "0");
         rawRepetitions = cfg.getString("repetitions", "1");
+    }
+
+    private static final class RepeatState {
+        private int current;
     }
 }

@@ -1,12 +1,14 @@
 package de.erethon.questsxl.component.objective;
 
-import de.erethon.questsxl.common.ObjectiveHolder;
 import de.erethon.questsxl.common.script.QConfig;
 import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.script.QLocation;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.script.QTranslatable;
-import org.bukkit.Bukkit;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonPrimitive;
+import de.erethon.questsxl.runtime.RuntimeStateCodec;
+import de.erethon.questsxl.runtime.RuntimeStateSpec;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 
@@ -32,22 +34,58 @@ public class WaitObjective extends QBaseObjective {
     QLocation location;
     @QParamDoc(name = "range", description = "How close the objective holder has to get to the location", def = "1")
     int distance;
-    int durationWaited = 0;
+    private static final RuntimeStateSpec<WaitState> STATE = RuntimeStateSpec.persisted(
+            "wait",
+            ignored -> new WaitState(),
+            new RuntimeStateCodec<>() {
+                @Override
+                public JsonElement encode(WaitState state) {
+                    return new JsonPrimitive(state.secondsWaited);
+                }
+
+                @Override
+                public WaitState decode(JsonElement value) {
+                    WaitState state = new WaitState();
+                    state.secondsWaited = value.getAsInt();
+                    return state;
+                }
+            }
+    );
 
     @Override
-    public void onStart(ObjectiveHolder holder) {
+    public java.util.Optional<RuntimeStateSpec<WaitState>> runtimeStateSpec() {
+        return java.util.Optional.of(STATE);
+    }
+
+    @Override
+    public void onStart(ActiveObjective active) {
+        schedule(active);
+    }
+
+    @Override
+    public void onResume(ActiveObjective active) {
+        schedule(active);
+    }
+
+    private void schedule(ActiveObjective active) {
+        var holder = active.getHolder();
+        WaitState state = active.state(STATE);
         if (location == null) {
-            Bukkit.getScheduler().runTaskLaterAsynchronously(plugin, () -> complete(holder, this, holder), duration);
+            long remaining = Math.max(0, duration - state.secondsWaited);
+            active.getRuntimeScope().later(() -> complete(holder, this, holder), remaining * 20L);
         } else {
-            Bukkit.getScheduler().runTaskTimerAsynchronously(plugin, () -> {
-                if (holder.getLocation().distance(location.get(holder.getLocation())) <= distance) {
-                    if (++durationWaited >= duration) {
+            active.getRuntimeScope().repeating(() -> {
+                var holderLocation = holder.getLocation();
+                var target = holderLocation == null ? null : location.get(holderLocation);
+                if (holderLocation != null && target != null && holderLocation.getWorld() == target.getWorld()
+                        && holderLocation.distance(target) <= distance) {
+                    if (++state.secondsWaited >= duration) {
                         complete(holder, this, holder);
                     }
                 } else {
-                    durationWaited = 0;
+                    state.secondsWaited = 0;
                 }
-            }, 20, 20);
+            }, 20L, 20L);
         }
     }
 
@@ -60,10 +98,10 @@ public class WaitObjective extends QBaseObjective {
     public void load(QConfig cfg) {
         super.load(cfg);
         duration = cfg.getLong("duration");
-        if (duration >= 0) {
+        if (duration < 0) {
             throw new RuntimeException("The wait objective in " + cfg.getName() + " contains a negative duration.");
         }
-        location = cfg.getQLocation("location");
+        location = cfg.getQLocation("location", null);
         distance = cfg.getInt("range", 1);
         if (distance <= 0) {
             throw new RuntimeException("The wait objective in " + cfg.getName() + " contains a negative range.");
@@ -78,5 +116,9 @@ public class WaitObjective extends QBaseObjective {
     @Override
     public Class<?> getEventType() {
         return null;
+    }
+
+    private static final class WaitState {
+        private int secondsWaited;
     }
 }

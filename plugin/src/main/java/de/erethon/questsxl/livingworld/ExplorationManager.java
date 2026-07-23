@@ -11,7 +11,11 @@ import org.bukkit.configuration.file.YamlConfiguration;
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 /**
  * Manager for saving and loading Explorables and ExplorationSets to/from YAML files.
@@ -38,15 +42,105 @@ public class ExplorationManager {
      * First loads ExplorationSets, then Explorables that reference them.
      */
     public void load() {
-        // Clear existing data to handle reloads properly
-        exploration.clearAll();
-
-        loadExplorationSets();
-        loadExplorables();
-        establishSetHierarchy();
-
-        // After loading exploration data, ensure respawn points are properly added to the exploration system
+        ExplorationSnapshot snapshot = parseSnapshot();
+        if (snapshot == null) {
+            plugin.getLogger().warning("Exploration reload failed; keeping the previous working content.");
+            return;
+        }
+        exploration.replaceContent(snapshot.sets.values(), snapshot.pointsOfInterest, snapshot.lootChests);
         reloadRespawnPointsInExploration();
+    }
+
+    private ExplorationSnapshot parseSnapshot() {
+        YamlConfiguration setsConfig = explorationSetsFile.exists()
+                ? YamlConfiguration.loadConfiguration(explorationSetsFile) : new YamlConfiguration();
+        YamlConfiguration explorablesConfig = explorablesFile.exists()
+                ? YamlConfiguration.loadConfiguration(explorablesFile) : new YamlConfiguration();
+
+        Map<String, ExplorationSet> sets = new LinkedHashMap<>();
+        Map<String, String> parentIds = new LinkedHashMap<>();
+        boolean valid = true;
+        for (String encoded : setsConfig.getStringList("sets")) {
+            QLineConfig line = new QLineConfig(encoded);
+            String normalizedId = normalizeId(line.getName());
+            ExplorationSet set = ExplorationSet.fromQLineConfig(line);
+            if (normalizedId.isEmpty() || set == null || sets.putIfAbsent(normalizedId, set) != null) {
+                reportLoadError("Duplicate or invalid exploration set id: " + line.getName());
+                valid = false;
+                continue;
+            }
+            parentIds.put(normalizedId, normalizeId(line.getString("parentSet", "")));
+        }
+
+        for (Map.Entry<String, String> entry : parentIds.entrySet()) {
+            if (!entry.getValue().isEmpty() && !sets.containsKey(entry.getValue())) {
+                reportLoadError("Unknown parent exploration set '" + entry.getValue() + "' for '" + entry.getKey() + "'.");
+                valid = false;
+            }
+            if (containsParentCycle(entry.getKey(), parentIds)) {
+                reportLoadError("Cyclic exploration set hierarchy at '" + entry.getKey() + "'.");
+                valid = false;
+            }
+        }
+        if (!valid) return null;
+        parentIds.forEach((id, parentId) -> {
+            if (!parentId.isEmpty()) sets.get(id).setParent(sets.get(parentId));
+        });
+
+        List<PointOfInterest> points = new ArrayList<>();
+        List<LootChest> chests = new ArrayList<>();
+        Set<String> explorableIds = new LinkedHashSet<>();
+        for (String encoded : explorablesConfig.getStringList("pointsOfInterest")) {
+            QLineConfig line = new QLineConfig(encoded);
+            PointOfInterest point = PointOfInterest.fromQLineConfig(line, id -> sets.get(normalizeId(id)));
+            if (point == null || !explorableIds.add(normalizeId(line.getName()))) {
+                reportLoadError("Duplicate or invalid explorable id: " + line.getName());
+                valid = false;
+                continue;
+            }
+            ExplorationSet parent = sets.get(normalizeId(line.getString("parentSet", "")));
+            point.setSet(parent);
+            parent.addExplorable(point);
+            points.add(point);
+        }
+        for (String encoded : explorablesConfig.getStringList("lootChests")) {
+            QLineConfig line = new QLineConfig(encoded);
+            LootChest chest = LootChest.fromQLineConfig(line, id -> sets.get(normalizeId(id)));
+            if (chest == null || !explorableIds.add(normalizeId(line.getName()))) {
+                reportLoadError("Duplicate or invalid explorable id: " + line.getName());
+                valid = false;
+                continue;
+            }
+            ExplorationSet parent = sets.get(normalizeId(line.getString("parentSet", "")));
+            chest.setSet(parent);
+            parent.addExplorable(chest);
+            chests.add(chest);
+        }
+        return valid ? new ExplorationSnapshot(sets, points, chests) : null;
+    }
+
+    private boolean containsParentCycle(String start, Map<String, String> parentIds) {
+        Set<String> visited = new LinkedHashSet<>();
+        String current = start;
+        while (current != null && !current.isEmpty()) {
+            if (!visited.add(current)) return true;
+            current = parentIds.get(current);
+        }
+        return false;
+    }
+
+    private String normalizeId(String id) {
+        return id == null ? "" : id.trim().toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private void reportLoadError(String message) {
+        plugin.addRuntimeError(new de.erethon.questsxl.error.FriendlyError(
+                "Exploration", message, message, "Fix the exploration content in Hermes and reload."));
+    }
+
+    private record ExplorationSnapshot(Map<String, ExplorationSet> sets,
+                                       List<PointOfInterest> pointsOfInterest,
+                                       List<LootChest> lootChests) {
     }
 
     /**
@@ -82,6 +176,8 @@ public class ExplorationManager {
     private boolean shouldAddToSet(RespawnPoint respawnPoint, ExplorationSet set) {
         // Simple distance-based check - if respawn point is within reasonable distance of the set
         if (set.averageLocation() != null && respawnPoint.location() != null) {
+            if (set.averageLocation().getWorld() == null
+                    || !set.averageLocation().getWorld().equals(respawnPoint.location().getWorld())) return false;
             double distance = set.averageLocation().distance(respawnPoint.location());
             return distance <= 100; // Within 100 blocks
         }

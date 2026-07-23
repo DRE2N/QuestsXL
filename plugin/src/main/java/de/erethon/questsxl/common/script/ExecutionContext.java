@@ -40,15 +40,23 @@ public class ExecutionContext {
     private final Map<String, QVariable> cache = new HashMap<>();
 
     private ExecutionContext(Quester quester, QComponent originComponent) {
+        this(quester, originComponent, Map.of());
+    }
+
+    private ExecutionContext(Quester quester, QComponent originComponent, Map<String, QVariable> inheritedVariables) {
         this.quester = quester;
         this.originComponent = originComponent;
+        cache.putAll(inheritedVariables);
+        // Built-ins belong to the rebound quester and intentionally override an
+        // inherited event/instigator value with the same name.
         populateBuiltins();
     }
 
     /**
      * Called at the start of a top-level play()/check() invocation.
-     * Returns true if this call created (pushed) the context — the caller must
-     * then call {@link #pop()} in a finally block.
+     * Returns true if this call created the context. Every call increments the
+     * nesting depth and must be paired with {@link #pop()}, regardless of the
+     * returned value.
      */
     public static boolean push(Quester quester, QComponent component) {
         int depth = DEPTH.get();
@@ -60,12 +68,57 @@ public class ExecutionContext {
         return false;
     }
 
-    /** Removes the current context. Only call if {@link #push} returned true. */
+    /** Matches one {@link #push} call and removes the context at depth zero. */
     public static void pop() {
         int depth = DEPTH.get() - 1;
+        if (depth < 0) {
+            DEPTH.remove();
+            CURRENT.remove();
+            throw new IllegalStateException("ExecutionContext.pop() without matching push()");
+        }
         DEPTH.set(depth);
         if (depth == 0) {
+            DEPTH.remove();
             CURRENT.remove();
+        }
+    }
+
+    /**
+     * Temporarily installs a new top-level context while retaining variables from
+     * the current one. This is used when an event-scoped component fans out into
+     * player-scoped work: nested actions share the recipient context, and closing
+     * the frame restores the event context exactly as it was.
+     */
+    public static ReboundFrame rebind(Quester quester, QComponent component) {
+        ExecutionContext previous = CURRENT.get();
+        int previousDepth = DEPTH.get();
+        Map<String, QVariable> inherited = previous == null ? Map.of() : new HashMap<>(previous.cache);
+        CURRENT.set(new ExecutionContext(quester, component, inherited));
+        DEPTH.set(1);
+        return new ReboundFrame(previous, previousDepth);
+    }
+
+    public static final class ReboundFrame implements AutoCloseable {
+        private final ExecutionContext previous;
+        private final int previousDepth;
+        private boolean closed;
+
+        private ReboundFrame(ExecutionContext previous, int previousDepth) {
+            this.previous = previous;
+            this.previousDepth = previousDepth;
+        }
+
+        @Override
+        public void close() {
+            if (closed) return;
+            closed = true;
+            if (previous == null) {
+                CURRENT.remove();
+                DEPTH.remove();
+            } else {
+                CURRENT.set(previous);
+                DEPTH.set(previousDepth);
+            }
         }
     }
 

@@ -25,6 +25,7 @@ public class InteractionManager {
 
     // Chunk-based spatial index: ChunkKey -> Set of interactions
     private final Map<ChunkKey, Set<WorldInteraction>> spatialIndex = new ConcurrentHashMap<>();
+    private final Map<QPlayer, Set<WorldInteraction>> memberships = new ConcurrentHashMap<>();
 
     // Update task for proximity checking
     private BukkitTask updateTask;
@@ -126,6 +127,7 @@ public class InteractionManager {
         WorldInteraction interaction = interactions.remove(id);
         if (interaction != null) {
             interaction.deactivate();
+            memberships.values().forEach(set -> set.remove(interaction));
             // Remove from spatial index
             spatialIndex.values().forEach(set -> set.remove(interaction));
         }
@@ -149,6 +151,7 @@ public class InteractionManager {
      * Gets interactions near a location
      */
     public Set<WorldInteraction> getInteractionsNear(Location location) {
+        if (location.getWorld() == null) return Set.of();
         ChunkKey key = new ChunkKey(location.getWorld().getName(),
                                    location.getBlockX() >> 4,
                                    location.getBlockZ() >> 4);
@@ -181,31 +184,25 @@ public class InteractionManager {
         for (QPlayer player : onlinePlayers) {
             Location playerLoc = player.getLocation();
             if (playerLoc == null) {
+                onPlayerLeave(player);
                 continue;
             }
 
-            // Get interactions near this player's chunk
+            Set<WorldInteraction> previous = memberships.getOrDefault(player, Set.of());
+            Set<WorldInteraction> current = new HashSet<>();
             Set<WorldInteraction> nearbyInteractions = getInteractionsNear(playerLoc);
 
             for (WorldInteraction interaction : nearbyInteractions) {
-                boolean inRange = interaction.isPlayerInRange(player);
-                boolean wasInRange = interaction.getPlayersInRange().contains(player);
-
-                if (inRange && !wasInRange) {
-                    // Player entered range
-                    interaction.onPlayerEnter(player);
-                } else if (!inRange && wasInRange) {
-                    // Player left range
-                    interaction.onPlayerLeave(player);
+                if (interaction.isPlayerInRange(player)) {
+                    current.add(interaction);
+                    if (!previous.contains(interaction)) interaction.onPlayerEnter(player);
                 }
             }
-
-            // Also check if player left range of any interactions they were in
-            for (WorldInteraction interaction : interactions.values()) {
-                if (interaction.getPlayersInRange().contains(player) && !interaction.isPlayerInRange(player)) {
-                    interaction.onPlayerLeave(player);
-                }
+            for (WorldInteraction interaction : previous) {
+                if (!current.contains(interaction)) interaction.onPlayerLeave(player);
             }
+            if (current.isEmpty()) memberships.remove(player);
+            else memberships.put(player, current);
         }
     }
 
@@ -213,11 +210,8 @@ public class InteractionManager {
      * Cleans up when a player leaves the server
      */
     public void onPlayerLeave(QPlayer player) {
-        for (WorldInteraction interaction : interactions.values()) {
-            if (interaction.getPlayersInRange().contains(player)) {
-                interaction.onPlayerLeave(player);
-            }
-        }
+        for (WorldInteraction interaction : memberships.getOrDefault(player, Set.of())) interaction.onPlayerLeave(player);
+        memberships.remove(player);
     }
 
     /**
@@ -236,6 +230,7 @@ public class InteractionManager {
 
         interactions.clear();
         spatialIndex.clear();
+        memberships.clear();
     }
 
     /**

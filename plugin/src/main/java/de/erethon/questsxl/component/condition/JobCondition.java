@@ -6,9 +6,9 @@ import de.erethon.hephaestus.jobs.JobDatabaseManager;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
+import de.erethon.questsxl.common.script.QConfig;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
-import de.erethon.questsxl.common.script.VariableProvider;
 import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.entity.Player;
 
@@ -25,19 +25,22 @@ import java.util.UUID;
                 "  job: armorsmith",
         }
 )
-public class JobCondition extends QBaseCondition implements VariableProvider {
+public class JobCondition extends QBaseCondition {
 
-    private JobDatabaseManager jobDB = QuestsXL.get().getJobDatabaseManager();
     private Hecate hecate = Hecate.getInstance();
 
     @QParamDoc(name = "job", description = "The ID of the job to check for.", required = true)
     private String jobID;
 
-    private String lastJobId = "";
-
     @Override
     public boolean checkInternal(Quester quester) {
-        if (jobDB == null || hecate == null) {
+        publishVariables(Map.of("job_id", new QVariable("")));
+        if (jobID == null || jobID.isBlank()) {
+            QuestsXL.get().getLogger().warning("JobCondition is missing its required job parameter.");
+            return fail(quester);
+        }
+        JobDatabaseManager jobDatabaseManager = QuestsXL.get().getJobDatabaseManager();
+        if (jobDatabaseManager == null || hecate == null) {
             QuestsXL.get().getLogger().warning("JobCondition used but Hephaestus is not installed.");
             return fail(quester);
         }
@@ -47,11 +50,11 @@ public class JobCondition extends QBaseCondition implements VariableProvider {
             if (charData == null) {
                 return fail(quester);
             }
-            UUID uuid = charData.getCharacterID();
-            Optional<String> currentJobID = jobDB.getCharacterJobId(uuid).join();
+            Optional<String> currentJobID = player.getCurrentJobId();
             if (currentJobID.isPresent()) {
-                lastJobId = currentJobID.get();
-                if (lastJobId.equalsIgnoreCase(jobID)) {
+                String currentJobId = currentJobID.get();
+                publishVariables(Map.of("job_id", new QVariable(currentJobId)));
+                if (currentJobId.equalsIgnoreCase(jobID)) {
                     return success(quester);
                 }
                 return fail(quester);
@@ -60,9 +63,10 @@ public class JobCondition extends QBaseCondition implements VariableProvider {
         return fail(quester);
     }
 
-    /** Exposes %job_id% (the player's actual current job) to child actions. */
     @Override
-    public Map<String, QVariable> provideVariables(Quester quester) {
-        return Map.of("job_id", new QVariable(lastJobId));
+    public void load(QConfig cfg) {
+        super.load(cfg);
+        String configuredJobId = cfg.getString("job");
+        jobID = configuredJobId == null ? null : configuredJobId.trim();
     }
 }

@@ -15,19 +15,27 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
 public class HermesGitExportService {
 
     private final Hermes plugin;
     private final Path queueFile;
+    private final List<ManagedSyncTarget> syncTargets;
 
     public HermesGitExportService(Hermes plugin) {
         this.plugin = plugin;
         this.queueFile = plugin.getDataFolder().toPath().resolve("git-dirty.yml");
+        this.syncTargets = java.util.Arrays.stream(HermesContentType.values())
+                .filter(type -> type != HermesContentType.TRANSLATIONS)
+                .map(type -> new ManagedSyncTarget(type, liveSyncPath(type).toAbsolutePath().normalize()))
+                .toList();
     }
 
     public synchronized List<Map<String, Object>> markDirty(HermesContentType type, String itemPath, Path livePath, boolean deleted) {
@@ -53,7 +61,7 @@ public class HermesGitExportService {
         List<Map<String, Object>> errors = new ArrayList<>();
         boolean configured = configured();
         if (enabled() && !configured) {
-            errors.add(error("Git not configured", "Set repoUrl, branch, and token before pushing.", "Hermes git"));
+            errors.add(error("Git not configured", "Set repoUrl, branch, and token before using Git integration.", "Hermes git"));
         }
         return statusDto(queue, errors);
     }
@@ -155,6 +163,36 @@ public class HermesGitExportService {
         });
     }
 
+    public CompletableFuture<Map<String, Object>> pullToServer() {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                DirtyQueue queue = readQueueSafely();
+                if (!enabled()) {
+                    return statusDto(queue, List.of(error("Git disabled", "Enable Hermes git export before pulling.", "Hermes git")));
+                }
+                if (!configured()) {
+                    return statusDto(queue, List.of(error("Git not configured", "Set repoUrl, branch, and token before pulling.", "Hermes git")));
+                }
+                try (Git git = ensureClone()) {
+                    resetToRemote(git);
+                    syncManagedContent();
+                    deleteTree(plugin.getDataFolder().toPath().resolve("web-drafts"));
+                    queue.entries.clear();
+                    queue.lastPullAt = Instant.now().toString();
+                    ObjectId head = git.getRepository().resolve("HEAD");
+                    queue.lastPullCommit = head == null ? "" : head.name();
+                    queue.lastError = "";
+                    writeQueue(queue);
+                    return statusDto(queue, List.of());
+                } catch (Throwable e) {
+                    queue.lastError = e.getMessage() == null ? e.toString() : e.getMessage();
+                    writeQueueUnchecked(queue);
+                    return statusDto(queue, List.of(exceptionError("Git pull failed", e, "Hermes git")));
+                }
+            }
+        });
+    }
+
     private String commitMessage(String requested, Instant timestamp) {
         String base = requested == null ? "" : requested.trim();
         if (base.isBlank()) {
@@ -193,11 +231,117 @@ public class HermesGitExportService {
             git.checkout().setName(branch).setCreateBranch(true).setStartPoint("origin/" + branch).call();
         }
         git.reset().setMode(ResetCommand.ResetType.HARD).setRef("origin/" + branch).call();
-        git.clean().setCleanDirectories(true).call();
+        git.clean().setCleanDirectories(true).setIgnore(false).call();
     }
 
     private boolean branchExists(Git git, String branch) throws Exception {
         return git.branchList().call().stream().anyMatch(ref -> ref.getName().endsWith("/" + branch));
+    }
+
+    private void syncManagedContent() throws Exception {
+        Path clone = clonePath().toAbsolutePath().normalize();
+        for (ManagedSyncTarget syncTarget : syncTargets) {
+            HermesContentType type = syncTarget.type();
+            Path source = clone.resolve(type.gitPath("")).normalize();
+            if (!source.startsWith(clone)) {
+                throw new IllegalArgumentException("Invalid managed git path for " + type.id());
+            }
+            replacePath(source, syncTarget.livePath());
+        }
+        syncTranslations(clone);
+    }
+
+    private Path liveSyncPath(HermesContentType type) {
+        Path root = type.root().toPath();
+        return switch (type) {
+            case HEPHAESTUS_JOBS -> root.resolve("jobs.yml");
+            case HEPHAESTUS_VANILLA_RECIPES -> root.resolve("vanilla_recipes.yml");
+            default -> root;
+        };
+    }
+
+    private void replacePath(Path source, Path target) throws Exception {
+        Path normalizedTarget = target.toAbsolutePath().normalize();
+        deleteTree(normalizedTarget);
+        if (!Files.exists(source)) {
+            return;
+        }
+        if (Files.isSymbolicLink(source)) {
+            throw new IllegalArgumentException("Managed git content may not be a symbolic link: " + source);
+        }
+        if (Files.isRegularFile(source)) {
+            Files.createDirectories(normalizedTarget.getParent());
+            Files.copy(source, normalizedTarget, StandardCopyOption.REPLACE_EXISTING);
+            return;
+        }
+        List<Path> paths;
+        try (var stream = Files.walk(source)) {
+            paths = stream.sorted().toList();
+        }
+        for (Path path : paths) {
+            if (Files.isSymbolicLink(path)) {
+                throw new IllegalArgumentException("Managed git content may not contain symbolic links: " + path);
+            }
+            Path destination = normalizedTarget.resolve(source.relativize(path)).normalize();
+            if (!destination.startsWith(normalizedTarget)) {
+                throw new IllegalArgumentException("Managed git content escapes its target: " + path);
+            }
+            if (Files.isDirectory(path)) {
+                Files.createDirectories(destination);
+            } else {
+                Files.createDirectories(destination.getParent());
+                Files.copy(path, destination, StandardCopyOption.REPLACE_EXISTING);
+            }
+        }
+    }
+
+    private void syncTranslations(Path clone) throws Exception {
+        Path pluginsRoot = plugin.getDataFolder().toPath().toAbsolutePath().normalize().getParent();
+        if (pluginsRoot == null) {
+            throw new IllegalStateException("Hermes plugin directory has no parent");
+        }
+        Set<Path> repositoryTranslations = new LinkedHashSet<>();
+        try (var stream = Files.walk(clone)) {
+            for (Path source : stream.filter(Files::isRegularFile).filter(this::isTranslationFile).toList()) {
+                Path relative = clone.relativize(source);
+                Path target = pluginsRoot.resolve(relative).normalize();
+                if (!target.startsWith(pluginsRoot)) {
+                    throw new IllegalArgumentException("Translation path escapes the plugins directory: " + relative);
+                }
+                Files.createDirectories(target.getParent());
+                Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
+                repositoryTranslations.add(relative);
+            }
+        }
+        try (var stream = Files.walk(pluginsRoot)) {
+            for (Path live : stream.filter(Files::isRegularFile).filter(this::isTranslationFile).toList()) {
+                if (live.startsWith(clone)) {
+                    continue;
+                }
+                Path relative = pluginsRoot.relativize(live);
+                if (!repositoryTranslations.contains(relative)) {
+                    Files.deleteIfExists(live);
+                }
+            }
+        }
+    }
+
+    private boolean isTranslationFile(Path path) {
+        String name = path.getFileName().toString();
+        return name.equalsIgnoreCase("english.yml") || name.equalsIgnoreCase("german.yml");
+    }
+
+    private void deleteTree(Path target) throws Exception {
+        if (!Files.exists(target)) {
+            return;
+        }
+        List<Path> paths;
+        try (var stream = Files.walk(target)) {
+            paths = stream.sorted(Comparator.reverseOrder()).toList();
+        }
+        for (Path path : paths) {
+            Files.deleteIfExists(path);
+        }
     }
 
     private UsernamePasswordCredentialsProvider credentials() {
@@ -223,6 +367,8 @@ public class HermesGitExportService {
         }).toList());
         dto.put("lastPushAt", queue.lastPushAt);
         dto.put("lastCommit", queue.lastCommit);
+        dto.put("lastPullAt", queue.lastPullAt);
+        dto.put("lastPullCommit", queue.lastPullCommit);
         dto.put("lastError", queue.lastError);
         dto.put("errors", errors);
         dto.put("warnings", List.of());
@@ -247,6 +393,8 @@ public class HermesGitExportService {
         YamlConfiguration yaml = YamlConfiguration.loadConfiguration(queueFile.toFile());
         queue.lastPushAt = yaml.getString("lastPushAt", "");
         queue.lastCommit = yaml.getString("lastCommit", "");
+        queue.lastPullAt = yaml.getString("lastPullAt", "");
+        queue.lastPullCommit = yaml.getString("lastPullCommit", "");
         queue.lastError = yaml.getString("lastError", "");
         ConfigurationSection entries = yaml.getConfigurationSection("entries");
         if (entries != null) {
@@ -277,6 +425,8 @@ public class HermesGitExportService {
             YamlConfiguration yaml = new YamlConfiguration();
             yaml.set("lastPushAt", queue.lastPushAt);
             yaml.set("lastCommit", queue.lastCommit);
+            yaml.set("lastPullAt", queue.lastPullAt);
+            yaml.set("lastPullCommit", queue.lastPullCommit);
             yaml.set("lastError", queue.lastError);
             int index = 0;
             for (DirtyEntry entry : queue.entries.values()) {
@@ -363,9 +513,14 @@ public class HermesGitExportService {
         private final Map<String, DirtyEntry> entries = new LinkedHashMap<>();
         private String lastPushAt = "";
         private String lastCommit = "";
+        private String lastPullAt = "";
+        private String lastPullCommit = "";
         private String lastError = "";
     }
 
     private record DirtyEntry(String gitPath, String livePath, boolean deleted, String updatedAt) {
+    }
+
+    private record ManagedSyncTarget(HermesContentType type, Path livePath) {
     }
 }

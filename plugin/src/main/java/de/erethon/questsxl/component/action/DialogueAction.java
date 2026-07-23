@@ -5,7 +5,6 @@ import de.erethon.questsxl.common.script.QConfig;
 import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.Quester;
-import de.erethon.questsxl.dialogue.ActiveDialogue;
 import de.erethon.questsxl.dialogue.QDialogue;
 import de.erethon.questsxl.dialogue.QDialogueManager;
 
@@ -23,23 +22,19 @@ public class DialogueAction extends QBaseAction {
     QuestsXL plugin = QuestsXL.get();
     QDialogueManager dialogueManager = plugin.getDialogueManager();
     @QParamDoc(name = "dialogue", description = "The ID of the dialogue to play", required = true)
-    QDialogue dialogue;
+    String dialogueId;
 
     @Override
     public void playInternal(Quester quester) {
         if (!conditions(quester)) return;
-        ActiveDialogue activeDialogue = dialogue.start(quester, () -> onFinish(quester));
-        if (activeDialogue == null) {
-            onFinish(quester);
-        }
+        QDialogue dialogue = dialogueManager.get(dialogueId);
+        if (dialogue == null) throw new IllegalStateException("Dialogue " + dialogueId + " is not loaded");
+        dialogue.start(quester, () -> onFinish(quester));
     }
 
     @Override
     public void load(QConfig cfg) {
         super.load(cfg);
-        dialogue = dialogueManager.get(cfg.getString("dialogue"));
-        if (dialogue == null) {
-            throw new RuntimeException("The dialogue action in " + cfg.getName() + " contains an invalid dialogue ID.");
-        }
+        dialogueId = cfg.getString("dialogue");
     }
 }

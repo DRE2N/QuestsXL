@@ -108,14 +108,30 @@ import de.erethon.questsxl.component.objective.SneakObjective;
 import de.erethon.questsxl.component.objective.TakeDamageObjective;
 import de.erethon.questsxl.component.objective.TimerObjective;
 import de.erethon.questsxl.component.objective.WaitObjective;
+import de.erethon.questsxl.error.FriendlyError;
+
+import java.util.logging.Level;
 
 public class QRegistries {
 
     private static final QuestsXL qxl = QuestsXL.get();
 
-    public static final QRegistry<QAction> ACTIONS = new QRegistry<>();
-    public static final QRegistry<QCondition> CONDITIONS = new QRegistry<>();
-    public static final QRegistry<QObjective> OBJECTIVES = new QRegistry<>();
+    public static final QRegistry<QAction> ACTIONS = registry("action");
+    public static final QRegistry<QCondition> CONDITIONS = registry("condition");
+    public static final QRegistry<QObjective> OBJECTIVES = registry("objective");
+
+    private static <T extends QComponent> QRegistry<T> registry(String category) {
+        return new QRegistry<>((id, failure) -> reportRegistrationFailure(category, id, failure));
+    }
+
+    private static void reportRegistrationFailure(String category, String id, Throwable failure) {
+        String message = failure.getMessage() == null ? failure.getClass().getSimpleName() : failure.getMessage();
+        qxl.getLogger().log(Level.SEVERE, "Failed to register " + category + " component '" + id
+                + "'; this component will be unavailable, but QuestsXL startup will continue.", failure);
+        qxl.getErrors().add(new FriendlyError("Component registry - " + category + "/" + id,
+                "Component registration failed", message,
+                "Fix or update the component. Content using it will be rejected during validation."));
+    }
 
     public static void init() {
         QuestsXL.log("Initializing QRegistries...");

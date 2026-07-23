@@ -20,6 +20,7 @@ import java.util.ArrayList;
 import java.util.Base64;
 import java.util.List;
 import java.util.concurrent.ThreadLocalRandom;
+import java.util.function.Function;
 
 public class LootChest implements Explorable {
 
@@ -108,10 +109,14 @@ public class LootChest implements Explorable {
     }
 
     public static LootChest fromQLineConfig(QLineConfig section) {
+        return fromQLineConfig(section, id -> QuestsXL.get().getExploration().getSet(id));
+    }
+
+    public static LootChest fromQLineConfig(QLineConfig section, Function<String, ExplorationSet> setResolver) {
         try {
             LootChest chest = new LootChest();
             chest.id = section.getName();
-            chest.set = QuestsXL.get().getExploration().getSet(section.getString("parentSet"));
+            chest.set = setResolver.apply(section.getString("parentSet"));
             if (chest.set == null) {
                 throw new IllegalArgumentException("Parent set not found");
             }

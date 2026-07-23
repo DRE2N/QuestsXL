@@ -31,7 +31,7 @@ public class StopEventAction extends QBaseAction {
         if (!conditions(quester)) return;
         QEvent event = plugin.getEventManager().getByID(eventId);
         if (event == null) {
-            throw new RuntimeException("Event " + eventId + " does not exist.");
+            return;
         }
         onFinish(quester);
         event.stop(failed);
@@ -42,8 +42,5 @@ public class StopEventAction extends QBaseAction {
         super.load(cfg);
         eventId = cfg.getString("event");
         failed = cfg.getBoolean("failed");
-        if (eventId == null) {
-            throw new RuntimeException("Event ID is missing.");
-        }
     }
 }

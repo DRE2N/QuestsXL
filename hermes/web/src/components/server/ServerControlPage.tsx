@@ -234,7 +234,9 @@ export function ServerControlPage({ compact = false }: { compact?: boolean }) {
   const connectConsole = () => {
     const serverId = selectedServerIdRef.current;
     if (!serverId || !status?.pod?.ready) return;
-    if (consoleSocket.current && consoleServer.current === serverId && [WebSocket.CONNECTING, WebSocket.OPEN].includes(consoleSocket.current.readyState)) return;
+    if (consoleSocket.current
+      && consoleServer.current === serverId
+      && (consoleSocket.current.readyState === WebSocket.CONNECTING || consoleSocket.current.readyState === WebSocket.OPEN)) return;
     fitTerminal();
     requestAnimationFrame(fitTerminal);
     closeConsole(false);

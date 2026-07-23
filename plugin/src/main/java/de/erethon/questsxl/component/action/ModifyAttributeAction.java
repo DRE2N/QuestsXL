@@ -28,7 +28,7 @@ import java.util.UUID;
                 "  duration: 20"
         }
 )
-public class ModifyAttributeAction extends QBaseAction {
+public class ModifyAttributeAction extends QBaseAction implements de.erethon.questsxl.content.ComponentValidationContributor {
 
     @QParamDoc(name = "id", description = "The ID of the attribute to modify.", required = true)
     private Attribute attribute;
@@ -75,5 +75,10 @@ public class ModifyAttributeAction extends QBaseAction {
         }
         rawAmount = cfg.getString("amount", "0");
         rawDuration = cfg.getString("duration", "0");
+    }
+
+    @Override
+    public java.util.List<de.erethon.questsxl.content.ContentValidator<de.erethon.questsxl.content.ComponentNode>> contentValidators() {
+        return java.util.List.of(de.erethon.questsxl.content.ComponentValidators.minecraftAttribute("id"));
     }
 }

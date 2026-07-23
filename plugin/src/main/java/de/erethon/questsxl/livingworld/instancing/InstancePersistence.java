@@ -4,19 +4,24 @@ import de.erethon.questsxl.QuestsXL;
 import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.NbtIo;
-import net.minecraft.server.level.ServerLevel;
 import net.minecraft.world.level.block.state.BlockState;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.World;
-import org.bukkit.craftbukkit.CraftWorld;
+import org.bukkit.inventory.ItemStack;
+import org.bukkit.util.io.BukkitObjectInputStream;
+import org.bukkit.util.io.BukkitObjectOutputStream;
 import org.bukkit.util.BoundingBox;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.DataInputStream;
 import java.io.DataOutputStream;
+import java.time.Instant;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.ArrayList;
+import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
@@ -31,19 +36,96 @@ public class InstancePersistence {
 
     private static final ExecutorService executor = Executors.newFixedThreadPool(2);
 
+    public record InstanceSaveSnapshot(
+            long revision,
+            UUID characterId,
+            String templateId,
+            byte[] modifiedBlocks,
+            byte[] blockEntities,
+            byte[] droppedItems
+    ) { }
+
+    public static CompletableFuture<InstanceDao.TemplateData> fetchTemplateData(InstanceDao dao, String templateId) {
+        return CompletableFuture.supplyAsync(() -> dao.getTemplateData(templateId), executor);
+    }
+
+    public static CompletableFuture<List<String>> fetchAllTemplateIds(InstanceDao dao) {
+        return CompletableFuture.supplyAsync(dao::getAllTemplateIds, executor);
+    }
+
+    public static CompletableFuture<List<InstanceDao.RentalRow>> fetchActiveRentals(
+            InstanceDao dao, UUID characterId, Instant now) {
+        return CompletableFuture.supplyAsync(() -> dao.getActiveRentals(characterId, now), executor);
+    }
+
+    public static CompletableFuture<Instant> fetchRentalExpiry(
+            InstanceDao dao, UUID characterId, String templateId) {
+        return CompletableFuture.supplyAsync(() -> dao.getRentalExpiry(characterId, templateId), executor);
+    }
+
+    public static CompletableFuture<Boolean> saveRental(
+            InstanceDao dao, UUID characterId, String templateId, Instant expiry) {
+        return CompletableFuture.supplyAsync(() -> {
+            dao.upsertRental(characterId, templateId, expiry);
+            return true;
+        }, executor);
+    }
+
+    /** Materializes registry-backed template data; callers must invoke this on the server thread. */
+    public static InstanceTemplate materializeTemplate(String templateId, InstanceDao.TemplateData data) {
+        if (data == null) return null;
+        World world = Bukkit.getWorld(data.worldName);
+        if (world == null) {
+            throw new IllegalStateException("World '" + data.worldName + "' for template '" + templateId + "' is not loaded");
+        }
+        InstanceTemplate template = new InstanceTemplate(templateId, world, new BoundingBox(
+                data.minX, data.minY, data.minZ, data.maxX, data.maxY, data.maxZ));
+        template.setRentable(data.rentable);
+        if (data.blockData != null && data.blockData.length > 0) {
+            template.getBaseBlocks().putAll(InstanceBlockCapture.deserializeBlockData(data.blockData));
+        }
+        if (data.blockEntities != null && data.blockEntities.length > 0) {
+            template.getBaseBlockEntities().putAll(InstanceBlockCapture.deserializeBlockEntities(data.blockEntities));
+        }
+        return template;
+    }
+
+    public static CompletableFuture<InstanceDao.InstanceStateData> fetchInstanceData(
+            InstanceDao dao, UUID characterId, String templateId) {
+        return CompletableFuture.supplyAsync(() -> dao.getInstanceState(characterId, templateId), executor);
+    }
+
+    /** Materializes registry/Bukkit-backed instance data; callers must invoke this on the server thread. */
+    public static InstancedArea materializeInstance(UUID characterId, String templateId,
+                                                     InstanceTemplate template, InstanceDao.InstanceStateData data) {
+        if (data == null) return null;
+        String instanceId = templateId + "_" + characterId.toString().substring(0, 8);
+        InstancedArea instance = new InstancedArea(instanceId, template, characterId);
+        if (data.modifiedBlocks != null && data.modifiedBlocks.length > 0) {
+            deserializeModifiedBlocks(data.modifiedBlocks)
+                    .forEach((pos, state) -> instance.setBlock(pos, state, false));
+        }
+        if (data.blockEntities != null && data.blockEntities.length > 0) {
+            deserializeBlockEntities(data.blockEntities)
+                    .forEach((pos, entity) -> instance.setBlockEntity(pos, entity, false));
+        }
+        if (data.droppedItems != null && data.droppedItems.length > 0) {
+            deserializeDrops(data.droppedItems, template.getWorld()).forEach(instance::addDrop);
+        }
+        instance.setDirty(false);
+        return instance;
+    }
+
     /**
      * Saves a template to the database asynchronously.
      */
     public static CompletableFuture<Void> saveTemplate(InstanceDao dao, InstanceTemplate template) {
+        World world = template.getWorld();
+        BoundingBox bounds = template.getBounds();
+        byte[] blockData = InstanceBlockCapture.serializeBlockData(new HashMap<>(template.getBaseBlocks()));
+        byte[] blockEntities = InstanceBlockCapture.serializeBlockEntities(new HashMap<>(template.getBaseBlockEntities()));
+        boolean rentable = template.isRentable();
         return CompletableFuture.runAsync(() -> {
-            try {
-                World world = template.getWorld();
-                BoundingBox bounds = template.getBounds();
-
-                byte[] blockData = InstanceBlockCapture.serializeBlockData(template.getBaseBlocks());
-                byte[] blockEntities = InstanceBlockCapture.serializeBlockEntities(
-                        template.getBaseBlockEntities());
-
                 dao.upsertTemplate(
                         template.getId(),
                         world.getName(),
@@ -54,7 +136,8 @@ public class InstancePersistence {
                         (int) bounds.getMaxY(),
                         (int) bounds.getMaxZ(),
                         blockData,
-                        blockEntities
+                        blockEntities,
+                        rentable
                 );
 
                 // Store chunk coverage for apartment auto-load
@@ -70,148 +153,40 @@ public class InstancePersistence {
                 }
 
                 QuestsXL.log("Saved template '" + template.getId() + "' to database");
-            } catch (Exception e) {
-                QuestsXL.log("Failed to save template: " + e.getMessage());
-                e.printStackTrace();
-            }
         }, executor);
     }
 
-    /**
-     * Loads a template from the database asynchronously.
-     */
-    public static CompletableFuture<InstanceTemplate> loadTemplate(InstanceDao dao, String templateId) {
-        return CompletableFuture.supplyAsync(() -> {
-            try {
-                InstanceDao.TemplateData data = dao.getTemplateData(templateId);
-                if (data == null) {
-                    return null;
-                }
-
-                World world = Bukkit.getWorld(data.worldName);
-                if (world == null) {
-                    QuestsXL.log("Cannot load template '" + templateId + "': world '" +
-                            data.worldName + "' not found");
-                    return null;
-                }
-
-                BoundingBox bounds = new BoundingBox(
-                        data.minX, data.minY, data.minZ,
-                        data.maxX, data.maxY, data.maxZ
-                );
-
-                InstanceTemplate template = new InstanceTemplate(templateId, world, bounds);
-
-                if (data.blockData != null && data.blockData.length > 0) {
-                    Map<BlockPos, BlockState> blocks = InstanceBlockCapture.deserializeBlockData(data.blockData);
-                    template.getBaseBlocks().putAll(blocks);
-                }
-                if (data.blockEntities != null && data.blockEntities.length > 0) {
-                    Map<BlockPos, CompoundTag> entities = InstanceBlockCapture.deserializeBlockEntities(data.blockEntities);
-                    template.getBaseBlockEntities().putAll(entities);
-                }
-
-                QuestsXL.log("Loaded template '" + templateId + "' from database");
-                return template;
-            } catch (Exception e) {
-                QuestsXL.log("Failed to load template: " + e.getMessage());
-                e.printStackTrace();
-                return null;
-            }
-        }, executor);
-    }
-
-    /**
-     * Saves an instance's state to the database asynchronously.
-     */
-    public static CompletableFuture<Void> saveInstanceState(InstanceDao dao, InstancedArea instance) {
-        // Sync all block entity inventories to NBT before saving
+    /** Captures Bukkit/NMS-backed state. Callers must invoke this on the server thread. */
+    public static InstanceSaveSnapshot captureInstanceState(InstancedArea instance) {
         instance.syncAllBlockEntities();
+        for (VirtualInstanceDrop drop : instance.getDrops().values()) {
+            drop.captureEntityState();
+        }
 
-        // Debug: Log what we're about to save
-        QuestsXL.log("[InstancePersistence] Saving instance - modified blocks: " + instance.getModifiedBlocks().size() +
-                    ", block entities: " + instance.getBlockEntities().size());
+        long revision = instance.getRevision();
+        UUID characterId = instance.getOwnerCharacterId();
+        String templateId = instance.getTemplate().getId();
+        byte[] modifiedBlocks = serializeModifiedBlocks(new HashMap<>(instance.getModifiedBlocks()));
+        byte[] blockEntities = serializeBlockEntities(new HashMap<>(instance.getBlockEntities()));
+        byte[] droppedItems = serializeDrops(new ArrayList<>(instance.getDrops().values()));
 
-        return CompletableFuture.runAsync(() -> {
-            try {
-                UUID characterId = instance.getOwnerCharacterId();
-                String templateId = instance.getTemplate().getId();
-
-                if (characterId == null) {
-                    return; // Cannot save without owner
-                }
-
-                byte[] modifiedBlocks = serializeModifiedBlocks(instance.getModifiedBlocks());
-                byte[] blockEntities = serializeBlockEntities(instance.getBlockEntities());
-
-                QuestsXL.log("[InstancePersistence] Serialized data - blocks: " + modifiedBlocks.length +
-                            " bytes, entities: " + blockEntities.length + " bytes");
-
-                dao.upsertInstanceState(characterId, templateId, modifiedBlocks, blockEntities);
-
-                QuestsXL.log("Saved instance state for character " + characterId +
-                        " template " + templateId);
-            } catch (Exception e) {
-                QuestsXL.log("Failed to save instance state: " + e.getMessage());
-                e.printStackTrace();
-            }
-        }, executor);
+        return new InstanceSaveSnapshot(revision, characterId, templateId,
+                modifiedBlocks, blockEntities, droppedItems);
     }
 
-    /**
-     * Loads an instance's state from the database asynchronously.
-     */
-    public static CompletableFuture<InstancedArea> loadInstanceState(
-            InstanceDao dao,
-            UUID characterId,
-            String templateId,
-            InstanceTemplate template
-    ) {
+    /** Persists an immutable snapshot; this method performs database I/O only. */
+    public static CompletableFuture<Long> saveInstanceState(InstanceDao dao, InstanceSaveSnapshot snapshot) {
         return CompletableFuture.supplyAsync(() -> {
-            try {
-                InstanceDao.InstanceStateData data = dao.getInstanceState(characterId, templateId);
-                if (data == null) {
-                    QuestsXL.log("[InstancePersistence] No saved state found for character " + characterId + " template " + templateId);
-                    return null;
+                if (snapshot.characterId() == null) {
+                    return snapshot.revision();
                 }
 
-                QuestsXL.log("[InstancePersistence] Loading saved state - blocks data: " +
-                            (data.modifiedBlocks != null ? data.modifiedBlocks.length : 0) + " bytes, " +
-                            "entities data: " + (data.blockEntities != null ? data.blockEntities.length : 0) + " bytes");
+                dao.upsertInstanceState(snapshot.characterId(), snapshot.templateId(),
+                        snapshot.modifiedBlocks(), snapshot.blockEntities(), snapshot.droppedItems());
 
-                String instanceId = templateId + "_" + characterId.toString().substring(0, 8);
-                InstancedArea instance = new InstancedArea(instanceId, template, characterId);
-
-                // Deserialize modified blocks
-                if (data.modifiedBlocks != null && data.modifiedBlocks.length > 0) {
-                    Map<BlockPos, BlockState> modified = deserializeModifiedBlocks(
-                            data.modifiedBlocks,
-                            ((CraftWorld) template.getWorld()).getHandle()
-                    );
-                    QuestsXL.log("[InstancePersistence] Loaded " + modified.size() + " modified blocks");
-                    for (var entry : modified.entrySet()) {
-                        instance.setBlock(entry.getKey(), entry.getValue(), false); // Don't mark dirty when loading
-                    }
-                }
-
-                // Deserialize block entities
-                if (data.blockEntities != null && data.blockEntities.length > 0) {
-                    Map<BlockPos, VirtualBlockEntity> entities = deserializeBlockEntities(data.blockEntities);
-                    QuestsXL.log("[InstancePersistence] Loaded " + entities.size() + " block entities");
-                    for (var entry : entities.entrySet()) {
-                        instance.setBlockEntity(entry.getKey(), entry.getValue());
-                    }
-                }
-
-                instance.setDirty(false); // Just loaded, not dirty
-
-                QuestsXL.log("Loaded instance state for character " + characterId);
-                return instance;
-            } catch (Exception e) {
-                QuestsXL.log("Failed to load instance state: " + e.getMessage());
-                e.printStackTrace();
-                return null;
-            }
+                QuestsXL.log("Saved instance state for character " + snapshot.characterId() +
+                        " template " + snapshot.templateId());
+                return snapshot.revision();
         }, executor);
     }
 
@@ -222,7 +197,7 @@ public class InstancePersistence {
         return InstanceBlockCapture.serializeBlockData(blocks);
     }
 
-    private static Map<BlockPos, BlockState> deserializeModifiedBlocks(byte[] data, ServerLevel level) {
+    private static Map<BlockPos, BlockState> deserializeModifiedBlocks(byte[] data) {
         // Reuse the block capture deserialization which uses Codecs
         return InstanceBlockCapture.deserializeBlockData(data);
     }
@@ -277,6 +252,58 @@ public class InstancePersistence {
         }
 
         return entities;
+    }
+
+    private static byte[] serializeDrops(List<VirtualInstanceDrop> drops) {
+        try (ByteArrayOutputStream baos = new ByteArrayOutputStream();
+             GZIPOutputStream gzip = new GZIPOutputStream(baos);
+             BukkitObjectOutputStream out = new BukkitObjectOutputStream(gzip)) {
+            out.writeInt(drops.size());
+            for (VirtualInstanceDrop drop : drops) {
+                Location location = drop.location();
+                out.writeObject(drop.id());
+                out.writeObject(drop.stack());
+                out.writeUTF(location.getWorld().getName());
+                out.writeDouble(location.getX());
+                out.writeDouble(location.getY());
+                out.writeDouble(location.getZ());
+                out.writeFloat(location.getYaw());
+                out.writeFloat(location.getPitch());
+                out.writeObject(drop.velocity());
+                out.writeInt(drop.ticksLived());
+            }
+            out.flush();
+            gzip.finish();
+            return baos.toByteArray();
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to serialize virtual drops", e);
+        }
+    }
+
+    private static List<VirtualInstanceDrop> deserializeDrops(byte[] data, World fallbackWorld) {
+        List<VirtualInstanceDrop> drops = new ArrayList<>();
+        try (ByteArrayInputStream bais = new ByteArrayInputStream(data);
+             GZIPInputStream gzip = new GZIPInputStream(bais);
+             BukkitObjectInputStream in = new BukkitObjectInputStream(gzip)) {
+            int count = in.readInt();
+            for (int i = 0; i < count; i++) {
+                UUID id = (UUID) in.readObject();
+                ItemStack stack = (ItemStack) in.readObject();
+                World world = Bukkit.getWorld(in.readUTF());
+                double x = in.readDouble();
+                double y = in.readDouble();
+                double z = in.readDouble();
+                float yaw = in.readFloat();
+                float pitch = in.readFloat();
+                org.bukkit.util.Vector velocity = (org.bukkit.util.Vector) in.readObject();
+                int ticksLived = in.readInt();
+                drops.add(new VirtualInstanceDrop(id, stack,
+                        new Location(world != null ? world : fallbackWorld, x, y, z, yaw, pitch), velocity, ticksLived));
+            }
+            return drops;
+        } catch (Exception e) {
+            throw new RuntimeException("Failed to deserialize virtual drops", e);
+        }
     }
 
     /**

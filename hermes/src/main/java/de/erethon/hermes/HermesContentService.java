@@ -10,6 +10,12 @@ import de.erethon.hephaestus.jobs.HJob;
 import de.erethon.hephaestus.jobs.crafting.JobRecipe;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.error.FriendlyError;
+import de.erethon.questsxl.content.ContentCompilation;
+import de.erethon.questsxl.content.ContentCompiler;
+import de.erethon.questsxl.content.ContentDiagnostic;
+import de.erethon.questsxl.content.ContentKind;
+import de.erethon.questsxl.content.ContentSource;
+import de.erethon.questsxl.content.DiagnosticSeverity;
 import com.google.gson.JsonParser;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
@@ -43,6 +49,7 @@ public class HermesContentService {
     private final QuestsXL qxl;
     private final Path draftRoot;
     private final Path backupRoot;
+    private final ContentCompiler qxlCompiler = new ContentCompiler();
 
     public HermesContentService(Hermes plugin) {
         this.plugin = plugin;
@@ -64,6 +71,26 @@ public class HermesContentService {
             ));
         }
         return result;
+    }
+
+    public CompletableFuture<List<Map<String, Object>>> reloadAfterGitPull() {
+        CompletableFuture<List<Map<String, Object>>> future = new CompletableFuture<>();
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            List<Map<String, Object>> issues = new ArrayList<>();
+            try {
+                qxl.reload();
+            } catch (Throwable e) {
+                issues.add(exceptionError("Reload failed", e, "QuestsXL"));
+            }
+            issues.addAll(reloadAether());
+            issues.addAll(reloadAllHephaestusContent());
+            issues.addAll(reloadHecate());
+            issues.addAll(reloadSpellbookLibrary());
+            issues.addAll(reloadFactionsBuildings());
+            issues.addAll(reloadFactionsBuildingTags());
+            future.complete(issues);
+        });
+        return future;
     }
 
     public List<Map<String, Object>> listItems(HermesContentType type) throws IOException {
@@ -128,6 +155,13 @@ public class HermesContentService {
         if (!syntax.valid()) {
             return Map.of("valid", false, "errors", syntax.errors());
         }
+        if (isQxlScriptContent(type)) {
+            ContentCompilation compilation = validateQxlOverlay(type, itemPath, yaml);
+            String source = qxlSourcePath(type, itemPath);
+            List<Map<String, Object>> errors = qxlDiagnostics(compilation, DiagnosticSeverity.ERROR, source);
+            List<Map<String, Object>> warnings = qxlDiagnostics(compilation, DiagnosticSeverity.WARNING, source);
+            return Map.of("valid", errors.isEmpty(), "errors", errors, "warnings", warnings);
+        }
         List<Map<String, Object>> warnings = new ArrayList<>();
         if ((type == HermesContentType.QUESTS || type == HermesContentType.EVENTS) && !yaml.contains("stages:")) {
             warnings.add(error("Missing stages", "Quest and event files usually need a stages section.", displayPath(type, itemPath)));
@@ -169,6 +203,13 @@ public class HermesContentService {
         ValidationResult validation = validateYaml(yaml);
         if (!validation.valid()) {
             return CompletableFuture.completedFuture(Map.of("success", false, "errors", validation.errors()));
+        }
+        if (isQxlScriptContent(type)) {
+            List<Map<String, Object>> errors = qxlDiagnostics(validateQxlOverlay(type, itemPath, yaml),
+                    DiagnosticSeverity.ERROR, qxlSourcePath(type, itemPath));
+            if (!errors.isEmpty()) {
+                return CompletableFuture.completedFuture(Map.of("success", false, "errors", errors));
+            }
         }
         if (type == HermesContentType.TRANSLATIONS) {
             TranslationValidation translationValidation = validateTranslations(itemPath, yaml);
@@ -246,13 +287,44 @@ public class HermesContentService {
                 fileResults.add(result);
                 continue;
             }
-            List<Map<String, Object>> validationErrors = validateForPublish(type, path, yaml);
+            List<Map<String, Object>> validationErrors = isQxlScriptContent(type)
+                    ? validateYaml(yaml).errors() : validateForPublish(type, path, yaml);
             if (!validationErrors.isEmpty()) {
                 fileResults.add(fileResult(type.id(), displayPathSafe(type, path), false, validationErrors));
                 continue;
             }
             batchItems.add(new BatchItem(type, path, yaml));
         }
+        List<BatchItem> qxlItems = new ArrayList<>(batchItems.stream()
+                .filter(item -> isQxlScriptContent(item.type())).toList());
+        boolean rejectedQxlItem;
+        do {
+            rejectedQxlItem = false;
+            if (qxlItems.isEmpty()) break;
+            ContentCompilation compilation = validateQxlOverlays(qxlItems);
+            List<Map<String, Object>> globalErrors = qxlDiagnostics(compilation, DiagnosticSeverity.ERROR, "batch");
+            if (!globalErrors.isEmpty()) {
+                for (BatchItem item : qxlItems) {
+                    fileResults.add(fileResult(item.type().id(), displayPathSafe(item.type(), item.path()),
+                            false, globalErrors));
+                }
+                batchItems.removeAll(qxlItems);
+                qxlItems.clear();
+                break;
+            }
+            for (BatchItem item : List.copyOf(qxlItems)) {
+                List<Map<String, Object>> itemErrors = qxlDiagnostics(compilation, DiagnosticSeverity.ERROR,
+                        qxlSourcePath(item.type(), item.path()));
+                if (itemErrors.isEmpty()) continue;
+                fileResults.add(fileResult(item.type().id(), displayPathSafe(item.type(), item.path()),
+                        false, itemErrors));
+                qxlItems.remove(item);
+                batchItems.remove(item);
+                rejectedQxlItem = true;
+            }
+            // Recompile the remaining overlay set against the unchanged live versions of rejected files.
+            // This catches valid-looking files whose references only resolved through a rejected new file.
+        } while (rejectedQxlItem);
         CompletableFuture<Map<String, Object>> future = new CompletableFuture<>();
         Bukkit.getScheduler().runTask(plugin, () -> {
             Map<String, List<Map<String, Object>>> reloadGroups = new LinkedHashMap<>();
@@ -303,6 +375,10 @@ public class HermesContentService {
         if (!validation.valid()) {
             return validation.errors();
         }
+        if (isQxlScriptContent(type)) {
+            return qxlDiagnostics(validateQxlOverlay(type, itemPath, yaml), DiagnosticSeverity.ERROR,
+                    qxlSourcePath(type, itemPath));
+        }
         if (type == HermesContentType.TRANSLATIONS) {
             TranslationValidation translationValidation = validateTranslations(itemPath, yaml);
             return translationValidation.errors();
@@ -326,6 +402,119 @@ public class HermesContentService {
             }
         }
         return List.of();
+    }
+
+    private ContentCompilation validateQxlOverlay(HermesContentType editedType, String itemPath, String yaml) {
+        try {
+            List<ContentSource> sources = qxlSources();
+            String editedPath = editedType.id() + "/" + normalizeItemPath(itemPath);
+            return qxlCompiler.compileOverlay(sources,
+                    new ContentSource(qxlKind(editedType), idFromPath(itemPath), editedPath, yaml));
+        } catch (Exception exception) {
+            ContentSource source = new ContentSource(qxlKind(editedType), idFromPath(itemPath), itemPath, yaml);
+            ContentDiagnostic diagnostic = new ContentDiagnostic("QXL-VALIDATION-IO", DiagnosticSeverity.ERROR,
+                    exception.getMessage() == null ? exception.toString() : exception.getMessage(),
+                    "Check that the content roots are readable.", source.kind(), source.id(), source.path(), "",
+                    null, null, null, null);
+            return new ContentCompilation(java.util.Optional.empty(), List.of(diagnostic));
+        }
+    }
+
+    private ContentCompilation validateQxlOverlays(List<BatchItem> overlays) {
+        try {
+            List<ContentSource> sources = qxlSources();
+            Set<String> replaced = overlays.stream()
+                    .map(item -> item.type().id() + "/" + normalizeItemPath(item.path()))
+                    .collect(java.util.stream.Collectors.toSet());
+            sources.removeIf(source -> replaced.contains(source.path()));
+            for (BatchItem item : overlays) {
+                String path = item.type().id() + "/" + normalizeItemPath(item.path());
+                sources.add(new ContentSource(qxlKind(item.type()), idFromPath(item.path()), path, item.yaml()));
+            }
+            return qxlCompiler.compile(sources);
+        } catch (Exception exception) {
+            ContentDiagnostic diagnostic = new ContentDiagnostic("QXL-VALIDATION-IO", DiagnosticSeverity.ERROR,
+                    exception.getMessage() == null ? exception.toString() : exception.getMessage(),
+                    "Check that the content roots are readable.", ContentKind.OTHER, "batch", "batch", "",
+                    null, null, null, null);
+            return new ContentCompilation(java.util.Optional.empty(), List.of(diagnostic));
+        }
+    }
+
+    private List<ContentSource> qxlSources() throws IOException {
+        List<ContentSource> sources = new ArrayList<>();
+        for (HermesContentType type : List.of(HermesContentType.QUESTS, HermesContentType.EVENTS,
+                HermesContentType.DIALOGUES, HermesContentType.INTERACTIONS, HermesContentType.MACROS,
+                HermesContentType.BLOCKS, HermesContentType.EXPLORABLES, HermesContentType.EXPLORATION_SETS)) {
+            Path root = type.root().toPath();
+            if (Files.isRegularFile(root)) {
+                String itemPath = root.getFileName().toString();
+                sources.add(new ContentSource(qxlKind(type), idFromPath(itemPath),
+                        type.id() + "/" + itemPath, Files.readString(root, StandardCharsets.UTF_8)));
+                continue;
+            }
+            if (!Files.isDirectory(root)) continue;
+            try (var paths = Files.walk(root)) {
+                for (Path file : paths.filter(Files::isRegularFile)
+                        .filter(path -> path.getFileName().toString().endsWith(".yml")).sorted().toList()) {
+                    String relative = normalize(root.relativize(file));
+                    sources.add(new ContentSource(qxlKind(type), idFromPath(relative), type.id() + "/" + relative,
+                            Files.readString(file, StandardCharsets.UTF_8)));
+                }
+            }
+        }
+        return sources;
+    }
+
+    private static boolean isQxlScriptContent(HermesContentType type) {
+        return type == HermesContentType.QUESTS || type == HermesContentType.EVENTS
+                || type == HermesContentType.DIALOGUES || type == HermesContentType.INTERACTIONS
+                || type == HermesContentType.MACROS || type == HermesContentType.BLOCKS
+                || type == HermesContentType.EXPLORABLES
+                || type == HermesContentType.EXPLORATION_SETS;
+    }
+
+    private static ContentKind qxlKind(HermesContentType type) {
+        return switch (type) {
+            case QUESTS -> ContentKind.QUEST;
+            case EVENTS -> ContentKind.EVENT;
+            case DIALOGUES -> ContentKind.DIALOGUE;
+            case INTERACTIONS -> ContentKind.INTERACTION;
+            case MACROS -> ContentKind.MACRO;
+            case BLOCKS -> ContentKind.BLOCK_COLLECTION;
+            case EXPLORABLES -> ContentKind.EXPLORABLE;
+            case EXPLORATION_SETS -> ContentKind.EXPLORATION_SET;
+            default -> ContentKind.OTHER;
+        };
+    }
+
+    private static List<Map<String, Object>> qxlDiagnostics(ContentCompilation compilation,
+                                                             DiagnosticSeverity severity, String source) {
+        String normalizedSource = normalizeItemPath(source);
+        return compilation.diagnostics().stream()
+                .filter(diagnostic -> diagnostic.severity() == severity)
+                .filter(diagnostic -> normalizeItemPath(diagnostic.source()).equals(normalizedSource))
+                .map(HermesContentService::qxlDiagnostic).toList();
+    }
+
+    private static String qxlSourcePath(HermesContentType type, String itemPath) {
+        return type.id() + "/" + normalizeItemPath(itemPath);
+    }
+
+    private static Map<String, Object> qxlDiagnostic(ContentDiagnostic diagnostic) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("title", diagnostic.code());
+        result.put("message", diagnostic.message());
+        result.put("source", diagnostic.source());
+        result.put("location", diagnostic.source() + (diagnostic.path().isBlank() ? "" : " - " + diagnostic.path()));
+        result.put("severity", diagnostic.severity().name().toLowerCase(java.util.Locale.ROOT));
+        result.put("code", diagnostic.code());
+        if (diagnostic.hint() != null) result.put("hint", diagnostic.hint());
+        if (diagnostic.line() != null) result.put("line", diagnostic.line());
+        if (diagnostic.column() != null) result.put("column", diagnostic.column());
+        if (diagnostic.componentType() != null) result.put("componentType", diagnostic.componentType());
+        if (diagnostic.referenceTarget() != null) result.put("referenceTarget", diagnostic.referenceTarget());
+        return result;
     }
 
     private PublishWriteResult publishWithoutReload(HermesContentType type, String itemPath, String yaml) throws IOException, InvalidConfigurationException {
@@ -759,7 +948,21 @@ public class HermesContentService {
 
     private List<Map<String, Object>> reloadSafely(HermesContentType type) {
         try {
-            return reload(type);
+            return switch (type) {
+                case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, RESPAWNS, EXPLORABLES,
+                        EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS -> reloadAllQxlContent();
+                case AETHER_MOBS -> reloadAether();
+                case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES -> reloadHephaestusItems();
+                case HEPHAESTUS_JOBS -> reloadHephaestusJobs();
+                case HEPHAESTUS_VANILLA_RECIPES -> reloadHephaestusVanillaRecipes();
+                case HEPHAESTUS_JOB_RECIPES -> reloadHephaestusJobRecipes();
+                case HEPHAESTUS_SHOPS -> reloadHephaestusShops();
+                case HECATE_CLASSES, HECATE_TRAITLINES -> reloadHecate();
+                case SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> reloadSpellbookLibrary();
+                case FACTIONS_BUILDINGS -> reloadFactionsBuildings();
+                case FACTIONS_BUILDING_TAGS -> reloadFactionsBuildingTags();
+                default -> List.of(error("Reload skipped", "No safe live reload is registered for this content type.", type.label()));
+            };
         } catch (Throwable e) {
             return List.of(exceptionError("Reload failed", e, type.label()));
         }
@@ -782,17 +985,15 @@ public class HermesContentService {
     }
 
     private List<Map<String, Object>> reloadAllQxlContent() {
-        List<Map<String, Object>> issues = new ArrayList<>();
-        issues.addAll(reload(HermesContentType.QUESTS));
-        issues.addAll(reload(HermesContentType.EVENTS));
-        issues.addAll(reload(HermesContentType.INTERACTIONS));
-        issues.addAll(reload(HermesContentType.MACROS));
-        issues.addAll(reload(HermesContentType.RESPAWNS));
-        issues.addAll(reload(HermesContentType.EXPLORATION_SETS));
-        issues.addAll(reload(HermesContentType.EXPLORABLES));
-        issues.addAll(reload(HermesContentType.PERIODIC_QUESTS));
-        issues.addAll(reload(HermesContentType.GLOBAL_OBJECTIVES));
-        return issues;
+        qxl.getErrors().clear();
+        try {
+            qxl.reload();
+            return errors();
+        } catch (Throwable exception) {
+            List<Map<String, Object>> issues = new ArrayList<>(errors());
+            issues.add(exceptionError("Reload failed", exception, "QuestsXL"));
+            return issues;
+        }
     }
 
     private List<Map<String, Object>> reloadAllHephaestusContent() {
@@ -803,88 +1004,6 @@ public class HermesContentService {
         issues.addAll(reloadHephaestusJobRecipes());
         issues.addAll(reloadHephaestusShops());
         return issues;
-    }
-
-    private List<Map<String, Object>> reload(HermesContentType type) {
-        qxl.getErrors().clear();
-        switch (type) {
-            case QUESTS -> {
-                qxl.getQuestManager().load();
-                return List.of();
-            }
-            case EVENTS -> {
-                qxl.getEventManager().load(QuestsXL.EVENTS);
-                return List.of();
-            }
-            case INTERACTIONS -> {
-                qxl.getInteractionManager().reload(QuestsXL.INTERACTIONS);
-                return List.of();
-            }
-            case MACROS -> {
-                qxl.getMacroRegistry().getGlobalMacros().clear();
-                qxl.getMacroRegistry().loadFromDirectory(QuestsXL.MACROS);
-                return List.of();
-            }
-            case PERIODIC_QUESTS -> {
-                qxl.getPeriodicQuestManager().load();
-                return List.of();
-            }
-            case GLOBAL_OBJECTIVES -> {
-                try {
-                    qxl.getGlobalObjectives().getObjectives().clear();
-                    qxl.getGlobalObjectives().load(QuestsXL.GLOBAL_OBJ);
-                    return List.of();
-                } catch (InvalidConfigurationException e) {
-                    return List.of(error("Reload failed", e.getMessage(), type.label()));
-                }
-            }
-            case RESPAWNS -> {
-                qxl.getRespawnPointManager().reload(QuestsXL.RESPAWNS);
-                qxl.getExplorationManager().load();
-                qxl.getLootChestManager().reloadLootChests();
-                qxl.getExploration().initializeVFX();
-                return List.of();
-            }
-            case EXPLORABLES, EXPLORATION_SETS -> {
-                qxl.getExplorationManager().load();
-                qxl.getLootChestManager().reloadLootChests();
-                qxl.getExploration().initializeVFX();
-                return List.of();
-            }
-            case AETHER_MOBS -> {
-                return reloadAether();
-            }
-            case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES -> {
-                return reloadHephaestusItems();
-            }
-            case HEPHAESTUS_JOBS -> {
-                return reloadHephaestusJobs();
-            }
-            case HEPHAESTUS_VANILLA_RECIPES -> {
-                return reloadHephaestusVanillaRecipes();
-            }
-            case HEPHAESTUS_JOB_RECIPES -> {
-                return reloadHephaestusJobRecipes();
-            }
-            case HEPHAESTUS_SHOPS -> {
-                return reloadHephaestusShops();
-            }
-            case HECATE_CLASSES, HECATE_TRAITLINES -> {
-                return reloadHecate();
-            }
-            case SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> {
-                return reloadSpellbookLibrary();
-            }
-            case FACTIONS_BUILDINGS -> {
-                return reloadFactionsBuildings();
-            }
-            case FACTIONS_BUILDING_TAGS -> {
-                return reloadFactionsBuildingTags();
-            }
-            default -> {
-                return List.of(error("Reload skipped", "This content type was saved but needs a normal QXL reload before it is active.", type.label()));
-            }
-        }
     }
 
     private List<Map<String, Object>> reloadFactionsBuildings() {

@@ -6,7 +6,6 @@ import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
-import de.erethon.questsxl.common.script.VariableProvider;
 import de.erethon.questsxl.livingworld.QEvent;
 import de.erethon.questsxl.player.QPlayer;
 
@@ -21,7 +20,7 @@ import java.util.Map;
                 "  event: example_event",
         }
 )
-public class EventRangeCondition extends QBaseCondition implements VariableProvider {
+public class EventRangeCondition extends QBaseCondition {
 
     private final QuestsXL plugin = QuestsXL.get();
 
@@ -31,35 +30,29 @@ public class EventRangeCondition extends QBaseCondition implements VariableProvi
     @QParamDoc(name = "bonusRange", description = "An additional range to add to the event's defined range.", def = "0")
     private double bonusRange;
 
-    private double lastDistance = 0;
-
     @Override
     public boolean checkInternal(Quester quester) {
         QEvent event = plugin.getEventManager().getByID(eventID);
         if (eventID != null && event == null) {
-            throw new RuntimeException("EventRangeCondition: Event with ID '" + eventID + "' not found.");
+            return fail(quester);
         }
         if (quester instanceof QEvent e) {
             QEvent conditionEvent = event != null ? event : e;
-            lastDistance = conditionEvent.getLocation().distance(e.getLocation());
-            if (lastDistance <= conditionEvent.getRange() + bonusRange) {
+            double distance = conditionEvent.getLocation().distance(e.getLocation());
+            publishVariables(Map.of("event_distance", new QVariable(distance)));
+            if (distance <= conditionEvent.getRange() + bonusRange) {
                 return success(e);
             }
         }
         if (quester instanceof QPlayer p && findTopParent() instanceof QEvent e) {
             QEvent conditionEvent = event != null ? event : e;
-            lastDistance = conditionEvent.getLocation().distance(p.getLocation());
-            if (lastDistance <= conditionEvent.getRange() + bonusRange) {
+            double distance = conditionEvent.getLocation().distance(p.getLocation());
+            publishVariables(Map.of("event_distance", new QVariable(distance)));
+            if (distance <= conditionEvent.getRange() + bonusRange) {
                 return success(p);
             }
         }
         return fail(quester);
-    }
-
-    /** Exposes %event_distance% (actual distance to the event centre) to child actions. */
-    @Override
-    public Map<String, QVariable> provideVariables(Quester quester) {
-        return Map.of("event_distance", new QVariable(lastDistance));
     }
 
     @Override

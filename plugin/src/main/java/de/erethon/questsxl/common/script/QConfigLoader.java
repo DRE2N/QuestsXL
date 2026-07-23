@@ -6,7 +6,7 @@ import de.erethon.questsxl.common.QRegistry;
 import de.erethon.questsxl.error.FriendlyError;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.MemoryConfiguration;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -35,15 +35,16 @@ public class QConfigLoader {
     }
 
     private static Set<? extends QComponent> loadSection(QComponent component, String id, ConfigurationSection section, QRegistry<?> registry, String source) {
-        Set<QComponent> loadables = new HashSet<>();
+        Set<QComponent> loadables = new LinkedHashSet<>();
         for (String key : section.getKeys(false)) {
             QComponent loadable;
             String type;
             // Format: <type>: <QLineConfig>  OR  <type>: <plain value>
             if (registry.isValid(key) && section.isString(key)) {
                 try {
-                    loadable = registry.get(key).getClass().getDeclaredConstructor().newInstance();
+                    loadable = registry.get(key);
                     loadable.setParent(component);
+                    loadable.setComponentPath(id + "." + key);
                     String raw = section.getString(key);
                     // If the value contains no key=value pairs, treat the whole string as the
                     // primary parameter named after the type (e.g. "message: Hello" → "message=Hello")
@@ -78,8 +79,9 @@ public class QConfigLoader {
                 }
                 if (registry.isValid(type)) {
                     try {
-                        loadable = registry.get(type).getClass().getDeclaredConstructor().newInstance();
+                        loadable = registry.get(type);
                         loadable.setParent(component);
+                        loadable.setComponentPath(id + "." + key);
                         loadable.load(qConfigurationSection);
                         loadables.add(loadable);
                     } catch (Exception e) {
@@ -87,6 +89,19 @@ public class QConfigLoader {
                     }
                 } else {
                     QuestsXL.get().getErrors().add(new FriendlyError(id, "Unknown type: " + type, type, "Path:\n" + source + " - " + section.getCurrentPath() + "." + key + "\n Maybe the type is not loaded in the registry."));
+                }
+                continue;
+            }
+            // Named groups are useful for stable editor identities and organization:
+            // onFinish:
+            //   cleanup:
+            //     - 'remove_mob: ...'
+            // The group name is not a component type; its entries are normal components.
+            if (section.isList(key)) {
+                List<?> entries = section.getList(key);
+                if (entries != null) {
+                    loadables.addAll(loadList(component, id + "." + key, entries, registry, source,
+                            section.getCurrentPath()));
                 }
                 continue;
             }
@@ -101,11 +116,11 @@ public class QConfigLoader {
     //   - <type>: <QLineConfig>
     //  ...
     private static Set<? extends QComponent> loadList(QComponent component, String id, List<?> entries, QRegistry<?> registry, String source, String parentPath) {
-        Set<QComponent> loadables = new HashSet<>();
+        Set<QComponent> loadables = new LinkedHashSet<>();
         for (int i = 0; i < entries.size(); i++) {
             Object entry = entries.get(i);
             if (entry instanceof String s) {
-                loadStringListEntry(component, id, registry, source, loadables, s);
+                loadStringListEntry(component, id, registry, source, loadables, s, i);
                 continue;
             }
             if (entry instanceof Map<?, ?> map) {
@@ -117,7 +132,7 @@ public class QConfigLoader {
         return loadables;
     }
 
-    private static void loadStringListEntry(QComponent component, String id, QRegistry<?> registry, String source, Set<QComponent> loadables, String s) {
+    private static void loadStringListEntry(QComponent component, String id, QRegistry<?> registry, String source, Set<QComponent> loadables, String s, int index) {
         if (s == null || s.isBlank()) {
             QuestsXL.get().getErrors().add(new FriendlyError(id, "Invalid list entry", "Entry is empty", "Path:\n" + source + " - " + id));
             return;
@@ -128,8 +143,9 @@ public class QConfigLoader {
         QComponent loadable;
         if (registry.isValid(type)) {
             try {
-                loadable = registry.get(type).getClass().getDeclaredConstructor().newInstance();
+                loadable = registry.get(type);
                 loadable.setParent(component);
+                loadable.setComponentPath(id + "[" + index + "]");
                 loadable.load(new QLineConfig(params));
                 loadables.add(loadable);
             } catch (Exception e) {
@@ -160,8 +176,9 @@ public class QConfigLoader {
 
         QComponent loadable;
         try {
-            loadable = registry.get(type).getClass().getDeclaredConstructor().newInstance();
+            loadable = registry.get(type);
             loadable.setParent(component);
+            loadable.setComponentPath(id + "[" + index + "]");
             if (value instanceof Map<?, ?> valueMap) {
                 MemoryConfiguration memoryConfiguration = new MemoryConfiguration();
                 ConfigurationSection tempSection = memoryConfiguration.createSection(type);

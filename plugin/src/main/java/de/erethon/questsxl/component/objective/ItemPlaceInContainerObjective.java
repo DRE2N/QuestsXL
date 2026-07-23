@@ -30,7 +30,7 @@ import java.util.Set;
                 "  consume: true"
         }
 )
-public class ItemPlaceInContainerObjective extends QBaseObjective<InventoryCloseEvent> {
+public class ItemPlaceInContainerObjective extends QBaseObjective<InventoryCloseEvent> implements de.erethon.questsxl.content.ComponentValidationContributor {
 
     private final HItemLibrary itemLibrary = QuestsXL.get().getItemLibrary();
 
@@ -76,12 +76,13 @@ public class ItemPlaceInContainerObjective extends QBaseObjective<InventoryClose
     @Override
     public void load(QConfig cfg) {
         super.load(cfg);
-        itemID = Identifier.parse(cfg.getString("itemID"));
+        String configuredItem = cfg.getString("item", cfg.getString("itemID"));
+        itemID = configuredItem == null ? null : Identifier.parse(configuredItem);
         amount = cfg.getInt("amount", 1);
         location = cfg.getQLocation("location", null);
         consume = cfg.getBoolean("consume", false);
         if (itemID == null || itemLibrary.get(itemID) == null) {
-            QuestsXL.get().addRuntimeError(new FriendlyError(findTopParent().id(), "Invalid item", "Item " + cfg.getString("item") + " does not exist in the item library.", null));
+            QuestsXL.get().addRuntimeError(new FriendlyError(findTopParent().id(), "Invalid item", "Item " + configuredItem + " does not exist in the item library.", null));
         }
     }
 
@@ -93,5 +94,10 @@ public class ItemPlaceInContainerObjective extends QBaseObjective<InventoryClose
     @Override
     public Class<InventoryCloseEvent> getEventType() {
         return InventoryCloseEvent.class;
+    }
+
+    @Override
+    public java.util.List<de.erethon.questsxl.content.ContentValidator<de.erethon.questsxl.content.ComponentNode>> contentValidators() {
+        return java.util.List.of(de.erethon.questsxl.content.ComponentValidators.itemReferences("item", false));
     }
 }

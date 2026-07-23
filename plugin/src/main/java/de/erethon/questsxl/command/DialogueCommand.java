@@ -36,6 +36,11 @@ public class DialogueCommand extends ECommand {
     @Override
     public void onExecute(String[] args, CommandSender sender) {
         Player player = (Player) sender;
+        QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(player);
+        if (qPlayer == null || !qPlayer.isDataLoaded()) {
+            MessageUtil.sendMessage(player, QuestsXL.ERROR + "Player data is not loaded yet.");
+            return;
+        }
         if (args[1].equalsIgnoreCase("start")) {
             if (args.length != 3) {
                 MessageUtil.sendMessage(player, QuestsXL.ERROR + "Bitte gebe einen Dialog an.");
@@ -46,9 +51,8 @@ public class DialogueCommand extends ECommand {
                 MessageUtil.sendMessage(player, QuestsXL.ERROR + "Der angegebene Dialog konnte nicht gefunden werden.");
                 return;
             }
-            dialogue.start(plugin.getDatabaseManager().getCurrentPlayer(player));
+            dialogue.start(qPlayer);
         } else if (args[1].equalsIgnoreCase("next")) {
-            QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(player);
             ActiveDialogue activeDialogue = qPlayer.getActiveDialogue();
             if (activeDialogue == null) {
                 MessageUtil.sendMessage(player, QuestsXL.ERROR + "Du hast derzeit keinen aktiven Dialog.");

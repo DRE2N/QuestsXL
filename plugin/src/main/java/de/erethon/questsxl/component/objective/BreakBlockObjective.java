@@ -8,7 +8,7 @@ import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.script.QTranslatable;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
-import de.erethon.questsxl.common.script.VariableProvider;
+import de.erethon.questsxl.player.QPlayer;
 import net.minecraft.resources.Identifier;
 import org.bukkit.NamespacedKey;
 import org.bukkit.entity.Player;
@@ -27,14 +27,12 @@ import java.util.Set;
                 "  block: 'erethon:fancy_block,minecraft:stone'"
         }
 )
-public class BreakBlockObjective extends QBaseObjective<BlockBreakEvent> implements VariableProvider {
+public class BreakBlockObjective extends QBaseObjective<BlockBreakEvent> {
 
     private final HBlockLibrary blockLibrary = plugin.getBlockLibrary();
 
     @QParamDoc(name = "block", description = "The Hephaestus ID(s) of the block(s) that need to be broken (comma-separated for multiple types).", required = true)
     private final Set<Identifier> blockIds = new HashSet<>();
-
-    private int lastProgress = 0;
 
     @Override
     protected QTranslatable getDefaultDisplayText(Player player) {
@@ -49,10 +47,14 @@ public class BreakBlockObjective extends QBaseObjective<BlockBreakEvent> impleme
 
     @Override
     public void check(ActiveObjective activeObjective, BlockBreakEvent event) {
-        if (!conditions(event.getPlayer())) {
+        QPlayer eventPlayer = getRelevantPlayer(activeObjective, event.getPlayer());
+        if (eventPlayer == null || !conditions(eventPlayer, eventPlayer)) {
             return;
         }
         if (blockIds.isEmpty()) {
+            return;
+        }
+        if (plugin.getPlayerPlacedBlockTracker().isPlayerPlaced(event.getBlock())) {
             return;
         }
 
@@ -68,30 +70,29 @@ public class BreakBlockObjective extends QBaseObjective<BlockBreakEvent> impleme
         }
 
         if (blockIds.contains(blockKey)) {
-            lastProgress = activeObjective.getProgress() + 1;
-            checkCompletion(activeObjective, this, plugin.getDatabaseManager().getCurrentPlayer(event.getPlayer()));
+            setRuntimeVariables(activeObjective, Map.of(
+                    "progress", new QVariable(activeObjective.getProgress() + 1),
+                    "goal", new QVariable(progressGoal)));
+            checkCompletion(activeObjective, this, eventPlayer);
         }
-    }
-
-    /** Exposes %progress% and %goal% to child actions (onComplete / onProgress). */
-    @Override
-    public Map<String, QVariable> provideVariables(Quester quester) {
-        return Map.of(
-                "progress", new QVariable(lastProgress),
-                "goal", new QVariable(progressGoal)
-        );
     }
 
     @Override
     public void load(QConfig cfg) {
         super.load(cfg);
         String blockStr = cfg.getString("block");
-        if (blockStr == null || blockStr.trim().isEmpty()) {
+        String[] configuredBlocks = blockStr != null
+                ? blockStr.split(",")
+                : cfg.getStringArray("block", new String[0]);
+        if (configuredBlocks.length == 0) {
             return;
         }
 
-        for (String block : blockStr.split(",")) {
+        for (String block : configuredBlocks) {
             String trimmed = block.trim();
+            if (trimmed.isEmpty()) {
+                continue;
+            }
             try {
                 blockIds.add(Identifier.parse(trimmed));
             } catch (Exception e) {

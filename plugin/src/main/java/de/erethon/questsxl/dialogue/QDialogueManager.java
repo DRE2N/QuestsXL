@@ -5,10 +5,13 @@ import de.erethon.bedrock.misc.Registry;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.entity.Player;
-import org.bukkit.event.EventHandler;
-import org.bukkit.event.Listener;
 
 import java.io.File;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 
 /**
  * @author Fyreum
@@ -18,10 +21,12 @@ public class QDialogueManager extends Registry<String, QDialogue> {
     File folder;
 
     private final Registry<String, String> npcRegistry;
+    private final Map<String, List<String>> npcDialogues;
 
     public QDialogueManager(File folder) {
         this.folder = folder;
         this.npcRegistry = new Registry<>();
+        this.npcDialogues = new LinkedHashMap<>();
     }
 
     public void load() {
@@ -31,32 +36,44 @@ public class QDialogueManager extends Registry<String, QDialogue> {
             // Only register NPC mapping if dialogue has an NPC ID
             if (dialogue.getNPCId() != null && !dialogue.getNPCId().trim().isEmpty()) {
                 npcRegistry.add(dialogue.getNPCId(), dialogue.getName());
+                npcDialogues.computeIfAbsent(dialogue.getNPCId(), ignored -> new ArrayList<>())
+                        .add(dialogue.getName());
             }
         }
         QuestsXL.log("Loaded " + size() + " dialogues.");
     }
 
     public void onNPCRightClick(String npcId, Player player) {
-        if (!npcRegistry.containsKey(npcId)) {
+        List<String> dialogueIds = npcDialogues.get(npcId);
+        if (dialogueIds == null || dialogueIds.isEmpty()) {
             return;
         }
-        String dialogueId = npcRegistry.get(npcId);
-        QDialogue dialogue = get(dialogueId);
         QPlayer qPlayer = QuestsXL.get().getDatabaseManager().getCurrentPlayer(player);
+        if (qPlayer == null || !qPlayer.isDataLoaded()) {
+            return;
+        }
 
         // Check if player already has an active dialogue with this NPC
         boolean hadActiveDialogue = qPlayer.getActiveDialogue() != null
-                && qPlayer.getActiveDialogue().getDialogue().getNPCId().equals(npcId);
+                && Objects.equals(qPlayer.getActiveDialogue().getDialogue().getNPCId(), npcId);
 
-        // Start new dialogue if player doesn't have one active
-        if (dialogue != null && dialogue.canStartFromNPC() && !qPlayer.isInConversation() && qPlayer.getActiveDialogue() == null && dialogue.canStart(qPlayer)) {
-            dialogue.start(qPlayer);
-        }
-        // Only continue dialogue if it was already active before this click
-        else if (hadActiveDialogue) {
+        if (hadActiveDialogue) {
             qPlayer.getActiveDialogue().continueDialogue();
+            return;
+        }
+        if (qPlayer.isInConversation() || qPlayer.getActiveDialogue() != null) {
+            return;
         }
 
+        // Multiple conditional dialogues may share an NPC. Start the first one whose
+        // complete condition tree currently passes instead of keeping only one mapping.
+        for (String dialogueId : dialogueIds) {
+            QDialogue dialogue = get(dialogueId);
+            if (dialogue != null && dialogue.canStartFromNPC() && dialogue.canStart(qPlayer)) {
+                dialogue.startAfterConditionCheck(qPlayer, null);
+                return;
+            }
+        }
     }
 
     public Registry<String, String> getNPCRegistry() {

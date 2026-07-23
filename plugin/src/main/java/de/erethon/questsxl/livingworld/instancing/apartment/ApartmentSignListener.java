@@ -50,6 +50,10 @@ public class ApartmentSignListener implements Listener {
             MessageUtil.sendMessage(event.getPlayer(), QuestsXL.ERROR + "Template '" + templateId + "' not found");
             return;
         }
+        if (!instanceManager.getTemplate(templateId).isRentable()) {
+            MessageUtil.sendMessage(event.getPlayer(), QuestsXL.ERROR + "Template '" + templateId + "' is not marked rentable");
+            return;
+        }
 
         // Parse optional price and duration
         double price = apartmentService.getRentCost();
@@ -59,8 +63,11 @@ public class ApartmentSignListener implements Listener {
         if (line3 != null && !line3.isBlank()) {
             try {
                 price = Double.parseDouble(line3);
+                if (!Double.isFinite(price) || price < 0 || price != Math.rint(price)) {
+                    throw new NumberFormatException("price must be a non-negative whole number");
+                }
             } catch (NumberFormatException e) {
-                MessageUtil.sendMessage(event.getPlayer(), QuestsXL.ERROR + "Invalid price: " + line3);
+                MessageUtil.sendMessage(event.getPlayer(), QuestsXL.ERROR + "Invalid price (use a non-negative whole number): " + line3);
                 return;
             }
         }
@@ -69,6 +76,9 @@ public class ApartmentSignListener implements Listener {
         if (line4 != null && !line4.isBlank()) {
             try {
                 durationMinutes = Long.parseLong(line4);
+                if (durationMinutes <= 0) {
+                    throw new NumberFormatException("duration must be positive");
+                }
             } catch (NumberFormatException e) {
                 MessageUtil.sendMessage(event.getPlayer(), QuestsXL.ERROR + "Invalid duration: " + line4);
                 return;
@@ -76,11 +86,13 @@ public class ApartmentSignListener implements Listener {
         }
 
         Block block = event.getBlock();
-        if (!(block.getState() instanceof Sign sign)) {
-            return;
-        }
-
-        apartmentService.setSignRentInfo(sign, templateId, price, durationMinutes);
+        double finalPrice = price;
+        long finalDurationMinutes = durationMinutes;
+        plugin.getServer().getScheduler().runTask(plugin, () -> {
+            if (block.getState() instanceof Sign sign) {
+                apartmentService.setSignRentInfo(sign, templateId, finalPrice, finalDurationMinutes);
+            }
+        });
 
         event.line(0, mm.deserialize("<green>[Apartment]"));
         event.line(1, mm.deserialize("<yellow>" + templateId));
@@ -113,13 +125,13 @@ public class ApartmentSignListener implements Listener {
         event.setCancelled(true); // Prevent default edit/open
 
         Player player = event.getPlayer();
-        apartmentService.enterApartment(player, templateId, sign).thenAccept(instance -> {
-            if (instance != null) {
-                MessageUtil.sendMessage(player, "&aEntering your apartment instance for '&e" + templateId + "&a'.");
-            }
-        }).exceptionally(ex -> {
-            MessageUtil.sendMessage(player, QuestsXL.ERROR + "Could not enter apartment: " + ex.getMessage());
-            return null;
-        });
+        apartmentService.enterApartment(player, templateId, sign).whenComplete((instance, error) ->
+                plugin.getServer().getScheduler().runTask(plugin, () -> {
+                    if (error != null) {
+                        MessageUtil.sendMessage(player, QuestsXL.ERROR + "Could not enter apartment: " + error.getMessage());
+                    } else if (instance != null) {
+                        MessageUtil.sendMessage(player, "&aEntering your apartment instance for '&e" + templateId + "&a'.");
+                    }
+                }));
     }
 }

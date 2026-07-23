@@ -7,7 +7,6 @@ import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
-import de.erethon.questsxl.common.script.VariableProvider;
 import de.erethon.questsxl.player.QPlayer;
 
 import java.util.Map;
@@ -22,14 +21,12 @@ import java.util.Map;
                 "  max: 5",
         }
 )
-public class GroupSizeCondition extends QBaseCondition implements VariableProvider {
+public class GroupSizeCondition extends QBaseCondition {
 
     @QParamDoc(name = "min", description = "The minimum group size.", def = "1")
     int min;
     @QParamDoc(name = "max", description = "The maximum group size.", def = "5")
     int max;
-
-    private int lastGroupSize = 0;
 
     @Override
     protected boolean checkInternal(Quester quester) {
@@ -38,22 +35,15 @@ public class GroupSizeCondition extends QBaseCondition implements VariableProvid
         }
         Group group = Aergia.inst().getGroupManager().getGroup(player.getPlayer());
         if (group != null) {
-            lastGroupSize = group.getSize();
-            if (lastGroupSize >= min && lastGroupSize <= max) {
+            int groupSize = group.getSize();
+            publishVariables(Map.of("group_size", new QVariable(groupSize)));
+            if (groupSize >= min && groupSize <= max) {
                 return success(quester);
             }
         } else {
-            lastGroupSize = 0;
+            publishVariables(Map.of("group_size", new QVariable(0)));
         }
         return fail(quester);
-    }
-
-    /**
-     * Exposes %group_size% to child actions (onSuccess / onFail).
-     */
-    @Override
-    public Map<String, QVariable> provideVariables(Quester quester) {
-        return Map.of("group_size", new QVariable(lastGroupSize));
     }
 
     @Override

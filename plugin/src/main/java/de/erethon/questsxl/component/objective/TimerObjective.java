@@ -1,7 +1,6 @@
 package de.erethon.questsxl.component.objective;
 
 import de.erethon.questsxl.component.action.QAction;
-import de.erethon.questsxl.common.ObjectiveHolder;
 import de.erethon.questsxl.common.script.QConfig;
 import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
@@ -14,7 +13,10 @@ import de.erethon.questsxl.player.QPlayer;
 import net.kyori.adventure.text.Component;
 import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
-import org.bukkit.scheduler.BukkitRunnable;
+import com.google.gson.JsonElement;
+import com.google.gson.JsonPrimitive;
+import de.erethon.questsxl.runtime.RuntimeStateCodec;
+import de.erethon.questsxl.runtime.RuntimeStateSpec;
 
 import java.util.Map;
 import java.util.Set;
@@ -41,11 +43,28 @@ public class TimerObjective extends QBaseObjective implements VariableProvider {
     @QParamDoc(name = "onComplete", description = "Actions to execute when all other objectives are completed before the timer expires.")
     private Set<QAction> completeActions;
 
-    private BukkitRunnable timerTask;
-    private final QTranslatable message = QTranslatable.fromString(
-            "en=Time left: {0}; de=Verbleibende Zeit: {0}",
-            () -> new Component[]{Component.text(formatTime())});
-    private int secondsLeft = 0;
+    private static final RuntimeStateSpec<TimerState> STATE = RuntimeStateSpec.persisted(
+            "timer",
+            ignored -> new TimerState(),
+            new RuntimeStateCodec<>() {
+                @Override
+                public JsonElement encode(TimerState state) {
+                    return new JsonPrimitive(state.secondsLeft);
+                }
+
+                @Override
+                public TimerState decode(JsonElement value) {
+                    TimerState state = new TimerState();
+                    state.secondsLeft = value.getAsInt();
+                    return state;
+                }
+            }
+    );
+
+    @Override
+    public java.util.Optional<RuntimeStateSpec<TimerState>> runtimeStateSpec() {
+        return java.util.Optional.of(STATE);
+    }
 
     @Override
     protected QTranslatable getDefaultDisplayText(Player player) {
@@ -54,7 +73,8 @@ public class TimerObjective extends QBaseObjective implements VariableProvider {
 
     @Override
     public QTranslatable getDisplayText(Player player) {
-        return message;
+        return QTranslatable.fromString("en=Time left: <arg:0>; de=Verbleibende Zeit: <arg:0>",
+                () -> new Component[]{Component.text(formatTime(secondsFor(player)))});
     }
 
     @Override
@@ -73,8 +93,8 @@ public class TimerObjective extends QBaseObjective implements VariableProvider {
             }
         }
         if (allOthersCompleted) {
-            if (timerTask != null) {
-                timerTask.cancel();
+            {
+                activeObjective.getRuntimeScope().close();
                 for (QAction action : completeActions) {
                     if (activeObjective.getHolder() instanceof QEvent qEvent) {
                         action.play(qEvent);
@@ -91,35 +111,70 @@ public class TimerObjective extends QBaseObjective implements VariableProvider {
     /** Exposes %seconds_left% to child actions. */
     @Override
     public Map<String, QVariable> provideVariables(Quester quester) {
-        return Map.of("seconds_left", new QVariable(secondsLeft));
+        return Map.of("seconds_left", new QVariable(secondsFor(quester)));
     }
 
     @Override
-    public void onStart(ObjectiveHolder holder) {
-        super.onStart(holder);
-        secondsLeft = timerSeconds;
-        timerTask = new BukkitRunnable() {
-            @Override
-            public void run() {
-                if (secondsLeft <= 0) {
-                    for (QAction action : expireActions) {
-                        if (holder instanceof QEvent qEvent) {
-                            action.play(qEvent);
-                        }
-                        if (holder instanceof QPlayer qPlayer) {
-                            action.play(qPlayer);
-                        }
-                    }
-                    timerTask.cancel();
-                } else {
-                    secondsLeft--;
-                }
-            }
-        };
-        timerTask.runTaskTimer(plugin, 0L, 20L);
+    public void onStart(ActiveObjective active) {
+        active.state(STATE).secondsLeft = timerSeconds;
+        schedule(active);
     }
 
-    private String formatTime() {
+    @Override
+    public void onResume(ActiveObjective active) {
+        schedule(active);
+    }
+
+    private void schedule(ActiveObjective active) {
+        var holder = active.getHolder();
+        TimerState state = active.state(STATE);
+        active.getRuntimeScope().repeating(() -> {
+            if (state.secondsLeft <= 0) {
+                for (QAction action : expireActions) {
+                    if (holder instanceof QEvent qEvent) action.play(qEvent);
+                    if (holder instanceof QPlayer qPlayer) action.play(qPlayer);
+                }
+                active.getRuntimeScope().close();
+            } else {
+                state.secondsLeft--;
+            }
+        }, 0L, 20L);
+    }
+
+    private int secondsFor(Object quester) {
+        if (quester instanceof Player bukkitPlayer) {
+            QPlayer player = plugin.getDatabaseManager().getCurrentPlayer(bukkitPlayer);
+            if (player == null) {
+                return timerSeconds;
+            }
+            ActiveObjective playerTimer = player.getCurrentObjectives().stream()
+                    .filter(active -> active.getObjective() == this)
+                    .findFirst().orElse(null);
+            if (playerTimer != null) {
+                return playerTimer.state(STATE).secondsLeft;
+            }
+            QEvent trackedEvent = player.getTrackedEvent();
+            if (trackedEvent != null) {
+                return trackedEvent.getCurrentObjectives().stream()
+                        .filter(active -> active.getObjective() == this)
+                        .findFirst().map(active -> active.state(STATE).secondsLeft).orElse(timerSeconds);
+            }
+            return timerSeconds;
+        }
+        if (quester instanceof QPlayer player) {
+            return player.getCurrentObjectives().stream()
+                    .filter(active -> active.getObjective() == this)
+                    .findFirst().map(active -> active.state(STATE).secondsLeft).orElse(timerSeconds);
+        }
+        if (quester instanceof QEvent event) {
+            return event.getCurrentObjectives().stream()
+                    .filter(active -> active.getObjective() == this)
+                    .findFirst().map(active -> active.state(STATE).secondsLeft).orElse(timerSeconds);
+        }
+        return timerSeconds;
+    }
+
+    private String formatTime(int secondsLeft) {
         int minutes = secondsLeft / 60;
         int seconds = secondsLeft % 60;
         return String.format("%02d:%02d", minutes, seconds);
@@ -131,5 +186,9 @@ public class TimerObjective extends QBaseObjective implements VariableProvider {
         timerSeconds = cfg.getInt("time", 60);
         expireActions = cfg.getActions(this,  "onExpire");
         completeActions = cfg.getActions(this, "onComplete");
+    }
+
+    private static final class TimerState {
+        private int secondsLeft;
     }
 }

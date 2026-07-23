@@ -40,7 +40,9 @@ public class QuestBook {
 
     public static String stageDesc(Player player, QQuest quest) {
         ActiveQuest active = null;
-        for (ActiveQuest activeQuest : QuestsXL.get().getDatabaseManager().getCurrentPlayer(player).getActiveQuests().keySet()) {
+        var qPlayer = QuestsXL.get().getDatabaseManager().getCurrentPlayer(player);
+        if (qPlayer == null || !qPlayer.isDataLoaded()) return "";
+        for (ActiveQuest activeQuest : qPlayer.getActiveQuests().keySet()) {
             if (activeQuest.getQuest() == quest) {
                 active = activeQuest;
             }

@@ -180,13 +180,15 @@ public class InstanceCommand extends ECommand {
             return;
         }
 
-        try {
-            InstancedArea instance = manager.enterInstance(qPlayer, templateId);
-            MessageUtil.sendMessage(player, "&aEntered instance '&e" + instance.getId() + "&a'.");
-        } catch (Exception e) {
-            MessageUtil.sendMessage(player, QuestsXL.ERROR + "Failed to enter instance: " + e.getMessage());
-            e.printStackTrace();
-        }
+        manager.enterInstance(qPlayer, templateId).whenComplete((instance, error) ->
+                plugin.getServer().getScheduler().runTask(plugin, () -> {
+                    if (error != null) {
+                        MessageUtil.sendMessage(player, QuestsXL.ERROR + "Failed to enter instance: "
+                                + rootMessage(error));
+                        return;
+                    }
+                    MessageUtil.sendMessage(player, "&aEntered instance '&e" + instance.getId() + "&a'.");
+                }));
     }
 
     private void handleLeave(Player player, InstanceManager manager) {
@@ -202,6 +204,9 @@ public class InstanceCommand extends ECommand {
             return;
         }
 
+        if (plugin.getApartmentService() != null && instance.getTemplate().isRentable()) {
+            plugin.getApartmentService().suppressProximityEntry(player, instance.getTemplate().getId());
+        }
         manager.leaveInstance(qPlayer);
         MessageUtil.sendMessage(player, "&aLeft instance '&e" + instance.getId() + "&a'.");
     }
@@ -255,17 +260,19 @@ public class InstanceCommand extends ECommand {
         String templateId = args[2];
 
         MessageUtil.sendMessage(player, "&7Loading template '&e" + templateId + "&7'...");
-        manager.loadTemplate(templateId).thenAccept(template -> {
+        manager.loadTemplate(templateId).whenComplete((template, error) ->
+                plugin.getServer().getScheduler().runTask(plugin, () -> {
+            if (error != null) {
+                MessageUtil.sendMessage(player, QuestsXL.ERROR + "Failed to load template: " + rootMessage(error));
+                return;
+            }
             if (template != null) {
                 MessageUtil.sendMessage(player, "&aTemplate '&e" + templateId + "&a' loaded with " +
                         template.getBaseBlocks().size() + " blocks.");
             } else {
                 MessageUtil.sendMessage(player, QuestsXL.ERROR + "Template '" + templateId + "' not found in database.");
             }
-        }).exceptionally(e -> {
-            MessageUtil.sendMessage(player, QuestsXL.ERROR + "Failed to load template: " + e.getMessage());
-            return null;
-        });
+        }));
     }
 
     private void handleList(Player player, InstanceManager manager) {
@@ -386,15 +393,17 @@ public class InstanceCommand extends ECommand {
 
         boolean rentable = Boolean.parseBoolean(args[3]);
         template.setRentable(rentable);
-
-        MessageUtil.sendMessage(player, "&aTemplate '&e" + templateId + "&a' is now " +
-                (rentable ? "&arentable" : "&cnot rentable") + "&a.");
-
-        if (rentable) {
-            MessageUtil.sendMessage(player, "&7Players can now rent this template via signs or proximity.");
-        } else {
-            MessageUtil.sendMessage(player, "&7This template will not appear in apartment rental searches.");
-        }
+        manager.saveTemplate(template).thenRun(() -> plugin.getServer().getScheduler().runTask(plugin, () -> {
+            if (plugin.getApartmentService() != null) {
+                plugin.getApartmentService().refreshTemplateIndex();
+            }
+            MessageUtil.sendMessage(player, "&aTemplate '&e" + templateId + "&a' is now " +
+                    (rentable ? "&arentable" : "&cnot rentable") + "&a and was saved.");
+        })).exceptionally(error -> {
+            plugin.getServer().getScheduler().runTask(plugin, () ->
+                    MessageUtil.sendMessage(player, QuestsXL.ERROR + "Could not save rentable status: " + error.getMessage()));
+            return null;
+        });
     }
 
     @Override
@@ -438,6 +447,12 @@ public class InstanceCommand extends ECommand {
         }
 
         return List.of();
+    }
+
+    private String rootMessage(Throwable error) {
+        Throwable current = error;
+        while (current.getCause() != null) current = current.getCause();
+        return current.getMessage() != null ? current.getMessage() : current.getClass().getSimpleName();
     }
 }
 

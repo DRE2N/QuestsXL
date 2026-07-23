@@ -5,6 +5,7 @@ import de.erethon.questsxl.common.script.QConfig;
 import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.Quester;
+import de.erethon.questsxl.common.QStage;
 import de.erethon.questsxl.livingworld.QEvent;
 import de.erethon.questsxl.player.QPlayer;
 import de.erethon.questsxl.quest.ActiveQuest;
@@ -44,7 +45,9 @@ public class StageAction extends QBaseAction {
             if (active == null) {
                 return;
             }
-            active.setCurrentStage(quest.getStages().get(stageID));
+            QStage target = quest.findStage(stageID).orElseThrow(() ->
+                    new IllegalArgumentException("Quest " + questID + " has no stage with id " + stageID));
+            active.setCurrentStage(target);
         }
         if (quester instanceof QEvent event) {
             QEvent event1 = plugin.getEventManager().getByID(questID);

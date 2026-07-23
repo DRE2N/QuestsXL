@@ -11,6 +11,8 @@ import de.erethon.questsxl.quest.QQuest;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
+import java.util.Collection;
+import java.util.Arrays;
 import java.util.Set;
 
 public class QConfigurationSection extends YamlConfiguration implements QConfig {
@@ -145,7 +147,14 @@ public class QConfigurationSection extends YamlConfiguration implements QConfig 
 
     @Override
     public String[] getStringArray(String path) {
-        return getStringList(path).toArray(new String[0]);
+        Object raw = get(path);
+        if (raw instanceof Collection<?> collection) {
+            return collection.stream().filter(java.util.Objects::nonNull).map(String::valueOf)
+                    .map(this::resolve).toArray(String[]::new);
+        }
+        String scalar = super.getString(path);
+        if (scalar == null || scalar.isBlank()) return new String[0];
+        return Arrays.stream(scalar.split(",")).map(String::trim).map(this::resolve).toArray(String[]::new);
     }
 
     @Override

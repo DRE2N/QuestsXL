@@ -34,9 +34,9 @@ public class RemoveQuestAction extends QBaseAction {
     private void removeQuest(QPlayer player) {
         QQuest quest = plugin.getQuestManager().getByName(questId);
         if (quest == null) {
-            throw new RuntimeException("Quest " + questId + " does not exist. (RemoveQuestAction in " + id() + ")");
+            return;
         }
-        if (player.hasQuest(quest)) {
+        if (!player.hasQuest(quest)) {
             return;
         }
         player.removeQuest(quest);

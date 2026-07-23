@@ -21,8 +21,10 @@ import org.bukkit.event.Event;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
+import de.erethon.questsxl.runtime.RuntimeStateSpec;
 
 enum ActionScope {
     PLAYER,
@@ -33,11 +35,11 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
 
     protected final QuestsXL plugin = QuestsXL.get();
     private QTranslatable displayText;
-    private final Set<QAction> completeActions = new HashSet<>();
-    private final Set<QAction> progressActions = new HashSet<>();
-    private final Set<QCondition> conditions = new HashSet<>();
-    private final Set<QAction> conditionFailActions = new HashSet<>();
-    private final Set<QAction> failActions = new HashSet<>();
+    private final Set<QAction> completeActions = new LinkedHashSet<>();
+    private final Set<QAction> progressActions = new LinkedHashSet<>();
+    private final Set<QCondition> conditions = new LinkedHashSet<>();
+    private final Set<QAction> conditionFailActions = new LinkedHashSet<>();
+    private final Set<QAction> failActions = new LinkedHashSet<>();
     private ActionScope completeScope = ActionScope.PLAYER;
     private ActionScope progressScope = ActionScope.PLAYER;
     private ActionScope conditionFailScope = ActionScope.PLAYER;
@@ -49,9 +51,11 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
     private boolean isHidden = false;
     protected boolean shouldCancelEvent = false;
 
-    private final Map<String, QVariable> cachedConditionVariables = new HashMap<>();
+    private static final RuntimeStateSpec<ObjectiveRuntimeState> RUNTIME_STATE = RuntimeStateSpec.activation(
+            "base-objective", ignored -> new ObjectiveRuntimeState());
 
     private QComponent parent;
+    private String componentPath;
 
     protected int progressGoal = 1;
 
@@ -82,9 +86,11 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
                 if (holder instanceof QPlayer qPlayer) {
                     try {
                         if (!condition.check(qPlayer)) {
+                            runtimeState(holder).variables.putAll(ExecutionContext.snapshotVariables());
                             condFail(qPlayer, instigator);
                             return false;
                         }
+                        runtimeState(holder).variables.putAll(ExecutionContext.snapshotVariables());
                     } catch (Exception e) {
                         FriendlyError error = new FriendlyError("Condition check failed", "Condition check failed for " + qPlayer.getName(), e.getMessage(), "Condition: " + condition.getClass().getName());
                         error.addPlayer(qPlayer);
@@ -93,18 +99,11 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
                     }
                 } else if (holder instanceof QEvent event) {
                     if (!condition.check(event)) {
+                        runtimeState(holder).variables.putAll(ExecutionContext.snapshotVariables());
                         condFail(event, instigator);
                         return false;
                     }
-                }
-            }
-        }
-        // Cache variables from all passing VariableProvider conditions so runActions()
-        // can publish them into the fresh ExecutionContext when onComplete/onProgress fire.
-        if (frameQuester != null) {
-            for (QCondition condition : conditions) {
-                if (condition instanceof VariableProvider provider) {
-                    cachedConditionVariables.putAll(provider.provideVariables(frameQuester));
+                    runtimeState(holder).variables.putAll(ExecutionContext.snapshotVariables());
                 }
             }
         }
@@ -117,6 +116,21 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
     }
 
     /**
+     * Player-owned objectives must only receive events caused by their owner. Event and
+     * world-interaction objectives intentionally remain shared and accept every player.
+     */
+    protected QPlayer getRelevantPlayer(ActiveObjective active, Player player) {
+        QPlayer eventPlayer = plugin.getDatabaseManager().getCurrentPlayer(player);
+        if (eventPlayer == null) {
+            return null;
+        }
+        if (active.getHolder() instanceof QPlayer owner && owner != eventPlayer) {
+            return null;
+        }
+        return eventPlayer;
+    }
+
+    /**
      * Checks if the objective is completed. If the objective is completed, the objective is removed from the current
      * stage and the next stage is progressed to.
      *
@@ -126,8 +140,20 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
      */
     protected void checkCompletion(ActiveObjective active, QObjective<T> objective, ObjectiveHolder instigator) {
         if (active.getHolder() instanceof WorldInteraction interaction
-                && instigator instanceof QPlayer player
-                && !interaction.canComplete(player)) {
+                && instigator instanceof QPlayer player) {
+            if (!interaction.canComplete(player)) {
+                return;
+            }
+            if (interaction.isCompleted(player, active)) {
+                return;
+            }
+            interaction.addProgress(player, active, 1);
+            progress(active.getHolder(), instigator);
+            QuestsXL.log("Progress: " + interaction.getProgress(player, active) + " Goal: " + progressGoal + " Scope: " + progressScope);
+
+            if (interaction.getProgress(player, active) >= progressGoal) {
+                complete(active.getHolder(), objective, instigator);
+            }
             return;
         }
         if (active.getHolder() instanceof QEvent event && instigator instanceof QPlayer qp) {
@@ -172,7 +198,11 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
         for (ActiveObjective activeObjective : new HashSet<>(activeObjectives)) {
             QuestsXL.log("Active: Objective: " + activeObjective.getObjective().getClass().getName() + " Holder: " + activeObjective.getHolder().getName() + " | Objective: " + obj.getClass().getName() + " Holder: " + holder.getName());
             if (activeObjective.getObjective() == obj && activeObjective.getHolder() == holder) {
-                activeObjective.setCompleted(true);
+                if (holder instanceof WorldInteraction interaction && instigator instanceof QPlayer player) {
+                    interaction.setCompleted(player, activeObjective);
+                } else {
+                    activeObjective.setCompleted(true);
+                }
                 // Save completion status to database
                 activeObjective.saveToDatabase();
                 QuestsXL.log("Completed " + obj.getClass().getName());
@@ -190,12 +220,14 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
         }
         // Run onComplete actions first, then progress the stage so next stage's onStart fires after.
         if (completeScope == ActionScope.PLAYER) {
-            runActions(completeActions, instigator);
+            runActions(completeActions, instigator, holder);
         } else if (completeScope == ActionScope.EVENT) {
-            runActions(completeActions, holder);
+            runActions(completeActions, holder, holder);
         }
         if (stageToCheck != null) {
             stageToCheck.checkCompleted(holder);
+        } else if (holder instanceof WorldInteraction interaction && instigator instanceof QPlayer player) {
+            interaction.progress(player);
         } else {
             holder.progress(null);
         }
@@ -203,20 +235,20 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
 
     public void progress(ObjectiveHolder holder, ObjectiveHolder instigator) {
         if (progressScope == ActionScope.PLAYER) {
-            runActions(progressActions, instigator);
+            runActions(progressActions, instigator, holder);
         }
         else if (progressScope == ActionScope.EVENT) {
-            runActions(progressActions, holder);
+            runActions(progressActions, holder, holder);
         }
     }
 
 
     private void condFail(ObjectiveHolder holder, ObjectiveHolder instigator) {
         if (conditionFailScope == ActionScope.PLAYER) {
-            runActions(conditionFailActions, instigator);
+            runActions(conditionFailActions, instigator, holder);
         }
         else if (conditionFailScope == ActionScope.EVENT) {
-            runActions(conditionFailActions, holder);
+            runActions(conditionFailActions, holder, holder);
         }
     }
 
@@ -238,21 +270,22 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
             activeObjectives.remove(objective);
         }
         if (failScope == ActionScope.PLAYER) {
-            runActions(failActions, instigator);
+            runActions(failActions, instigator, holder);
         }
         else if (failScope == ActionScope.EVENT) {
-            runActions(failActions, holder);
+            runActions(failActions, holder, holder);
         }
     }
 
-    private void runActions(Set<QAction> actions, ObjectiveHolder instigator) {
+    private void runActions(Set<QAction> actions, ObjectiveHolder instigator, ObjectiveHolder stateHolder) {
+        Map<String, QVariable> conditionVariables = runtimeState(stateHolder).variables;
         for (QAction action : actions) {
             if (instigator instanceof QPlayer player) {
                 try {
                     ExecutionContext.push(player, this);
                     // Publish cached condition variables first
-                    if (!cachedConditionVariables.isEmpty()) {
-                        ExecutionContext.publishVariables(cachedConditionVariables);
+                    if (!conditionVariables.isEmpty()) {
+                        ExecutionContext.publishVariables(conditionVariables);
                     }
                     if (this instanceof VariableProvider provider) {
                         ExecutionContext.publishVariables(provider.provideVariables(player));
@@ -273,8 +306,8 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
                 try {
                     ExecutionContext.push(event, this);
                     // Publish cached condition variables first
-                    if (!cachedConditionVariables.isEmpty()) {
-                        ExecutionContext.publishVariables(cachedConditionVariables);
+                    if (!conditionVariables.isEmpty()) {
+                        ExecutionContext.publishVariables(conditionVariables);
                     }
                     if (this instanceof VariableProvider provider) {
                         ExecutionContext.publishVariables(provider.provideVariables(event));
@@ -291,6 +324,21 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
                 }
             }
         }
+    }
+
+    private ObjectiveRuntimeState runtimeState(ObjectiveHolder holder) {
+        ActiveObjective active = holder.findObjective(this);
+        return active == null ? new ObjectiveRuntimeState() : active.state(RUNTIME_STATE);
+    }
+
+    /** Stores event-derived variables on this concrete activation. */
+    protected final void setRuntimeVariables(ActiveObjective active, Map<String, QVariable> variables) {
+        active.state(RUNTIME_STATE).variables.clear();
+        active.state(RUNTIME_STATE).variables.putAll(variables);
+    }
+
+    private static final class ObjectiveRuntimeState {
+        private final Map<String, QVariable> variables = new HashMap<>();
     }
 
     /**
@@ -418,6 +466,16 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
     @Override
     public void setParent(QComponent parent) {
         this.parent = parent;
+    }
+
+    @Override
+    public String componentPath() {
+        return componentPath == null ? id() : componentPath;
+    }
+
+    @Override
+    public void setComponentPath(String path) {
+        this.componentPath = path;
     }
 
     @Override

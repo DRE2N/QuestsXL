@@ -21,9 +21,23 @@ dependencies {
     compileOnly("de.erethon.hecate:Hecate:1.2-SNAPSHOT")
     compileOnly("de.erethon.tyche:Tyche:1.0-SNAPSHOT")
     implementation("com.google.code.gson:gson:2.11.0")
+    testImplementation("org.junit.jupiter:junit-jupiter-api:5.11.0-M2")
+    testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.11.0-M2")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.0-M2")
 }
 
 tasks {
+    register<JavaExec>("validateQxlContent") {
+        group = "verification"
+        description = "Compiles QuestsXL content without activating it. Use -PqxlContentDir=<path> and optionally -PqxlValidationJson=<path>."
+        // paperweight adds the mapped Paper runtime to the test classpath; the compiler uses Bukkit's YAML parser.
+        classpath = sourceSets.test.get().runtimeClasspath
+        mainClass.set("de.erethon.questsxl.tool.ContentValidationMain")
+        val contentDir = providers.gradleProperty("qxlContentDir").orElse("C:\\Dev\\Erethon\\plugins\\QuestsXL")
+        args(contentDir.get())
+        providers.gradleProperty("qxlValidationJson").orNull?.let { args(it) }
+    }
+
     assemble {
         dependsOn(shadowJar)
     }
@@ -65,6 +79,9 @@ tasks {
     }
     processResources {
         filteringCharset = Charsets.UTF_8.name()
+    }
+    test {
+        useJUnitPlatform()
     }
 
     bukkit {

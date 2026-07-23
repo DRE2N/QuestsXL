@@ -4,7 +4,6 @@ import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.script.QTranslatable;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
-import de.erethon.questsxl.common.script.VariableProvider;
 import org.bukkit.entity.Player;
 import org.bukkit.event.entity.PlayerDeathEvent;
 
@@ -18,27 +17,19 @@ import java.util.Map;
                 "kill_player:",
         }
 )
-public class KillPlayerObjective extends QBaseObjective<PlayerDeathEvent> implements VariableProvider {
-
-    private int lastProgress = 0;
+public class KillPlayerObjective extends QBaseObjective<PlayerDeathEvent> {
 
     @Override
     public void check(ActiveObjective active, PlayerDeathEvent e) {
         Player killer = e.getEntity().getKiller();
-        if (killer == null || !conditions(killer)) {
+        var killerPlayer = killer == null ? null : getRelevantPlayer(active, killer);
+        if (killerPlayer == null || !conditions(killerPlayer, killerPlayer)) {
             return;
         }
-        lastProgress = active.getProgress() + 1;
-        checkCompletion(active, this, plugin.getDatabaseManager().getCurrentPlayer(e.getPlayer()));
-    }
-
-    /** Exposes %progress% and %goal% to child actions (onComplete / onProgress). */
-    @Override
-    public Map<String, QVariable> provideVariables(Quester quester) {
-        return Map.of(
-                "progress", new QVariable(lastProgress),
-                "goal", new QVariable(progressGoal)
-        );
+        setRuntimeVariables(active, Map.of(
+                "progress", new QVariable(active.getProgress() + 1),
+                "goal", new QVariable(progressGoal)));
+        checkCompletion(active, this, killerPlayer);
     }
 
     @Override

@@ -15,14 +15,15 @@ public interface InstanceDao {
     // ==================== Template Operations ====================
 
     @SqlUpdate("""
-        INSERT INTO q_instance_templates (template_id, world_name, min_x, min_y, min_z, max_x, max_y, max_z, block_data, block_entities)
-        VALUES (:templateId, :worldName, :minX, :minY, :minZ, :maxX, :maxY, :maxZ, :blockData, :blockEntities)
+        INSERT INTO q_instance_templates (template_id, world_name, min_x, min_y, min_z, max_x, max_y, max_z, block_data, block_entities, rentable)
+        VALUES (:templateId, :worldName, :minX, :minY, :minZ, :maxX, :maxY, :maxZ, :blockData, :blockEntities, :rentable)
         ON CONFLICT (template_id) DO UPDATE SET
             world_name = :worldName,
             min_x = :minX, min_y = :minY, min_z = :minZ,
             max_x = :maxX, max_y = :maxY, max_z = :maxZ,
             block_data = :blockData,
-            block_entities = :blockEntities
+            block_entities = :blockEntities,
+            rentable = :rentable
     """)
     void upsertTemplate(
             @Bind("templateId") String templateId,
@@ -34,11 +35,12 @@ public interface InstanceDao {
             @Bind("maxY") int maxY,
             @Bind("maxZ") int maxZ,
             @Bind("blockData") byte[] blockData,
-            @Bind("blockEntities") byte[] blockEntities
+            @Bind("blockEntities") byte[] blockEntities,
+            @Bind("rentable") boolean rentable
     );
 
     @SqlQuery("""
-        SELECT world_name, min_x, min_y, min_z, max_x, max_y, max_z, block_data, block_entities
+        SELECT world_name, min_x, min_y, min_z, max_x, max_y, max_z, block_data, block_entities, rentable
         FROM q_instance_templates
         WHERE template_id = :templateId
     """)
@@ -53,22 +55,24 @@ public interface InstanceDao {
     // ==================== Instance State Operations ====================
 
     @SqlUpdate("""
-        INSERT INTO q_character_instances (character_id, template_id, modified_blocks, block_entities)
-        VALUES (:characterId, :templateId, :modifiedBlocks, :blockEntities)
+        INSERT INTO q_character_instances (character_id, template_id, modified_blocks, block_entities, dropped_items)
+        VALUES (:characterId, :templateId, :modifiedBlocks, :blockEntities, :droppedItems)
         ON CONFLICT (character_id, template_id) DO UPDATE SET
             modified_blocks = :modifiedBlocks,
             block_entities = :blockEntities,
+            dropped_items = :droppedItems,
             updated_at = CURRENT_TIMESTAMP
     """)
     void upsertInstanceState(
             @Bind("characterId") UUID characterId,
             @Bind("templateId") String templateId,
             @Bind("modifiedBlocks") byte[] modifiedBlocks,
-            @Bind("blockEntities") byte[] blockEntities
+            @Bind("blockEntities") byte[] blockEntities,
+            @Bind("droppedItems") byte[] droppedItems
     );
 
     @SqlQuery("""
-        SELECT modified_blocks, block_entities
+        SELECT modified_blocks, block_entities, dropped_items
         FROM q_character_instances
         WHERE character_id = :characterId AND template_id = :templateId
     """)
@@ -157,11 +161,13 @@ public interface InstanceDao {
         public int maxX, maxY, maxZ;
         public byte[] blockData;
         public byte[] blockEntities;
+        public boolean rentable;
     }
 
     class InstanceStateData {
         public byte[] modifiedBlocks;
         public byte[] blockEntities;
+        public byte[] droppedItems;
     }
 
     class TemplateChunk {

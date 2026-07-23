@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Runtime instance for a group of players, tracks modifications from the template.
@@ -37,6 +38,8 @@ public class InstancedArea {
      */
     private final Map<BlockPos, VirtualBlockEntity> blockEntities = new ConcurrentHashMap<>();
 
+    private final Map<UUID, VirtualInstanceDrop> drops = new ConcurrentHashMap<>();
+
     /**
      * The character ID that owns this instance (for persistence).
      * Can be null for temporary/shared instances.
@@ -56,7 +59,8 @@ public class InstancedArea {
     /**
      * Whether this instance has unsaved changes.
      */
-    private boolean dirty = false;
+    private final AtomicLong revision = new AtomicLong();
+    private final AtomicLong persistedRevision = new AtomicLong();
 
     public InstancedArea(String id, InstanceTemplate template) {
         this.id = id;
@@ -111,6 +115,7 @@ public class InstancedArea {
         }
 
         BlockState templateState = template.getBlockState(pos);
+        BlockState previous = modifiedBlocks.get(pos);
         if (templateState != null && templateState.equals(state)) {
             // Block matches template, remove from modifications
             modifiedBlocks.remove(pos);
@@ -118,7 +123,8 @@ public class InstancedArea {
             modifiedBlocks.put(pos, state);
         }
 
-        if (markDirty) {
+        BlockState current = modifiedBlocks.get(pos);
+        if (markDirty && !java.util.Objects.equals(previous, current)) {
             markModified();
         }
     }
@@ -127,17 +133,21 @@ public class InstancedArea {
      * Removes a block modification, reverting to template state.
      */
     public void revertBlock(BlockPos pos) {
-        modifiedBlocks.remove(pos);
-        markModified();
+        if (modifiedBlocks.remove(pos) != null) {
+            markModified();
+        }
     }
 
     /**
      * Resets the entire instance to the template state.
      */
     public void reset() {
-        modifiedBlocks.clear();
-        blockEntities.clear();
-        markModified();
+        if (!modifiedBlocks.isEmpty() || !blockEntities.isEmpty() || !drops.isEmpty()) {
+            modifiedBlocks.clear();
+            blockEntities.clear();
+            drops.clear();
+            markModified();
+        }
     }
 
     /**
@@ -179,26 +189,41 @@ public class InstancedArea {
      * Gets or creates a virtual block entity at a position.
      */
     public VirtualBlockEntity getOrCreateBlockEntity(BlockPos pos) {
-        return blockEntities.computeIfAbsent(pos, p -> {
+        VirtualBlockEntity existing = blockEntities.get(pos);
+        if (existing != null) {
+            return existing;
+        }
+        VirtualBlockEntity created = createBlockEntity(pos);
+        if (created != null) {
+            VirtualBlockEntity raced = blockEntities.putIfAbsent(pos, created);
+            if (raced == null) {
+                markModified();
+                return created;
+            }
+            return raced;
+        }
+        return null;
+    }
+
+    private VirtualBlockEntity createBlockEntity(BlockPos pos) {
             // Check template for existing block entity data
-            CompoundTag templateData = template.getBaseBlockEntities().get(p);
+            CompoundTag templateData = template.getBaseBlockEntities().get(pos);
             de.erethon.questsxl.QuestsXL.log("[InstancedArea] getOrCreateBlockEntity: templateData=" + (templateData != null ? "exists" : "null"));
 
             if (templateData != null) {
-                return VirtualBlockEntityFactory.fromNbt(p, templateData);
+                return VirtualBlockEntityFactory.fromNbt(pos, templateData);
             }
 
             // No template data - check if the block at this position is a container
             // and create an empty virtual block entity for it
-            BlockState state = getEffectiveBlockState(p);
+            BlockState state = getEffectiveBlockState(pos);
             de.erethon.questsxl.QuestsXL.log("[InstancedArea] getOrCreateBlockEntity: effectiveBlockState=" + (state != null ? state : "null"));
 
             if (state != null) {
-                return VirtualBlockEntityFactory.createForBlockState(p, state);
+                return VirtualBlockEntityFactory.createForBlockState(pos, state);
             }
 
             return null;
-        });
     }
 
     /**
@@ -212,13 +237,40 @@ public class InstancedArea {
      * Sets a virtual block entity.
      */
     public void setBlockEntity(BlockPos pos, VirtualBlockEntity entity) {
+        setBlockEntity(pos, entity, true);
+    }
+
+    public void setBlockEntity(BlockPos pos, VirtualBlockEntity entity, boolean markDirty) {
         blockEntities.put(pos, entity);
+        if (markDirty) {
+            markModified();
+        }
+    }
+
+    public VirtualBlockEntity removeBlockEntity(BlockPos pos) {
+        VirtualBlockEntity removed = blockEntities.remove(pos);
+        if (removed != null) {
+            markModified();
+        }
+        return removed;
+    }
+
+    public void addDrop(VirtualInstanceDrop drop) {
+        drops.put(drop.id(), drop);
         markModified();
     }
 
-    private void markModified() {
+    public VirtualInstanceDrop removeDrop(UUID dropId) {
+        VirtualInstanceDrop removed = drops.remove(dropId);
+        if (removed != null) {
+            markModified();
+        }
+        return removed;
+    }
+
+    public void markModified() {
         this.lastModified = System.currentTimeMillis();
-        this.dirty = true;
+        revision.incrementAndGet();
     }
 
     // Getters
@@ -241,6 +293,10 @@ public class InstancedArea {
 
     public Map<BlockPos, VirtualBlockEntity> getBlockEntities() {
         return Collections.unmodifiableMap(blockEntities);
+    }
+
+    public Map<UUID, VirtualInstanceDrop> getDrops() {
+        return Collections.unmodifiableMap(drops);
     }
 
     /**
@@ -270,11 +326,23 @@ public class InstancedArea {
     }
 
     public boolean isDirty() {
-        return dirty;
+        return revision.get() > persistedRevision.get();
     }
 
     public void setDirty(boolean dirty) {
-        this.dirty = dirty;
+        if (!dirty) {
+            persistedRevision.set(revision.get());
+        } else if (!isDirty()) {
+            markModified();
+        }
+    }
+
+    public long getRevision() {
+        return revision.get();
+    }
+
+    public void markPersisted(long savedRevision) {
+        persistedRevision.accumulateAndGet(savedRevision, Math::max);
     }
 
     /**

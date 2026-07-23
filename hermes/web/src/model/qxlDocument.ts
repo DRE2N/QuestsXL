@@ -598,6 +598,7 @@ function defaultValue(param: ComponentParam) {
   if (param.editorKind === 'duration' || param.editorKind === 'ticksDuration') return 0;
   if (param.editorKind === 'location') return { w: 'Erethon', x: 0, y: 64, z: 0 };
   if (param.editorKind === 'translatable') return 'en=; de=';
+  if (param.editorKind === 'blockList') return '';
   if (['itemList', 'mobList', 'spellList', 'traitList', 'effectList', 'traitlineList'].includes(String(param.editorKind))) return [];
   if (param.editorKind === 'json') return '{}';
   if (param.editorKind === 'enum' && param.options && param.options.length > 0) return param.options[0];
@@ -858,6 +859,7 @@ function inferEditorKind(param: ComponentParam, componentId = ''): EditorKind {
   if (name.includes('location') || name === 'target') return 'location';
   if (name === 'mobs' || name === 'mobids') return 'mobList';
   if (name === 'mob' || name === 'mobid' || (name === 'id' && param.description.toLowerCase().includes('mob'))) return 'mob';
+  if (componentId.toLowerCase() === 'break_block' && name === 'block') return 'blockList';
   if (name === 'item' || name === 'block' || name.endsWith('item')) return 'item';
   if (name === 'items' || name === 'blocks' || name.endsWith('items') || name.endsWith('blocks')) return 'itemList';
   if (name === 'world' || name === 'w') return 'world';

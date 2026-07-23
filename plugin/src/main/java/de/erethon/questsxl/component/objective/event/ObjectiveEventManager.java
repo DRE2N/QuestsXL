@@ -13,11 +13,14 @@ import org.jetbrains.annotations.NotNull;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.CopyOnWriteArraySet;
+import de.erethon.questsxl.error.FriendlyError;
 
 public class ObjectiveEventManager {
 
     private final QuestsXL plugin;
     private final Map<Class<? extends Event>, CentralizedListener<?>> centralListeners = new ConcurrentHashMap<>();
+    private final Set<ActiveObjective> activeObjectives = new CopyOnWriteArraySet<>();
 
     public ObjectiveEventManager(QuestsXL plugin) {
         this.plugin = plugin;
@@ -29,6 +32,7 @@ public class ObjectiveEventManager {
      * @param objective The active objective instance.
      */
     public void register(ActiveObjective objective) {
+        activeObjectives.add(objective);
         QObjective<?> qObjective = objective.getObjective();
         Class<? extends Event> eventType = qObjective.getEventType();
         if (eventType == null) {
@@ -57,10 +61,11 @@ public class ObjectiveEventManager {
      * @param objective The active objective instance to remove.
      */
     public void unregister(ActiveObjective objective) {
+        activeObjectives.remove(objective);
         QObjective<?> qObjective = objective.getObjective();
         Class<? extends Event> eventType = qObjective.getEventType();
         if (eventType == null) {
-            // Impossible objective or similar case
+            objective.stop();
             return;
         }
         CentralizedListener<?> central = centralListeners.get(eventType);
@@ -72,12 +77,14 @@ public class ObjectiveEventManager {
                 centralListeners.remove(eventType);
             }
         }
-        objective.getObjective().onStop(objective);
+        objective.stop();
     }
     /**
      * Unregisters all objectives and their associated event listeners.
      */
     public void unregisterAll() {
+        activeObjectives.forEach(ActiveObjective::stop);
+        activeObjectives.clear();
         centralListeners.values().forEach(HandlerList::unregisterAll);
         centralListeners.clear();
     }
@@ -88,7 +95,7 @@ public class ObjectiveEventManager {
      */
     @SuppressWarnings("unchecked")
     private static class CentralizedListener<T extends Event> implements Listener, EventExecutor {
-        private final Set<ActiveObjective> handlers = ConcurrentHashMap.newKeySet();
+        private final Set<ActiveObjective> handlers = new CopyOnWriteArraySet<>();
 
         @Override
         public void execute(@NotNull Listener listener, @NotNull Event event) {
@@ -99,8 +106,11 @@ public class ObjectiveEventManager {
                 try {
                     qObjective.check(activeObjective, specificEvent);
                 } catch (Exception e) {
-                    System.err.println("Error executing objective check for " + event.getEventName());
-                    e.printStackTrace();
+                    FriendlyError error = new FriendlyError(activeObjective.getComponentPath(),
+                            "Objective check failed for " + event.getEventName(),
+                            e.getMessage(), "Objective: " + qObjective.getClass().getSimpleName());
+                    error.addStacktrace(e.getStackTrace());
+                    QuestsXL.get().addRuntimeError(error);
                 }
             }
         }

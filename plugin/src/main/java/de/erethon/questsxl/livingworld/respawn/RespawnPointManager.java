@@ -74,6 +74,8 @@ public class RespawnPointManager implements Listener {
     private boolean shouldAddToSet(RespawnPoint point, ExplorationSet set) {
         // Simple distance-based check - if respawn point is within reasonable distance of the set
         if (set.averageLocation() != null && point.location() != null) {
+            if (set.averageLocation().getWorld() == null
+                    || !set.averageLocation().getWorld().equals(point.location().getWorld())) return false;
             double distance = set.averageLocation().distance(point.location());
             return distance <= 100; // Within 100 blocks
         }
@@ -167,6 +169,8 @@ public class RespawnPointManager implements Listener {
             if (!qPlayer.getExplorer().isRespawnPointUnlocked(respawnPoint) || !respawnPoint.canRespawn(qPlayer)) {
                 continue;
             }
+            if (deathLocation.getWorld() == null
+                    || !deathLocation.getWorld().equals(respawnPoint.getLocation().getWorld())) continue;
 
             double distance = deathLocation.distance(respawnPoint.getLocation());
             if (distance < nearestDistance) {

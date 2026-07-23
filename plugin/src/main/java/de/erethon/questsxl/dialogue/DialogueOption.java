@@ -16,6 +16,7 @@ import org.bukkit.entity.Player;
 
 import java.util.HashMap;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.Map;
 import java.util.Set;
 
@@ -25,7 +26,7 @@ public class DialogueOption implements QComponent {
 
     private QTranslatable displayText;
     private QTranslatable hoverHint;
-    private Set<QAction> actions = new HashSet<>();
+    private Set<QAction> actions = new LinkedHashSet<>();
     private QDialogueStage nextStage;
     private boolean isDefault = false;
 
@@ -56,21 +57,27 @@ public class DialogueOption implements QComponent {
     private void onCallback(Player player) {
         QPlayer qplayer = QPlayer.get(player);
         ActiveDialogue activeDialogue = qplayer.getActiveDialogue();
+        if (activeDialogue == null || activeDialogue.getDialogue() != dialogueStage.dialogue) {
+            return;
+        }
 
         QuestsXL.log("Player " + player.getName() + " selected dialogue option: " + displayText.getAsString() + " Actions: " + actions.size() + " Next stage: " + (nextStage != null ? nextStageIndex : "none"));
+
+        // A terminal option may start another dialogue from one of its actions (for example,
+        // start_quest -> stage onStart -> play_dialogue). Finish this dialogue first so its
+        // cleanup cannot clear the replacement dialogue from the player afterwards.
+        if (nextStage == null) {
+            activeDialogue.finish();
+        }
+
         for (QAction action : actions) {
             action.play(qplayer);
         }
 
         // Handle stage transition
-        if (nextStage != null && activeDialogue != null) {
+        if (nextStage != null) {
             // Transition to the next stage within the current dialogue
             activeDialogue.transitionToStage(nextStageIndex);
-        } else {
-            // If no next stage specified, end the dialogue
-            if (activeDialogue != null) {
-                activeDialogue.finish();
-            }
         }
     }
 
@@ -163,7 +170,7 @@ public class DialogueOption implements QComponent {
      * Example: "command: command=stop;op=true;;message: message=Server stopping!"
      */
     private Set<QAction> parseActions(String actionsString) {
-        Set<QAction> parsedActions = new HashSet<>();
+                Set<QAction> parsedActions = new LinkedHashSet<>();
 
         // Split by double semicolons to separate individual actions
         String[] actionStrings = actionsString.split(";;");

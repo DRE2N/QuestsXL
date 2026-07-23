@@ -19,6 +19,7 @@ export function ValueField({ label, value, description, error, kind, param, disa
   if (inferred === 'location') return <LocationField label={label} value={currentValue} description={description} error={error} disabled={disabled} assets={assets} onChange={onChange} />;
   if (inferred === 'item') return <PickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.items} fallbackPlaceholder="Hephaestus item key" onChange={onChange} />;
   if (inferred === 'itemList') return <ListPickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.items} fallbackPlaceholder="Hephaestus item keys" onChange={onChange} />;
+  if (inferred === 'blockList') return <CommaSeparatedListPickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.blocks || []} fallbackPlaceholder="minecraft:stone, erethon:custom_block" onChange={onChange} />;
   if (inferred === 'mob') return <PickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.mobs} fallbackPlaceholder="Aether mob id" onChange={onChange} />;
   if (inferred === 'mobList') return <ListPickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.mobs} fallbackPlaceholder="Aether mob ids" onChange={onChange} />;
   if (inferred === 'quest') return <PickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.quests || []} fallbackPlaceholder="Quest id" onChange={onChange} />;
@@ -85,6 +86,10 @@ function ListPickerField({ label, value, description, error, disabled, options, 
       onChange={onChange}
     />
   );
+}
+
+function CommaSeparatedListPickerField({ onChange, ...props }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; options: AssetOption[]; fallbackPlaceholder: string; onChange: (value: unknown) => void }) {
+  return <ListPickerField {...props} onChange={(next) => onChange(listValue(next).join(','))} />;
 }
 
 function EnumField({ label, value, description, error, disabled, options, onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; options: string[]; onChange: (value: unknown) => void }) {
@@ -458,7 +463,7 @@ function JsonTextField({ label, value, description, error, disabled, onChange }:
 }
 
 function emptyAssets(): AssetCatalog {
-  return { quests: [], events: [], items: [], hephaestusShops: [], mobs: [], dialogues: [], hecateClasses: [], hecateTraitlines: [], spellbookSpells: [], spellbookTraits: [], spellbookEffects: [], entityTypes: [], worlds: [], materials: [], attributes: [] };
+  return { quests: [], events: [], items: [], blocks: [], hephaestusShops: [], mobs: [], dialogues: [], hecateClasses: [], hecateTraitlines: [], spellbookSpells: [], spellbookTraits: [], spellbookEffects: [], entityTypes: [], worlds: [], materials: [], attributes: [] };
 }
 
 function defaultDisplayValue(param?: ComponentParam) {

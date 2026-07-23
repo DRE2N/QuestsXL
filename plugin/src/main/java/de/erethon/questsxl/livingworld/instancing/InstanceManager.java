@@ -4,19 +4,28 @@ import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.player.QPlayer;
 import net.minecraft.core.BlockPos;
 import net.minecraft.world.level.block.state.BlockState;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.craftbukkit.CraftWorld;
 import org.bukkit.entity.Player;
 import org.bukkit.util.BoundingBox;
 
 import java.util.Collection;
 import java.util.Collections;
+import java.util.HashSet;
+import java.util.List;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.function.Supplier;
 
 /**
  * Central manager for the instancing system.
@@ -41,6 +50,10 @@ public class InstanceManager {
      */
     private final Map<QPlayer, InstancedArea> playerInstances = new ConcurrentHashMap<>();
 
+    private final Map<String, CompletableFuture<Void>> saveChains = new ConcurrentHashMap<>();
+    private final Map<String, InstancedArea> persistentInstances = new ConcurrentHashMap<>();
+    private final Map<String, CompletableFuture<InstancedArea>> pendingLoads = new ConcurrentHashMap<>();
+
     /**
      * Counter for generating unique instance IDs.
      */
@@ -50,6 +63,8 @@ public class InstanceManager {
      * DAO for database persistence.
      */
     private InstanceDao instanceDao;
+    private InstanceDropService dropService;
+    private InstanceInteractionService interactionService;
 
     /**
      * Player position selections for template creation.
@@ -64,6 +79,7 @@ public class InstanceManager {
     private final Map<UUID, Location> pos2Selections = new ConcurrentHashMap<>();
 
     private int autoSaveTaskId = -1;
+    private volatile boolean closed;
 
     public InstanceManager(QuestsXL plugin) {
         this.plugin = plugin;
@@ -73,10 +89,14 @@ public class InstanceManager {
      * Initializes the instance manager with database access.
      */
     public void initialize() {
+        closed = false;
         this.instanceDao = plugin.getDatabaseManager().getInstanceDao();
+        this.dropService = new InstanceDropService(plugin);
+        this.interactionService = new InstanceInteractionService(plugin, this);
 
         // Register inventory listener for syncing virtual container contents
         plugin.getServer().getPluginManager().registerEvents(new InstanceInventoryListener(plugin), plugin);
+        plugin.getServer().getPluginManager().registerEvents(new InstanceWorldProtectionListener(plugin, this), plugin);
 
         // Load templates from database
         loadAllTemplatesFromDatabase();
@@ -96,36 +116,35 @@ public class InstanceManager {
             return;
         }
 
-        try {
-            java.util.List<String> templateIds = instanceDao.getAllTemplateIds();
+        InstancePersistence.fetchAllTemplateIds(instanceDao).thenCompose(templateIds -> {
             if (templateIds == null || templateIds.isEmpty()) {
-                QuestsXL.log("[InstanceManager] No templates found in database");
-                return;
+                return CompletableFuture.completedFuture(List.<TemplateLoad>of());
             }
-
             QuestsXL.log("[InstanceManager] Loading " + templateIds.size() + " templates from database...");
-
-            for (String templateId : templateIds) {
-                try {
-                    InstanceTemplate template = InstancePersistence.loadTemplate(instanceDao, templateId).join();
-                    if (template != null) {
-                        templates.put(templateId, template);
-                        QuestsXL.log("[InstanceManager] Loaded template: " + templateId);
-                    } else {
-                        QuestsXL.log("[InstanceManager] Failed to load template: " + templateId);
-                    }
-                } catch (Exception e) {
-                    QuestsXL.log("[InstanceManager] Error loading template '" + templateId + "': " + e.getMessage());
-                    e.printStackTrace();
-                }
+            List<CompletableFuture<TemplateLoad>> loads = templateIds.stream()
+                    .map(templateId -> InstancePersistence.fetchTemplateData(instanceDao, templateId)
+                            .thenApply(data -> new TemplateLoad(templateId, data)))
+                    .toList();
+            return CompletableFuture.allOf(loads.toArray(CompletableFuture[]::new))
+                    .thenApply(ignored -> loads.stream().map(load -> load.getNow(null)).toList());
+        }).thenCompose(loads -> onMainThread(() -> {
+            if (closed) return null;
+            for (TemplateLoad load : loads) {
+                InstanceTemplate template = InstancePersistence.materializeTemplate(load.id(), load.data());
+                if (template != null) templates.put(load.id(), template);
             }
-
+            if (plugin.getApartmentService() != null) {
+                plugin.getApartmentService().refreshTemplateIndex();
+            }
             QuestsXL.log("[InstanceManager] Loaded " + templates.size() + " templates");
-        } catch (Exception e) {
-            QuestsXL.log("[InstanceManager] Error loading templates from database: " + e.getMessage());
-            e.printStackTrace();
-        }
+            return null;
+        })).exceptionally(error -> {
+            QuestsXL.log("[InstanceManager] Error loading templates from database: " + error.getMessage());
+            return null;
+        });
     }
+
+    private record TemplateLoad(String id, InstanceDao.TemplateData data) { }
 
     // ==================== Template Management ====================
 
@@ -213,6 +232,7 @@ public class InstanceManager {
      * Registers an externally created template.
      */
     public void registerTemplate(InstanceTemplate template) {
+        if (closed) return;
         templates.put(template.getId(), template);
     }
 
@@ -238,15 +258,16 @@ public class InstanceManager {
      * Loads a template from the database.
      */
     public CompletableFuture<InstanceTemplate> loadTemplate(String id) {
-        if (instanceDao == null) {
+        if (instanceDao == null || closed) {
             return CompletableFuture.completedFuture(null);
         }
-        return InstancePersistence.loadTemplate(instanceDao, id).thenApply(template -> {
-            if (template != null) {
-                templates.put(id, template);
-            }
-            return template;
-        });
+        return InstancePersistence.fetchTemplateData(instanceDao, id)
+                .thenCompose(data -> onMainThread(() -> {
+                    if (closed) return null;
+                    InstanceTemplate template = InstancePersistence.materializeTemplate(id, data);
+                    if (template != null) templates.put(id, template);
+                    return template;
+                }));
     }
 
     // ==================== Instance Management ====================
@@ -260,7 +281,7 @@ public class InstanceManager {
      * @param templateId The template ID
      * @return The instance the player entered
      */
-    public InstancedArea enterInstance(QPlayer player, String templateId) {
+    public CompletableFuture<InstancedArea> enterInstance(QPlayer player, String templateId) {
         return enterInstance(Set.of(player), templateId);
     }
 
@@ -273,43 +294,56 @@ public class InstanceManager {
      * @param templateId The template ID
      * @return The instance the players entered
      */
-    public InstancedArea enterInstance(Set<QPlayer> players, String templateId) {
+    public CompletableFuture<InstancedArea> enterInstance(Set<QPlayer> players, String templateId) {
+        if (closed) return CompletableFuture.failedFuture(new IllegalStateException("Instance manager is shut down"));
+        if (!Bukkit.isPrimaryThread()) {
+            Set<QPlayer> playerCopy = Set.copyOf(players);
+            return onMainThread(() -> enterInstance(playerCopy, templateId)).thenCompose(future -> future);
+        }
         if (players.isEmpty()) {
-            throw new IllegalArgumentException("Must have at least one player");
+            return CompletableFuture.failedFuture(new IllegalArgumentException("Must have at least one player"));
         }
 
         InstanceTemplate template = templates.get(templateId);
         if (template == null) {
-            throw new IllegalArgumentException("Template '" + templateId + "' not found");
+            return CompletableFuture.failedFuture(new IllegalArgumentException("Template '" + templateId + "' not found"));
         }
 
-        // Remove players from any current instances
-        for (QPlayer player : players) {
-            leaveInstance(player);
-        }
-
-        // Try to find owner's existing instance or create new one
         QPlayer owner = players.iterator().next();
         UUID characterId = getCharacterId(owner);
-
-        // Try to load existing instance state from database
-        InstancedArea instance = null;
-        if (instanceDao != null && characterId != null) {
-            try {
-                instance = InstancePersistence.loadInstanceState(instanceDao, characterId, templateId, template).join();
-                if (instance != null) {
-                    QuestsXL.log("[InstanceManager] Loaded existing instance state for character " + characterId);
-                }
-            } catch (Exception e) {
-                QuestsXL.log("[InstanceManager] Failed to load instance state: " + e.getMessage());
-            }
+        String persistenceKey = persistenceKey(characterId, templateId);
+        InstancedArea retained = persistenceKey == null ? null : persistentInstances.get(persistenceKey);
+        CompletableFuture<InstancedArea> loadFuture;
+        if (retained != null) {
+            loadFuture = CompletableFuture.completedFuture(retained);
+        } else if (instanceDao != null && characterId != null) {
+            loadFuture = pendingLoads.computeIfAbsent(persistenceKey, key ->
+                    InstancePersistence.fetchInstanceData(instanceDao, characterId, templateId)
+                            .thenCompose(data -> onMainThread(() -> {
+                                if (closed) throw new IllegalStateException("Instance manager was reloaded while loading instance");
+                                InstancedArea loaded = InstancePersistence.materializeInstance(
+                                        characterId, templateId, template, data);
+                                if (loaded != null) return loaded;
+                                return new InstancedArea(templateId + "_" + instanceCounter.incrementAndGet(),
+                                        template, characterId);
+                            })));
+            CompletableFuture<InstancedArea> queuedLoad = loadFuture;
+            loadFuture.whenComplete((ignored, error) -> pendingLoads.remove(persistenceKey, queuedLoad));
+        } else {
+            loadFuture = CompletableFuture.completedFuture(new InstancedArea(
+                    templateId + "_" + instanceCounter.incrementAndGet(), template, characterId));
         }
 
-        // Create new instance if none was loaded
-        if (instance == null) {
-            String instanceId = templateId + "_" + instanceCounter.incrementAndGet();
-            instance = new InstancedArea(instanceId, template, characterId);
-            QuestsXL.log("[InstanceManager] Created new instance for character " + characterId);
+        Set<QPlayer> playerCopy = new HashSet<>(players);
+        return loadFuture.thenCompose(instance -> onMainThread(() -> {
+            if (closed) throw new IllegalStateException("Instance manager was reloaded while entering instance");
+            return attachPlayers(instance, playerCopy, persistenceKey);
+        }));
+    }
+
+    private InstancedArea attachPlayers(InstancedArea instance, Set<QPlayer> players, String persistenceKey) {
+        for (QPlayer player : players) {
+            leaveInstance(player);
         }
 
         // Add all players as participants
@@ -321,8 +355,10 @@ public class InstanceManager {
         }
 
         activeInstances.put(instance.getId(), instance);
+        if (persistenceKey != null) persistentInstances.put(persistenceKey, instance);
+        dropService.restoreAndShowDrops(instance);
 
-        QuestsXL.log("[InstanceManager] Instance bounds: " + template.getBounds());
+        QuestsXL.log("[InstanceManager] Instance bounds: " + instance.getTemplate().getBounds());
         QuestsXL.log("[InstanceManager] Instance has " + instance.getModifiedBlocks().size() + " modified blocks");
 
         // Update player visibility for all players entering this instance
@@ -330,12 +366,13 @@ public class InstanceManager {
             updatePlayerVisibility(player, instance);
         }
 
-        // Send initial chunk data to players
+        // Apply the virtual view without unloading any client chunks.
         for (QPlayer player : players) {
-            sendInstanceChunks(player, instance);
+            sendInstanceView(player, instance);
         }
 
-        QuestsXL.log("Players entered instance '" + instance.getId() + "' (template: " + templateId + ")");
+        QuestsXL.log("Players entered instance '" + instance.getId() + "' (template: "
+                + instance.getTemplate().getId() + ")");
 
         return instance;
     }
@@ -352,10 +389,14 @@ public class InstanceManager {
         }
 
         instance.removeParticipant(player);
+        dropService.hideDrops(instance, player.getPlayer());
+        if (plugin.getApartmentService() != null) {
+            plugin.getApartmentService().onInstanceLeft(player.getPlayer(), instance.getTemplate().getId());
+        }
 
         resetPlayerVisibility(player);
 
-        resetPlayerView(player, instance);
+        sendRealWorldView(player, instance);
 
         if (instance.isEmpty()) {
             handleEmptyInstance(instance);
@@ -397,6 +438,14 @@ public class InstanceManager {
         return instanceDao;
     }
 
+    public InstanceDropService getDropService() {
+        return dropService;
+    }
+
+    public InstanceInteractionService getInteractionService() {
+        return interactionService;
+    }
+
     /**
      * Sets a block within an instance.
      *
@@ -424,11 +473,12 @@ public class InstanceManager {
      * Resets an instance to its template state.
      */
     public void resetInstance(InstancedArea instance) {
+        dropService.removePhysicalDrops(instance);
         instance.reset();
 
-        // Resend all chunks to participants
+        // Resynchronize only blocks whose virtual state differs from the world.
         for (QPlayer player : instance.getParticipants()) {
-            sendInstanceChunks(player, instance);
+            sendInstanceView(player, instance);
         }
 
         QuestsXL.log("Reset instance '" + instance.getId() + "'");
@@ -443,16 +493,35 @@ public class InstanceManager {
         if (instanceDao == null || instance.getOwnerCharacterId() == null) {
             return CompletableFuture.completedFuture(null);
         }
+        if (!Bukkit.isPrimaryThread()) {
+            return onMainThread(() -> saveInstance(instance)).thenCompose(future -> future);
+        }
 
-        return InstancePersistence.saveInstanceState(instanceDao, instance)
-                .thenAccept(v -> instance.setDirty(false)); // Only mark not dirty after save completes
+        String persistenceKey = persistenceKey(instance.getOwnerCharacterId(), instance.getTemplate().getId());
+        InstancePersistence.InstanceSaveSnapshot snapshot = InstancePersistence.captureInstanceState(instance);
+        CompletableFuture<Void> save;
+        synchronized (saveChains) {
+            CompletableFuture<Void> previous = saveChains.getOrDefault(
+                    persistenceKey, CompletableFuture.completedFuture(null));
+            save = previous.handle((ignored, previousError) -> null)
+                    .thenCompose(ignored -> InstancePersistence.saveInstanceState(instanceDao, snapshot))
+                .thenAccept(instance::markPersisted);
+            saveChains.put(persistenceKey, save);
+        }
+        save.whenComplete((ignored, error) -> {
+            boolean wasLastSave = saveChains.remove(persistenceKey, save);
+            if (!closed && error == null && wasLastSave && instance.isEmpty()) {
+                Bukkit.getScheduler().runTask(plugin, () -> unloadIfStillEmpty(instance));
+            }
+        });
+        return save;
     }
 
     /**
      * Loads an instance's state from the database.
      */
     public CompletableFuture<InstancedArea> loadInstance(UUID characterId, String templateId) {
-        if (instanceDao == null) {
+        if (instanceDao == null || closed) {
             return CompletableFuture.completedFuture(null);
         }
 
@@ -461,7 +530,9 @@ public class InstanceManager {
             return CompletableFuture.completedFuture(null);
         }
 
-        return InstancePersistence.loadInstanceState(instanceDao, characterId, templateId, template);
+        return InstancePersistence.fetchInstanceData(instanceDao, characterId, templateId)
+                .thenCompose(data -> onMainThread(() ->
+                        closed ? null : InstancePersistence.materializeInstance(characterId, templateId, template, data)));
     }
 
     /**
@@ -470,7 +541,7 @@ public class InstanceManager {
     public CompletableFuture<Void> saveAllDirtyInstances() {
         return CompletableFuture.allOf(
                 activeInstances.values().stream()
-                        .filter(InstancedArea::isDirty)
+                        .filter(instance -> instance.isDirty() || !instance.getDrops().isEmpty())
                         .map(this::saveInstance)
                         .toArray(CompletableFuture[]::new)
         );
@@ -486,46 +557,89 @@ public class InstanceManager {
         // (player may have modified chest contents)
         if (instance.getOwnerCharacterId() != null) {
             QuestsXL.log("[InstanceManager] Saving instance '" + instance.getId() + "' before unload");
-            saveInstance(instance).join(); // Wait for save to complete
+            saveInstance(instance).whenComplete((ignored, error) -> Bukkit.getScheduler().runTask(plugin, () -> {
+                if (error != null) {
+                    QuestsXL.log("[InstanceManager] Save failed; retaining empty instance '"
+                            + instance.getId() + "' for retry: " + error.getMessage());
+                }
+            }));
+            return;
         }
 
-        // Remove from active instances
+        unloadIfStillEmpty(instance);
+    }
+
+    private void unloadIfStillEmpty(InstancedArea instance) {
+        if (!instance.isEmpty()) return;
+        String key = persistenceKey(instance.getOwnerCharacterId(), instance.getTemplate().getId());
+        if (instance.isDirty() || (key != null && saveChains.containsKey(key))) return;
         activeInstances.remove(instance.getId());
+        if (key != null) persistentInstances.remove(key, instance);
+        dropService.removePhysicalDrops(instance);
 
         QuestsXL.log("Unloaded empty instance '" + instance.getId() + "'");
     }
 
-    /**
-     * Sends instance chunk data to a player.
-     */
-    private void sendInstanceChunks(QPlayer player, InstancedArea instance) {
-        // Force chunk reload for chunks within instance bounds
-        BoundingBox bounds = instance.getTemplate().getBounds();
-        World world = instance.getTemplate().getWorld();
+    private String persistenceKey(UUID characterId, String templateId) {
+        return characterId == null ? null : characterId + ":" + templateId;
+    }
 
-        if (world == null || !world.equals(player.getPlayer().getWorld())) {
-            return;
-        }
-
-        int minChunkX = (int) Math.floor(bounds.getMinX()) >> 4;
-        int maxChunkX = (int) Math.floor(bounds.getMaxX()) >> 4;
-        int minChunkZ = (int) Math.floor(bounds.getMinZ()) >> 4;
-        int maxChunkZ = (int) Math.floor(bounds.getMaxZ()) >> 4;
-
-        for (int cx = minChunkX; cx <= maxChunkX; cx++) {
-            for (int cz = minChunkZ; cz <= maxChunkZ; cz++) {
-                // Refresh chunks by sending forget + reload packets
-                InstancePacketHelper.refreshChunk(player.getPlayer(), world, cx, cz);
+    private <T> CompletableFuture<T> onMainThread(Supplier<T> supplier) {
+        if (Bukkit.isPrimaryThread()) {
+            try {
+                return CompletableFuture.completedFuture(supplier.get());
+            } catch (Throwable error) {
+                return CompletableFuture.failedFuture(error);
             }
         }
+        CompletableFuture<T> result = new CompletableFuture<>();
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            try {
+                result.complete(supplier.get());
+            } catch (Throwable error) {
+                result.completeExceptionally(error);
+            }
+        });
+        return result;
+    }
+
+    private void sendInstanceView(QPlayer player, InstancedArea instance) {
+        sendViewDifferences(player, instance, true);
+    }
+
+    private void sendRealWorldView(QPlayer player, InstancedArea instance) {
+        sendViewDifferences(player, instance, false);
     }
 
     /**
-     * Resets a player's view to show the real world blocks.
+     * Switches a player's view using section block-change packets. No chunks are
+     * forgotten or resent, so entering and leaving remains visually seamless.
      */
-    private void resetPlayerView(QPlayer player, InstancedArea instance) {
-        // Refresh chunks to show actual world state
-        sendInstanceChunks(player, instance);
+    private void sendViewDifferences(QPlayer qPlayer, InstancedArea instance, boolean showInstance) {
+        Player player = qPlayer.getPlayer();
+        World world = instance.getTemplate().getWorld();
+        if (world == null || !world.equals(player.getWorld())) {
+            return;
+        }
+
+        var level = ((CraftWorld) world).getHandle();
+        InstanceTemplate template = instance.getTemplate();
+        Map<BlockPos, BlockState> updates = new LinkedHashMap<>();
+        for (int x = template.getMinBlockX(); x <= template.getMaxBlockX(); x++) {
+            for (int y = template.getMinBlockY(); y <= template.getMaxBlockY(); y++) {
+                for (int z = template.getMinBlockZ(); z <= template.getMaxBlockZ(); z++) {
+                    BlockPos pos = new BlockPos(x, y, z);
+                    BlockState physical = level.getBlockState(pos);
+                    BlockState virtual = instance.getEffectiveBlockState(pos);
+                    if (virtual != null && !virtual.equals(physical)) {
+                        updates.put(pos, showInstance ? virtual : physical);
+                    }
+                }
+            }
+        }
+        if (!updates.isEmpty()) {
+            InstancePacketHelper.sendMultiBlockUpdate(player, updates);
+        }
     }
 
     /**
@@ -598,9 +712,16 @@ public class InstanceManager {
                 continue; // Skip self
             }
 
-            // Show both ways
-            player.showEntity(plugin, otherPlayer);
-            otherPlayer.showEntity(plugin, player);
+            QPlayer otherQPlayer = plugin.getDatabaseManager().getCurrentPlayer(otherPlayer);
+            InstancedArea leavingInstance = playerInstances.get(leavingPlayer);
+            InstancedArea otherInstance = otherQPlayer == null ? null : playerInstances.get(otherQPlayer);
+            if (leavingInstance == otherInstance) {
+                player.showEntity(plugin, otherPlayer);
+                otherPlayer.showEntity(plugin, player);
+            } else {
+                player.hideEntity(plugin, otherPlayer);
+                otherPlayer.hideEntity(plugin, player);
+            }
         }
 
         QuestsXL.log("[InstanceManager] Reset visibility for player " + player.getName());
@@ -610,6 +731,8 @@ public class InstanceManager {
      * Shutdown cleanup - save all instances.
      */
     public void shutdown() {
+        if (closed) return;
+        closed = true;
         // Cancel auto-save task
         if (autoSaveTaskId != -1) {
             plugin.getServer().getScheduler().cancelTask(autoSaveTaskId);
@@ -617,25 +740,46 @@ public class InstanceManager {
         }
 
         QuestsXL.log("Saving all instances...");
-        saveAllDirtyInstances().join();
+        CompletableFuture<?>[] saves = activeInstances.values().stream()
+                .map(this::saveInstance)
+                .toArray(CompletableFuture[]::new);
+        CompletableFuture<Void> allSaves = CompletableFuture.allOf(saves);
+        long timeoutMillis = Math.max(0L, plugin.getConfig().getLong("instances.shutdownSaveTimeoutMillis", 5000L));
+        try {
+            allSaves.get(timeoutMillis, TimeUnit.MILLISECONDS);
+        } catch (TimeoutException exception) {
+            long unfinished = java.util.Arrays.stream(saves).filter(save -> !save.isDone()).count();
+            QuestsXL.log("Instance shutdown save timed out after " + timeoutMillis + " ms; continuing with "
+                    + unfinished + " unfinished save(s).");
+        } catch (ExecutionException exception) {
+            QuestsXL.log("One or more instance shutdown saves failed: " + exception.getCause().getMessage());
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            QuestsXL.log("Interrupted while waiting for instance shutdown saves; continuing shutdown.");
+        }
+        var previousMemberships = new java.util.ArrayList<>(playerInstances.entrySet());
+        previousMemberships.forEach(entry -> {
+            playerInstances.remove(entry.getKey(), entry.getValue());
+            sendRealWorldView(entry.getKey(), entry.getValue());
+        });
+        previousMemberships.forEach(entry -> resetPlayerVisibility(entry.getKey()));
+        activeInstances.values().forEach(dropService::removePhysicalDrops);
         activeInstances.clear();
-        playerInstances.clear();
+        persistentInstances.clear();
     }
 
     /**
      * Starts the auto-save task that periodically saves dirty instances.
      */
     private void startAutoSaveTask() {
-        autoSaveTaskId = plugin.getServer().getScheduler().runTaskTimerAsynchronously(plugin, () -> {
+        autoSaveTaskId = plugin.getServer().getScheduler().runTaskTimer(plugin, () -> {
             int dirtyCount = 0;
             int savedCount = 0;
 
             for (InstancedArea instance : activeInstances.values()) {
-                if (instance.isDirty()) {
+                if (instance.isDirty() || !instance.getDrops().isEmpty() || instance.isEmpty()) {
                     dirtyCount++;
-                    saveInstance(instance).thenRun(() -> {
-                        // Yay
-                    }).exceptionally(e -> {
+                    saveInstance(instance).exceptionally(e -> {
                         QuestsXL.log("[InstanceManager] Auto-save failed for instance '" + instance.getId() + "': " + e.getMessage());
                         return null;
                     });

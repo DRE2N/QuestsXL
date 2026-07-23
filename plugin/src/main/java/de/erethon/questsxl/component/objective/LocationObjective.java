@@ -7,7 +7,6 @@ import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.script.QTranslatable;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
-import de.erethon.questsxl.common.script.VariableProvider;
 import de.erethon.questsxl.livingworld.ContentGuide;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
@@ -30,14 +29,12 @@ import java.util.Map;
                 "  range: 5"
         }
 )
-public class LocationObjective extends QBaseObjective<PlayerMoveEvent> implements VariableProvider {
+public class LocationObjective extends QBaseObjective<PlayerMoveEvent> {
 
     @QParamDoc(name = "location", description = "The location that the player must reach. QLocation", required = true)
     private QLocation loc;
     @QParamDoc(name = "range", description = "How close the player has to get to the location", def = "1")
     private int range;
-
-    private double lastDistance = 0;
 
     public QLocation getLocation() {
         return loc;
@@ -50,28 +47,16 @@ public class LocationObjective extends QBaseObjective<PlayerMoveEvent> implement
             return;
         }
         Location targetLocation = loc.get(e.getTo());
-        lastDistance = e.getTo().distance(targetLocation);
-        if (lastDistance <= range) {
+        double distance = e.getTo().distance(targetLocation);
+        setRuntimeVariables(active, Map.of(
+                "distance", new QVariable(distance),
+                "target_x", new QVariable(targetLocation.getBlockX()),
+                "target_y", new QVariable(targetLocation.getBlockY()),
+                "target_z", new QVariable(targetLocation.getBlockZ())));
+        if (distance <= range) {
             if (shouldCancelEvent) e.setCancelled(true);
             checkCompletion(active, this, plugin.getDatabaseManager().getCurrentPlayer(e.getPlayer()));
         }
-    }
-
-    /**
-     * Exposes %target_x%, %target_y%, %target_z%, %distance% to child actions
-     * (onComplete, onProgress, onFail).
-     */
-    @Override
-    public Map<String, QVariable> provideVariables(Quester quester) {
-        Map<String, QVariable> vars = new HashMap<>();
-        vars.put("distance", new QVariable(lastDistance));
-        if (loc != null) {
-            Location resolved = loc.get(quester.getLocation());
-            vars.put("target_x", new QVariable(resolved.getBlockX()));
-            vars.put("target_y", new QVariable(resolved.getBlockY()));
-            vars.put("target_z", new QVariable(resolved.getBlockZ()));
-        }
-        return vars;
     }
 
     @Override

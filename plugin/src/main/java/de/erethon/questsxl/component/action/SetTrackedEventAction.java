@@ -1,5 +1,6 @@
 package de.erethon.questsxl.component.action;
 
+import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.common.script.QConfig;
 import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
@@ -20,7 +21,7 @@ import de.erethon.questsxl.player.QPlayer;
 public class SetTrackedEventAction extends QBaseAction {
 
     @QParamDoc(name = "event", description = "ID of the event to set as the tracked event. Use `clear` to clear the tracked event.")
-    private QEvent event = null;
+    private String eventId;
     @QParamDoc(name = "priority", description = "Priority. Higher values equal a higher priority", def = "1")
     private int priority = 0;
 
@@ -32,11 +33,12 @@ public class SetTrackedEventAction extends QBaseAction {
         if (!conditions(quester)) return;
         if (clear) {
             execute(quester, (QPlayer player) -> player.setTrackedEvent(null, 99999));
+            onFinish(quester);
+            return;
         }
-        if (event == null && findTopParent() instanceof QEvent e) {
-            this.event = e;
-        }
-        execute(quester, (QPlayer player) -> player.setTrackedEvent(event, priority));
+        QEvent target = eventId == null && findTopParent() instanceof QEvent parentEvent
+                ? parentEvent : QuestsXL.get().getEventManager().getByID(eventId);
+        execute(quester, (QPlayer player) -> player.setTrackedEvent(target, priority));
         onFinish(quester);
     }
 
@@ -45,10 +47,11 @@ public class SetTrackedEventAction extends QBaseAction {
         super.load(cfg);
         if (cfg.getString("event").equalsIgnoreCase("clear")) {
             clear = true;
-            event = null;
+            eventId = null;
             return;
         }
-        event = cfg.getQEvent("event");
+        eventId = cfg.getString("event", "");
+        if (eventId.isBlank()) eventId = null;
         priority = cfg.getInt("priority", 1);
     }
 }

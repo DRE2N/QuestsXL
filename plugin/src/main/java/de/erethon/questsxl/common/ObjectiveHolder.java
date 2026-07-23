@@ -7,6 +7,8 @@ import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
 import java.util.Set;
+import java.util.ArrayList;
+import java.util.function.Predicate;
 
 /**
  * Represents an object that can hold objectives.
@@ -30,5 +32,13 @@ public interface ObjectiveHolder {
             }
         }
         return null;
+    }
+
+    default void removeObjectives(Predicate<ActiveObjective> predicate) {
+        for (ActiveObjective objective : new ArrayList<>(getCurrentObjectives())) {
+            if (predicate.test(objective)) {
+                removeObjective(objective);
+            }
+        }
     }
 }

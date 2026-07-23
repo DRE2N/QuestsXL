@@ -13,7 +13,7 @@ import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.Material;
 
 import java.util.ArrayList;
-import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.function.Consumer;
@@ -23,9 +23,10 @@ public abstract class QBaseAction implements QAction {
     QuestsXL plugin = QuestsXL.get();
     QDatabaseManager databaseManager = plugin.getDatabaseManager();
     List<QCondition> conditions = new ArrayList<>();
-    Set<QAction> runAfter = new HashSet<>();
+    Set<QAction> runAfter = new LinkedHashSet<>();
 
     private QComponent parent;
+    private String componentPath;
 
     public String id;
 
@@ -112,6 +113,16 @@ public abstract class QBaseAction implements QAction {
     @Override
     public void setParent(QComponent parent) {
         this.parent = parent;
+    }
+
+    @Override
+    public String componentPath() {
+        return componentPath == null ? id() : componentPath;
+    }
+
+    @Override
+    public void setComponentPath(String path) {
+        this.componentPath = path;
     }
 
     @Override

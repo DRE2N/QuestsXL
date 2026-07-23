@@ -28,37 +28,55 @@ public class ContentGuide {
     static char SAME = '◆';
 
     public static final double MAX_DISTANCE_FOR_HINT = 64;
+    private static final int UPDATE_INTERVAL_TICKS = 1;
+    private static final int TARGET_REFRESH_INTERVAL_TICKS = 25;
 
     private final QPlayer player;
     private final PlayerExplorer explorer;
     private BukkitRunnable task;
+    private Explorable closest;
     private double distance = 0;
+    private int ticksUntilTargetRefresh = 0;
 
     public ContentGuide(QPlayer player, PlayerExplorer explorer) {
         this.player = player;
         this.explorer = explorer;
-        startTask();
     }
 
-    private void startTask() {
+    public void start() {
+        if (task != null) return;
         task = new BukkitRunnable() {
             @Override
             public void run() {
-                update();
+                if (ticksUntilTargetRefresh <= 0) {
+                    updateClosestExplorable();
+                    ticksUntilTargetRefresh = TARGET_REFRESH_INTERVAL_TICKS;
+                }
+                ticksUntilTargetRefresh -= UPDATE_INTERVAL_TICKS;
+                updateHint();
             }
         };
-        task.runTaskTimer(QuestsXL.get(), 0, 25);
+        task.runTaskTimer(QuestsXL.get(), 0, UPDATE_INTERVAL_TICKS);
     }
 
-    private void update() {
-        Explorable closest = null;
+    public void stop() {
+        if (task != null) {
+            task.cancel();
+            task = null;
+        }
+        closest = null;
+        player.setContentGuideText(null);
+    }
+
+    private void updateClosestExplorable() {
+        Explorable newClosest = null;
         double closestDistance = Double.MAX_VALUE;
 
         // First, check for unexplored items in the current closest set
         if (explorer.getCurrentClosestSet() != null && !explorer.hasCompletedSet(explorer.getCurrentClosestSet())) {
             Explorable setClosest = getClosestUnexploredInSet(explorer.getCurrentClosestSet());
             if (setClosest != null && distance < closestDistance) {
-                closest = setClosest;
+                newClosest = setClosest;
                 closestDistance = distance;
             }
         }
@@ -68,10 +86,11 @@ public class ContentGuide {
 
         // Check explorables in exploration sets
         for (ExplorationSet set : plugin.getExploration().getSets()) {
-            if (set.averageLocation().getWorld() != playerLoc.getWorld()) {
+            Location average = set.averageLocation();
+            if (average == null || average.getWorld() != playerLoc.getWorld()) {
                 continue;
             }
-            if (set.averageLocation().distanceSquared(playerLoc) > 64 * 64) { // Skip sets that are too far away
+            if (average.distanceSquared(playerLoc) > 64 * 64) { // Skip sets that are too far away
                 continue;
             }
             for (Explorable explorable : set.entries()) {
@@ -82,7 +101,7 @@ public class ContentGuide {
 
                     double dist = Math.sqrt(poi.location().distanceSquared(playerLoc));
                     if (dist < closestDistance && dist <= MAX_DISTANCE_FOR_HINT) {
-                        closest = poi;
+                        newClosest = poi;
                         closestDistance = dist;
                     }
                 } else if (explorable instanceof LootChest chest) {
@@ -93,7 +112,7 @@ public class ContentGuide {
 
                     double dist = Math.sqrt(chest.location().distanceSquared(playerLoc));
                     if (dist < closestDistance && dist <= MAX_DISTANCE_FOR_HINT) {
-                        closest = chest;
+                        newClosest = chest;
                         closestDistance = dist;
                     }
                 } else if (explorable instanceof RespawnPoint respawnPoint) {
@@ -104,7 +123,7 @@ public class ContentGuide {
 
                     double dist = Math.sqrt(respawnPoint.location().distanceSquared(playerLoc));
                     if (dist < closestDistance && dist <= MAX_DISTANCE_FOR_HINT) {
-                        closest = respawnPoint;
+                        newClosest = respawnPoint;
                         closestDistance = dist;
                     }
                 }
@@ -128,7 +147,7 @@ public class ContentGuide {
 
                 double dist = Math.sqrt(respawnPoint.location().distanceSquared(playerLoc));
                 if (dist < closestDistance && dist <= MAX_DISTANCE_FOR_HINT) {
-                    closest = respawnPoint;
+                    newClosest = respawnPoint;
                     closestDistance = dist;
                 }
             } else {
@@ -139,16 +158,25 @@ public class ContentGuide {
 
                 double dist = Math.sqrt(explorable.location().distanceSquared(playerLoc));
                 if (dist < closestDistance && dist <= MAX_DISTANCE_FOR_HINT) {
-                    closest = explorable;
+                    newClosest = explorable;
                     closestDistance = dist;
                 }
             }
         }
 
         // Update distance for the chosen closest explorable
+        closest = newClosest;
         distance = closestDistance;
+    }
 
-        if (closest == null || closestDistance > MAX_DISTANCE_FOR_HINT) {
+    private void updateHint() {
+        Location playerLocation = player.getPlayer().getLocation();
+        if (closest == null || closest.location().getWorld() != playerLocation.getWorld()) {
+            player.setContentGuideText(null);
+            return;
+        }
+        distance = Math.sqrt(closest.location().distanceSquared(playerLocation));
+        if (distance > MAX_DISTANCE_FOR_HINT) {
             player.setContentGuideText(null); // Clear the content guide text when no explorable is nearby
             return;
         }
