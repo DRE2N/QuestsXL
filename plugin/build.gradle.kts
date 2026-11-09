@@ -1,4 +1,6 @@
 import net.minecrell.pluginyml.bukkit.BukkitPluginDescription
+import java.nio.file.Files
+import java.nio.file.StandardCopyOption
 
 plugins {
     `java-library`
@@ -9,16 +11,16 @@ plugins {
     id("net.minecrell.plugin-yml.bukkit")
 }
 
-val papyrusVersion = "26.1.2-SNAPSHOT"
+val papyrusVersion = "26.3-SNAPSHOT"
 
 dependencies {
     paperweight.devBundle("de.erethon.papyrus", papyrusVersion) { isChanging = true }
     compileOnly("de.erethon.aergia:Aergia:1.0.1") { isTransitive = false }
-    compileOnly("de.erethon.hephaestus:Hephaestus:1.0.5-SNAPSHOT")
+    compileOnly("de.erethon.hephaestus:Hephaestus:26.3-SNAPSHOT")
     compileOnly("com.fastasyncworldedit:FastAsyncWorldEdit-Core:2.3.0") { isTransitive = false }
     compileOnly("com.fastasyncworldedit:FastAsyncWorldEdit-Bukkit:2.3.0") { isTransitive = false }
     compileOnly("com.github.MilkBowl:VaultAPI:1.7") { isTransitive = false }
-    compileOnly("de.erethon.hecate:Hecate:1.2-SNAPSHOT")
+    compileOnly("de.erethon.hecate:Hecate:1.3-SNAPSHOT")
     compileOnly("de.erethon.tyche:Tyche:1.0-SNAPSHOT")
     implementation("com.google.code.gson:gson:2.11.0")
     testImplementation("org.junit.jupiter:junit-jupiter-api:5.11.0-M2")
@@ -26,7 +28,53 @@ dependencies {
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.0-M2")
 }
 
+val papyrusServerJar = layout.buildDirectory.file("server.jar")
+
+val sidebarPackFragment by tasks.registering(Zip::class) {
+    archiveFileName.set("questsxl-sidebar-fragment.zip")
+    destinationDirectory.set(layout.buildDirectory.dir("distributions"))
+    from(layout.projectDirectory.dir("src/main/sidebar-pack"))
+}
+
+tasks.register<Copy>("deploySidebarPackFragment") {
+    group = "Erethon"
+    dependsOn(sidebarPackFragment)
+    from(sidebarPackFragment.flatMap { it.archiveFile })
+    into("C:/Dev/Erethon/plugins/Hecate/pack-fragments")
+}
+
 tasks {
+    val preparePapyrusServer by registering {
+        group = "papyrus"
+        description = "Downloads the Papyrus paperclip jar used by runServer."
+        outputs.file(papyrusServerJar)
+        doLast {
+            val target = papyrusServerJar.get().asFile
+            target.parentFile.mkdirs()
+            val temporary = File(target.parentFile, target.name + ".download")
+            temporary.delete()
+            try {
+                uri("https://github.com/DRE2N/Papyrus/releases/download/latest/papyrus-paperclip-26.3.jar")
+                    .toURL().openStream().use { input ->
+                        temporary.outputStream().use { output ->
+                            input.copyTo(output)
+                        }
+                    }
+                check(temporary.length() > 1_000_000L) {
+                    "Downloaded Papyrus server jar is unexpectedly small (${temporary.length()} bytes)."
+                }
+                Files.move(
+                    temporary.toPath(),
+                    target.toPath(),
+                    StandardCopyOption.REPLACE_EXISTING,
+                    StandardCopyOption.ATOMIC_MOVE
+                )
+            } finally {
+                temporary.delete()
+            }
+        }
+    }
+
     register<JavaExec>("validateQxlContent") {
         group = "verification"
         description = "Compiles QuestsXL content without activating it. Use -PqxlContentDir=<path> and optionally -PqxlValidationJson=<path>."
@@ -59,14 +107,10 @@ tasks {
     }
 
     runServer {
+        dependsOn(preparePapyrusServer)
         dependsOn(":hermes:deployToSharedServer")
         dependsOn(shadowJar)
-        if (!project.buildDir.exists()) {
-            project.buildDir.mkdir()
-        }
-        val f = File(project.buildDir, "server.jar")
-        uri("https://github.com/DRE2N/Papyrus/releases/download/latest/papyrus-paperclip-26.1.2.jar").toURL().openStream().use { it.copyTo(f.outputStream()) }
-        serverJar(f)
+        serverJar(papyrusServerJar.get().asFile)
         runDirectory.set(file("C:\\Dev\\Erethon"))
     }
 
@@ -90,7 +134,8 @@ tasks {
         apiVersion = "1.21"
         name = "QuestsXL"
         authors = listOf("Malfrador", "Fyreum")
-        depend = listOf("Hecate", "Aergia")
+        depend = listOf("Hecate")
+        softDepend = listOf("Aergia")
     }
 }
 

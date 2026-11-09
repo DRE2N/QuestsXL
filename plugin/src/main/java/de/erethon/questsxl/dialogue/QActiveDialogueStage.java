@@ -15,10 +15,14 @@ public class QActiveDialogueStage extends QDialogueStage {
     protected final QPlayer qPlayer;
     private boolean finished = false;
     private boolean isRevisited = false;
+    private int selectedOptionIndex;
+    private QTranslatable lastMessage;
+    private QTranslatable lastSender;
 
     protected QActiveDialogueStage(QPlayer qPlayer, QDialogueStage stage) {
         super(stage);
         this.qPlayer = qPlayer;
+        this.selectedOptionIndex = findInitialOptionIndex();
     }
 
     public void setRevisited(boolean isRevisited) {
@@ -36,6 +40,8 @@ public class QActiveDialogueStage extends QDialogueStage {
             }
 
             if (lastEntry != null) {
+                lastMessage = lastEntry.getKey();
+                lastSender = sender;
                 qPlayer.sendConversationMsg(lastEntry.getKey(), sender, maxMessageCount, maxMessageCount, false);
             }
 
@@ -46,6 +52,8 @@ public class QActiveDialogueStage extends QDialogueStage {
             // Normal behavior for new stages
             Map.Entry<QTranslatable, Integer> entry = messages.pop();
             boolean hasMoreMessages = !messages.isEmpty();
+            lastMessage = entry.getKey();
+            lastSender = sender;
             qPlayer.sendConversationMsg(entry.getKey(), sender, maxMessageCount - messages.size(), maxMessageCount, hasMoreMessages);
             return entry.getValue();
         }
@@ -60,9 +68,7 @@ public class QActiveDialogueStage extends QDialogueStage {
             return;
         }
         finished = true;
-        for (DialogueOption option : dialogueOptions) {
-            option.show(qPlayer.getPlayer());
-        }
+        showOptions();
         for (QAction postAction : actions) {
             postAction.play(qPlayer);
         }
@@ -77,7 +83,41 @@ public class QActiveDialogueStage extends QDialogueStage {
         return null;
     }
 
+    public DialogueOption getSelectedOption() {
+        if (dialogueOptions.isEmpty()) {
+            return null;
+        }
+        return dialogueOptions.get(selectedOptionIndex);
+    }
+
+    public boolean changeSelectedOption(int direction) {
+        if (!finished || dialogueOptions.isEmpty() || direction == 0) {
+            return false;
+        }
+        selectedOptionIndex = Math.floorMod(selectedOptionIndex + direction, dialogueOptions.size());
+        if (lastMessage != null && lastSender != null) {
+            qPlayer.redrawConversationMsg(lastMessage, lastSender, maxMessageCount, maxMessageCount, false);
+        }
+        showOptions();
+        return true;
+    }
+
     public boolean hasDialogueOptions() {
         return !dialogueOptions.isEmpty();
+    }
+
+    private int findInitialOptionIndex() {
+        for (int index = 0; index < dialogueOptions.size(); index++) {
+            if (dialogueOptions.get(index).isDefault()) {
+                return index;
+            }
+        }
+        return 0;
+    }
+
+    private void showOptions() {
+        for (int index = 0; index < dialogueOptions.size(); index++) {
+            dialogueOptions.get(index).show(qPlayer.getPlayer(), index == selectedOptionIndex);
+        }
     }
 }

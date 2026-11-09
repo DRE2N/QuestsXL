@@ -2,6 +2,7 @@ package de.erethon.questsxl.livingworld;
 
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.error.FriendlyError;
+import de.erethon.questsxl.livingworld.incident.IncidentManager;
 import org.bukkit.scheduler.BukkitRunnable;
 
 import java.io.File;
@@ -15,6 +16,7 @@ public class QEventManager {
 
     Set<QEvent> events = new LinkedHashSet<>();
     private EventUpdater updater;
+    private final IncidentManager incidents = new IncidentManager(QuestsXL.get(), this);
 
     public QEventManager() {
         updater = new EventUpdater();
@@ -22,6 +24,8 @@ public class QEventManager {
     }
 
     public void shutdown() {
+        incidents.shutdown();
+        events.forEach(QEvent::retire);
         if (updater != null) {
             updater.cancel();
             updater = null;
@@ -36,9 +40,13 @@ public class QEventManager {
     }
 
     public void load(File file)  {
+        incidents.shutdown();
+        events.forEach(QEvent::retire);
         events.clear();
         loadDirectory(file);
+        events.forEach(event -> QuestsXL.get().getDatabaseManager().loadEventState(event));
         QuestsXL.log("Loaded " + events.size() + " events.");
+        incidents.load(new File(QuestsXL.get().getDataFolder(), "incidents.yml"));
     }
 
     private void loadDirectory(File directory) {
@@ -90,6 +98,16 @@ public class QEventManager {
         events.add(event);
     }
 
+    public IncidentManager getIncidentManager() {
+        return incidents;
+    }
+
+    public void removeIncident(QEvent event) {
+        if (event.isIncident() && events.remove(event)) {
+            event.retire();
+        }
+    }
+
     public List<String> getActiveEventIDs() {
         List<String> ids = new ArrayList<>();
         for (QEvent event : events) {
@@ -103,9 +121,15 @@ public class QEventManager {
     class EventUpdater extends BukkitRunnable {
         @Override
         public void run() {
-            for (QEvent event : events) {
-                event.update();
+            for (QEvent event : List.copyOf(events)) {
+                try {
+                    event.update();
+                } catch (RuntimeException exception) {
+                    QuestsXL.get().addRuntimeError(new FriendlyError("Event: " + event.getId(),
+                            "Failed to update event", exception.getMessage(), "").addStacktrace(exception.getStackTrace()));
+                }
             }
+            incidents.update();
         }
     }
 

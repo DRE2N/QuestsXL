@@ -163,6 +163,22 @@ public class HermesContentService {
             return Map.of("valid", errors.isEmpty(), "errors", errors, "warnings", warnings);
         }
         List<Map<String, Object>> warnings = new ArrayList<>();
+        if (type == HermesContentType.AETHER_MOBS) {
+            BalanceValidation balanceValidation = validateAetherBalance(itemPath, yaml);
+            if (!balanceValidation.errors().isEmpty()) {
+                return Map.of("valid", false, "errors", balanceValidation.errors(),
+                        "warnings", balanceValidation.warnings());
+            }
+            warnings.addAll(balanceValidation.warnings());
+        }
+        if (type == HermesContentType.BALANCE_PROFILES) {
+            BalanceValidation balanceValidation = validateBalanceProfiles(yaml);
+            if (!balanceValidation.errors().isEmpty()) {
+                return Map.of("valid", false, "errors", balanceValidation.errors(),
+                        "warnings", balanceValidation.warnings());
+            }
+            warnings.addAll(balanceValidation.warnings());
+        }
         if ((type == HermesContentType.QUESTS || type == HermesContentType.EVENTS) && !yaml.contains("stages:")) {
             warnings.add(error("Missing stages", "Quest and event files usually need a stages section.", displayPath(type, itemPath)));
         }
@@ -197,6 +213,101 @@ public class HermesContentService {
             warnings.addAll(buildingValidation.errors());
         }
         return Map.of("valid", true, "errors", List.of(), "warnings", warnings);
+    }
+
+    private BalanceValidation validateAetherBalance(String itemPath, String yaml) {
+        YamlConfiguration configuration = new YamlConfiguration();
+        try {
+            configuration.loadFromString(yaml);
+        } catch (InvalidConfigurationException exception) {
+            return new BalanceValidation(List.of(exceptionError("Invalid mob YAML", exception, itemPath)), List.of());
+        }
+        List<Map<String, Object>> errors = new ArrayList<>();
+        List<Map<String, Object>> warnings = new ArrayList<>();
+        validateAetherAttributeSection(configuration.getConfigurationSection("attributes"),
+                "attributes", itemPath, errors, warnings);
+        ConfigurationSection leveling = configuration.getConfigurationSection("leveling");
+        if (leveling != null) {
+            for (String level : leveling.getKeys(false)) {
+                validateAetherAttributeSection(leveling.getConfigurationSection(level + ".attributes"),
+                        "leveling." + level + ".attributes", itemPath, errors, warnings);
+            }
+        }
+        return new BalanceValidation(errors, warnings);
+    }
+
+    private void validateAetherAttributeSection(ConfigurationSection attributes, String field, String itemPath,
+                                                List<Map<String, Object>> errors,
+                                                List<Map<String, Object>> warnings) {
+        if (attributes == null) {
+            return;
+        }
+        Set<String> ids = new LinkedHashSet<>();
+        for (String key : attributes.getKeys(false)) {
+            ConfigurationSection attribute = attributes.getConfigurationSection(key);
+            if (attribute == null) {
+                continue;
+            }
+            String id = attribute.getString("id", "");
+            if (!id.isBlank() && !ids.add(id.toLowerCase(java.util.Locale.ROOT))) {
+                warnings.add(error("Duplicate mob attribute",
+                        field + " contains '" + id + "' more than once; the later entry may replace the earlier value.",
+                        itemPath));
+            }
+            if (attribute.contains("min") && attribute.contains("max")
+                    && attribute.getDouble("min") > attribute.getDouble("max")) {
+                errors.add(error("Invalid mob attribute range",
+                        field + "." + key + " has min greater than max.", itemPath));
+            }
+        }
+    }
+
+    private BalanceValidation validateBalanceProfiles(String yaml) {
+        YamlConfiguration configuration = new YamlConfiguration();
+        try {
+            configuration.loadFromString(yaml);
+        } catch (InvalidConfigurationException exception) {
+            return new BalanceValidation(List.of(exceptionError("Invalid balance profile YAML", exception,
+                    "docs/balance.yml")), List.of());
+        }
+        List<Map<String, Object>> errors = new ArrayList<>();
+        List<Map<String, Object>> warnings = new ArrayList<>();
+        if (configuration.getInt("version", 0) != 1) {
+            errors.add(error("Unsupported balance profile version",
+                    "docs/balance.yml must declare version: 1.", "docs/balance.yml"));
+        }
+        ConfigurationSection profiles = configuration.getConfigurationSection("profiles");
+        if (profiles == null || profiles.getKeys(false).isEmpty()) {
+            errors.add(error("Missing balance profiles",
+                    "Define at least one profile under profiles.", "docs/balance.yml"));
+            return new BalanceValidation(errors, warnings);
+        }
+        for (String id : profiles.getKeys(false)) {
+            ConfigurationSection profile = profiles.getConfigurationSection(id);
+            if (profile == null) {
+                continue;
+            }
+            if (profile.getInt("level", 0) < 1) {
+                errors.add(error("Invalid balance profile level",
+                        "Profile '" + id + "' must use a level of at least 1.", "docs/balance.yml"));
+            }
+            for (String side : List.of("pvp", "pve")) {
+                ConfigurationSection attributes = profile.getConfigurationSection(side + ".caster.attributes");
+                if (attributes == null || attributes.getKeys(false).isEmpty()) {
+                    warnings.add(error("Incomplete balance profile",
+                            "Profile '" + id + "' has no " + side + " caster attributes.", "docs/balance.yml"));
+                    continue;
+                }
+                for (String attribute : attributes.getKeys(false)) {
+                    if (!attributes.isDouble(attribute) && !attributes.isInt(attribute)) {
+                        errors.add(error("Invalid balance profile attribute",
+                                id + "." + side + ".caster.attributes." + attribute + " must be numeric.",
+                                "docs/balance.yml"));
+                    }
+                }
+            }
+        }
+        return new BalanceValidation(errors, warnings);
     }
 
     public CompletableFuture<Map<String, Object>> publish(HermesContentType type, String itemPath, String yaml) {
@@ -234,6 +345,13 @@ public class HermesContentService {
             ValidationResult buildingValidation = validateFactionsBuilding(itemPath, yaml);
             if (!buildingValidation.valid()) {
                 return CompletableFuture.completedFuture(Map.of("success", false, "errors", buildingValidation.errors()));
+            }
+        }
+        if (type == HermesContentType.AETHER_MOBS || type == HermesContentType.BALANCE_PROFILES) {
+            Map<String, Object> balanceValidation = validate(type, itemPath, yaml);
+            if (!Boolean.TRUE.equals(balanceValidation.get("valid"))) {
+                return CompletableFuture.completedFuture(Map.of("success", false,
+                        "errors", validationMessages(balanceValidation, "errors")));
             }
         }
         CompletableFuture<Map<String, Object>> future = new CompletableFuture<>();
@@ -370,6 +488,88 @@ public class HermesContentService {
         return future;
     }
 
+    public Map<String, Object> validateBatch(List<Map<String, String>> items) {
+        List<BatchItem> qxlItems = new ArrayList<>();
+        List<Map<String, Object>> fileResults = new ArrayList<>();
+        Set<String> targets = new LinkedHashSet<>();
+
+        for (Map<String, String> item : items) {
+            String typeId = item.getOrDefault("type", "");
+            String path = item.getOrDefault("path", "");
+            String yaml = item.getOrDefault("yaml", "");
+            HermesContentType type;
+            try {
+                type = HermesContentType.byId(typeId);
+            } catch (Throwable e) {
+                fileResults.add(validationFileResult(typeId, path, false,
+                        List.of(exceptionError("Invalid content type", e, path)), List.of()));
+                continue;
+            }
+
+            String target = type.id().toLowerCase(java.util.Locale.ROOT) + "/"
+                    + normalizeItemPath(path).toLowerCase(java.util.Locale.ROOT);
+            if (!targets.add(target)) {
+                fileResults.add(validationFileResult(type.id(), displayPathSafe(type, path), false,
+                        List.of(error("Duplicate batch target",
+                                "The same content path occurs more than once in this bundle.",
+                                displayPathSafe(type, path))), List.of()));
+                continue;
+            }
+
+            ValidationResult syntax = validateYaml(yaml);
+            if (!syntax.valid()) {
+                fileResults.add(validationFileResult(type.id(), displayPathSafe(type, path), false,
+                        syntax.errors(), List.of()));
+                continue;
+            }
+            if (isQxlScriptContent(type)) {
+                qxlItems.add(new BatchItem(type, path, yaml));
+                continue;
+            }
+
+            Map<String, Object> validation = validate(type, path, yaml);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> errors =
+                    (List<Map<String, Object>>) validation.getOrDefault("errors", List.of());
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> warnings =
+                    (List<Map<String, Object>>) validation.getOrDefault("warnings", List.of());
+            fileResults.add(validationFileResult(type.id(), displayPathSafe(type, path),
+                    Boolean.TRUE.equals(validation.get("valid")), errors, warnings));
+        }
+
+        if (!qxlItems.isEmpty()) {
+            ContentCompilation compilation = validateQxlOverlays(qxlItems);
+            List<Map<String, Object>> globalErrors =
+                    qxlDiagnostics(compilation, DiagnosticSeverity.ERROR, "batch");
+            List<Map<String, Object>> globalWarnings =
+                    qxlDiagnostics(compilation, DiagnosticSeverity.WARNING, "batch");
+            for (BatchItem item : qxlItems) {
+                List<Map<String, Object>> errors = new ArrayList<>(globalErrors);
+                errors.addAll(qxlDiagnostics(compilation, DiagnosticSeverity.ERROR,
+                        qxlSourcePath(item.type(), item.path())));
+                List<Map<String, Object>> warnings = new ArrayList<>(globalWarnings);
+                warnings.addAll(qxlDiagnostics(compilation, DiagnosticSeverity.WARNING,
+                        qxlSourcePath(item.type(), item.path())));
+                fileResults.add(validationFileResult(item.type().id(),
+                        displayPathSafe(item.type(), item.path()), errors.isEmpty(), errors, warnings));
+            }
+        }
+
+        List<Map<String, Object>> errors = fileResults.stream()
+                .flatMap(result -> validationMessages(result, "errors").stream())
+                .toList();
+        List<Map<String, Object>> warnings = fileResults.stream()
+                .flatMap(result -> validationMessages(result, "warnings").stream())
+                .toList();
+        return Map.of(
+                "valid", errors.isEmpty(),
+                "files", fileResults,
+                "errors", errors,
+                "warnings", warnings
+        );
+    }
+
     private List<Map<String, Object>> validateForPublish(HermesContentType type, String itemPath, String yaml) {
         ValidationResult validation = validateYaml(yaml);
         if (!validation.valid()) {
@@ -399,6 +599,12 @@ public class HermesContentService {
             ValidationResult buildingValidation = validateFactionsBuilding(itemPath, yaml);
             if (!buildingValidation.valid()) {
                 return buildingValidation.errors();
+            }
+        }
+        if (type == HermesContentType.AETHER_MOBS || type == HermesContentType.BALANCE_PROFILES) {
+            Map<String, Object> balanceValidation = validate(type, itemPath, yaml);
+            if (!Boolean.TRUE.equals(balanceValidation.get("valid"))) {
+                return validationMessages(balanceValidation, "errors");
             }
         }
         return List.of();
@@ -446,7 +652,11 @@ public class HermesContentService {
         for (HermesContentType type : List.of(HermesContentType.QUESTS, HermesContentType.EVENTS,
                 HermesContentType.DIALOGUES, HermesContentType.INTERACTIONS, HermesContentType.MACROS,
                 HermesContentType.BLOCKS, HermesContentType.EXPLORABLES, HermesContentType.EXPLORATION_SETS)) {
-            Path root = type.root().toPath();
+            File rootFile = type.root();
+            if (rootFile == null) {
+                continue;
+            }
+            Path root = rootFile.toPath();
             if (Files.isRegularFile(root)) {
                 String itemPath = root.getFileName().toString();
                 sources.add(new ContentSource(qxlKind(type), idFromPath(itemPath),
@@ -546,6 +756,7 @@ public class HermesContentService {
             case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES, HEPHAESTUS_JOBS, HEPHAESTUS_VANILLA_RECIPES, HEPHAESTUS_JOB_RECIPES, HEPHAESTUS_SHOPS -> "Hephaestus";
             case HECATE_CLASSES, HECATE_TRAITLINES -> "Hecate";
             case SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> "Spellbook";
+            case BALANCE_PROFILES -> "HermesBalance";
             case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS -> "Factions";
             case TRANSLATIONS -> translationPluginName(itemPath);
             default -> type.label();
@@ -559,6 +770,7 @@ public class HermesContentService {
             case "hephaestus" -> reloadAllHephaestusContent();
             case "hecate" -> reloadHecate();
             case "spellbook" -> reloadSpellbookLibrary();
+            case "hermesbalance" -> List.of();
             case "factions" -> reloadFactionsBuildings();
             default -> reloadPluginByName(group);
         };
@@ -571,6 +783,23 @@ public class HermesContentService {
         result.put("success", success);
         result.put("errors", errors);
         return result;
+    }
+
+    private Map<String, Object> validationFileResult(String type, String path, boolean valid,
+                                                     List<Map<String, Object>> errors,
+                                                     List<Map<String, Object>> warnings) {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("type", type);
+        result.put("path", path);
+        result.put("valid", valid);
+        result.put("errors", errors);
+        result.put("warnings", warnings);
+        return result;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static List<Map<String, Object>> validationMessages(Map<String, Object> result, String key) {
+        return (List<Map<String, Object>>) result.getOrDefault(key, List.of());
     }
 
     private Map<String, Object> reloadResult(String pluginName, List<Map<String, Object>> errors) {
@@ -959,6 +1188,7 @@ public class HermesContentService {
                 case HEPHAESTUS_SHOPS -> reloadHephaestusShops();
                 case HECATE_CLASSES, HECATE_TRAITLINES -> reloadHecate();
                 case SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> reloadSpellbookLibrary();
+                case BALANCE_PROFILES -> List.of();
                 case FACTIONS_BUILDINGS -> reloadFactionsBuildings();
                 case FACTIONS_BUILDING_TAGS -> reloadFactionsBuildingTags();
                 default -> List.of(error("Reload skipped", "No safe live reload is registered for this content type.", type.label()));
@@ -1739,6 +1969,9 @@ public class HermesContentService {
     }
 
     private record ValidationResult(boolean valid, List<Map<String, Object>> errors) {
+    }
+
+    private record BalanceValidation(List<Map<String, Object>> errors, List<Map<String, Object>> warnings) {
     }
 
     private record TranslationValidation(List<Map<String, Object>> errors, List<Map<String, Object>> warnings) {

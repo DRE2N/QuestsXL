@@ -10,6 +10,11 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import de.erethon.hecate.Hecate;
 import de.erethon.hecate.web.WebAccountService;
+import de.erethon.questsxl.QuestsXL;
+import de.erethon.questsxl.livingworld.incident.IncidentManager;
+import de.erethon.questsxl.location.NamedLocation;
+import de.erethon.questsxl.location.NamedLocationEntry;
+import de.erethon.questsxl.location.NamedLocationRegistry;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -32,6 +37,7 @@ import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.Base64;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
@@ -48,7 +54,11 @@ public class HermesWebServer {
     private final HermesModelFileService modelFileService;
     private final QxlComponentCatalogService catalogService;
     private final QxlAssetCatalogService assetCatalogService;
+    private final BalanceSchemaService balanceSchemaService;
+    private final HermesBalanceService balanceService;
+    private final BalanceSnapshotPager balanceSnapshotPager;
     private final Path staticRoot;
+    private final boolean allowLoopbackAuthoring;
     private HttpServer server;
 
     public HermesWebServer(Hermes plugin, ConfigurationSection config) {
@@ -57,6 +67,10 @@ public class HermesWebServer {
         this.modelFileService = new HermesModelFileService(plugin, Math.max(1024L, config.getLong("maxModelUploadBytes", 26_214_400L)));
         this.catalogService = new QxlComponentCatalogService();
         this.assetCatalogService = new QxlAssetCatalogService();
+        this.balanceSchemaService = new BalanceSchemaService(plugin);
+        this.balanceService = new HermesBalanceService(plugin, contentService, balanceSchemaService);
+        this.balanceSnapshotPager = new BalanceSnapshotPager(contentService, balanceSchemaService, balanceService);
+        this.allowLoopbackAuthoring = config.getBoolean("allowLoopbackAuthoring", false);
         String configuredStaticPath = config.getString("staticPath", "");
         String staticPath = configuredStaticPath == null || configuredStaticPath.isBlank()
                 ? new java.io.File(plugin.getDataFolder(), "web").getAbsolutePath()
@@ -97,6 +111,13 @@ public class HermesWebServer {
     }
 
     private void handleApi(HttpExchange exchange, String path) throws IOException {
+        if (path.equals("/api/health")) {
+            requireMethod(exchange, "GET", () -> sendJson(exchange, 200, Map.of(
+                    "service", "hermes",
+                    "status", "ready"
+            )));
+            return;
+        }
         if (path.equals("/api/auth/setup/start")) {
             requireMethod(exchange, "POST", () -> {
                 JsonObject body = readJson(exchange);
@@ -203,26 +224,110 @@ public class HermesWebServer {
             requireUser(exchange, HermesWebRole.VIEWER, user -> sendJson(exchange, 200, assetCatalogService.attributes()));
             return;
         }
+        if (path.equals("/api/authoring/manifest")) {
+            requireViewerOrLoopback(exchange, () -> sendJson(exchange, 200, authoringManifest()));
+            return;
+        }
+        if (path.equals("/api/balance/catalog")) {
+            requireMethod(exchange, "GET",
+                    () -> requireViewerOrLoopback(exchange, () -> sendJson(exchange, 200, balanceService.catalog())));
+            return;
+        }
+        if (path.equals("/api/balance/snapshot")) {
+            requireMethod(exchange, "GET", () -> requireViewerOrLoopback(exchange, () -> {
+                Map<String, String> parameters = query(exchange);
+                String profile = parameters.getOrDefault("profile", "");
+                sendJson(exchange, 200, parameters.containsKey("limit")
+                        ? balanceSnapshotPager.page(profile, parameters)
+                        : balanceService.snapshot(profile));
+            }));
+            return;
+        }
+        if (path.equals("/api/balance/preview")) {
+            requireMethod(exchange, "POST", () -> requireViewerOrLoopback(exchange, () -> {
+                JsonObject body = readJson(exchange);
+                sendJson(exchange, 200, balanceService.preview(stringValue(body, "profile"), batchItems(body)));
+            }));
+            return;
+        }
+        if (path.equals("/api/incidents")) {
+            requireMethod(exchange, "GET", () -> requireViewerOrLoopback(exchange, () -> {
+                var incidents = incidentManager();
+                sendJson(exchange, 200, Map.of("recipes", incidents.recipes(), "diagnostics", incidents.diagnostics()));
+            }));
+            return;
+        }
+        if (path.equals("/api/incidents/preview")) {
+            requireMethod(exchange, "POST", () -> requireViewerOrLoopback(exchange, () -> {
+                JsonObject body = readJson(exchange);
+                long seed;
+                try {
+                    seed = Long.parseLong(requiredString(body, "seed"));
+                } catch (NumberFormatException exception) {
+                    throw new IllegalArgumentException("Seed must be a signed 64-bit integer.");
+                }
+                String center = optionalString(body, "center");
+                sendJson(exchange, 200, incidentManager().preview(requiredString(body, "recipe"), seed,
+                        center.isBlank() ? null : center));
+            }));
+            return;
+        }
+        if (path.equals("/api/locations")) {
+            handleNamedLocations(exchange);
+            return;
+        }
+        if (path.equals("/api/events/preview")) {
+            requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.VIEWER, user -> {
+                JsonObject body = readJson(exchange);
+                String itemPath = requiredString(body, "path");
+                String yaml = optionalString(body, "yaml");
+                Integer seed = null;
+                if (body.has("seed") && !body.get("seed").isJsonNull()) {
+                    try {
+                        seed = body.get("seed").getAsBigDecimal().intValueExact();
+                    } catch (ArithmeticException | NumberFormatException exception) {
+                        throw new IllegalArgumentException("The seed must be a signed 32-bit integer.");
+                    }
+                }
+                sendJson(exchange, 200, EventAuthoringPreview.preview(yaml, seed,
+                        contentService.validate(HermesContentType.EVENTS, itemPath, yaml)));
+            }));
+            return;
+        }
+        if (path.equals("/api/events/run")) {
+            requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
+                String id = NamedLocation.requireValidId(query(exchange).getOrDefault("id", ""));
+                var future = new CompletableFuture<de.erethon.questsxl.livingworld.EventRunTrace.Snapshot>();
+                Bukkit.getScheduler().runTask(plugin, () -> {
+                    try {
+                        var manager = QuestsXL.get().getEventManager();
+                        var event = manager == null ? null : manager.getByID(id);
+                        future.complete(event == null ? null : event.inspectRun());
+                    } catch (RuntimeException exception) {
+                        future.completeExceptionally(exception);
+                    }
+                });
+                var snapshot = future.orTimeout(3, java.util.concurrent.TimeUnit.SECONDS).join();
+                if (snapshot == null) sendJson(exchange, 404, Map.of("error", "This event is not loaded on the server."));
+                else sendJson(exchange, 200, snapshot);
+            }));
+            return;
+        }
         if (path.equals("/api/content/types")) {
             requireUser(exchange, HermesWebRole.VIEWER, user -> sendJson(exchange, 200, contentService.listTypes()));
+            return;
+        }
+        if (path.equals("/api/content/batch/validate")) {
+            requireMethod(exchange, "POST", () -> requireViewerOrLoopback(exchange, () -> {
+                JsonObject body = readJson(exchange);
+                sendJson(exchange, 200, contentService.validateBatch(batchItems(body)));
+            }));
             return;
         }
         if (path.equals("/api/content/batch/publish")) {
             requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
                 JsonObject body = readJson(exchange);
-                JsonArray rawItems = body.has("items") && body.get("items").isJsonArray() ? body.getAsJsonArray("items") : new JsonArray();
-                List<Map<String, String>> items = rawItems.asList().stream()
-                        .filter(element -> element.isJsonObject())
-                        .map(element -> {
-                            JsonObject item = element.getAsJsonObject();
-                            return Map.of(
-                                    "type", stringValue(item, "type"),
-                                    "path", stringValue(item, "path"),
-                                    "yaml", stringValue(item, "yaml")
-                            );
-                        })
-                        .toList();
-                sendJson(exchange, 200, contentService.publishBatch(items).join());
+                sendJson(exchange, 200, contentService.publishBatch(batchItems(body)).join());
             }));
             return;
         }
@@ -252,6 +357,153 @@ public class HermesWebServer {
             return;
         }
         sendJson(exchange, 404, Map.of("error", "Not found"));
+    }
+
+    private Map<String, Object> authoringManifest() {
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("schemaVersion", 2);
+        result.put("contentTypes", contentService.listTypes());
+        result.put("components", catalogService.catalog());
+        result.put("assets", assetCatalogService.catalog());
+        result.put("namedLocations", namedLocationDtos(""));
+        result.put("capabilities", Map.of(
+                "readContent", true,
+                "validateSingle", true,
+                "validateBundle", true,
+                "saveDraft", true,
+                "balanceSnapshots", true,
+                "balancePreview", true,
+                "manageNamedLocations", true,
+                "namedLocationStorageAvailable", namedLocationRegistry() != null,
+                "publishRequiresEditor", true,
+                "draftOnlyByDefault", true
+        ));
+        Map<String, String> routes = new LinkedHashMap<>();
+        routes.put("health", "/api/health");
+        routes.put("contentTypes", "/api/content/types");
+        routes.put("read", "/api/content/{type}/read?path={path}");
+        routes.put("validate", "/api/content/{type}/validate");
+        routes.put("validateBundle", "/api/content/batch/validate");
+        routes.put("draft", "/api/content/{type}/draft");
+        routes.put("publish", "/api/content/{type}/publish");
+        routes.put("publishBundle", "/api/content/batch/publish");
+        routes.put("namedLocations", "/api/locations");
+        routes.put("balanceCatalog", "/api/balance/catalog");
+        routes.put("balanceSnapshot", "/api/balance/snapshot?profile={profile}");
+        routes.put("balancePreview", "/api/balance/preview");
+        routes.put("incidents", "/api/incidents");
+        routes.put("incidentPreview", "/api/incidents/preview");
+        result.put("routes", routes);
+        return result;
+    }
+
+    private void handleNamedLocations(HttpExchange exchange) throws IOException {
+        switch (exchange.getRequestMethod().toUpperCase(java.util.Locale.ROOT)) {
+            case "GET" -> requireViewerOrLoopback(exchange, () -> {
+                String prefix = query(exchange).getOrDefault("prefix", "");
+                sendJson(exchange, 200, namedLocationDtos(prefix));
+            });
+            case "POST" -> requireEditorOrLoopback(exchange, actor -> {
+                NamedLocationRegistry registry = namedLocationRegistry();
+                if (registry == null) {
+                    sendJson(exchange, 503, Map.of("error", "QuestsXL named-location storage is not available."));
+                    return;
+                }
+                JsonObject body = readJson(exchange);
+                NamedLocation location = new NamedLocation(
+                        requiredString(body, "id"),
+                        requiredString(body, "world"),
+                        requiredDouble(body, "x"),
+                        requiredDouble(body, "y"),
+                        requiredDouble(body, "z"),
+                        optionalFloat(body, "yaw"),
+                        optionalFloat(body, "pitch"),
+                        optionalString(body, "description"),
+                        actor,
+                        System.currentTimeMillis()
+                );
+                NamedLocation saved = registry.save(location);
+                sendJson(exchange, 200, namedLocationDto(saved));
+            });
+            case "DELETE" -> requireEditorOrLoopback(exchange, actor -> {
+                NamedLocationRegistry registry = namedLocationRegistry();
+                if (registry == null) {
+                    sendJson(exchange, 503, Map.of("error", "QuestsXL named-location storage is not available."));
+                    return;
+                }
+                String id = query(exchange).getOrDefault("id", "");
+                if (id.isBlank()) {
+                    throw new IllegalArgumentException("Missing id");
+                }
+                boolean deleted = registry.delete(id);
+                sendJson(exchange, deleted ? 200 : 404, Map.of("success", deleted, "id", id));
+            });
+            default -> sendJson(exchange, 405, Map.of("error", "Method not allowed"));
+        }
+    }
+
+    private IncidentManager incidentManager() {
+        QuestsXL quests = QuestsXL.get();
+        if (quests == null || quests.getEventManager() == null) {
+            throw new IllegalStateException("QuestsXL incidents are unavailable.");
+        }
+        return quests.getEventManager().getIncidentManager();
+    }
+
+    private List<Map<String, Object>> namedLocationDtos(String prefix) {
+        NamedLocationRegistry registry = namedLocationRegistry();
+        if (registry == null) {
+            return List.of();
+        }
+        String normalized = prefix == null ? "" : prefix.trim().toLowerCase(java.util.Locale.ROOT);
+        return registry.getEntries().stream()
+                .filter(location -> location.id().toLowerCase(java.util.Locale.ROOT).startsWith(normalized))
+                .map(this::namedLocationDto)
+                .toList();
+    }
+
+    private NamedLocationRegistry namedLocationRegistry() {
+        QuestsXL questsXL = QuestsXL.get();
+        return questsXL == null ? null : questsXL.getNamedLocationRegistry();
+    }
+
+    private Map<String, Object> namedLocationDto(NamedLocation location) {
+        return namedLocationDto(new NamedLocationEntry(location.id(), location));
+    }
+
+    private Map<String, Object> namedLocationDto(NamedLocationEntry entry) {
+        Map<String, Object> dto = new LinkedHashMap<>();
+        dto.put("id", entry.id());
+        dto.put("set", entry.isSet());
+        entry.resolved().ifPresent(location -> {
+            dto.put("world", location.world());
+            dto.put("x", location.x());
+            dto.put("y", location.y());
+            dto.put("z", location.z());
+            dto.put("yaw", location.yaw());
+            dto.put("pitch", location.pitch());
+            dto.put("description", location.description());
+            dto.put("updatedBy", location.updatedBy());
+            dto.put("updatedAt", location.updatedAt());
+        });
+        dto.put("yaml", "ref: " + entry.id());
+        return dto;
+    }
+
+    private static List<Map<String, String>> batchItems(JsonObject body) {
+        JsonArray rawItems = body.has("items") && body.get("items").isJsonArray()
+                ? body.getAsJsonArray("items") : new JsonArray();
+        return rawItems.asList().stream()
+                .filter(element -> element.isJsonObject())
+                .map(element -> {
+                    JsonObject item = element.getAsJsonObject();
+                    return Map.of(
+                            "type", stringValue(item, "type"),
+                            "path", stringValue(item, "path"),
+                            "yaml", stringValue(item, "yaml")
+                    );
+                })
+                .toList();
     }
 
     private void handleGitApi(HttpExchange exchange, String relative) throws IOException {
@@ -456,6 +708,26 @@ public class HermesWebServer {
         handler.handle(user);
     }
 
+    private void requireViewerOrLoopback(HttpExchange exchange, ThrowingRunnable handler) throws IOException {
+        if (allowLoopbackAuthoring
+                && exchange.getRemoteAddress().getAddress() != null
+                && exchange.getRemoteAddress().getAddress().isLoopbackAddress()) {
+            handler.run();
+            return;
+        }
+        requireUser(exchange, HermesWebRole.VIEWER, user -> handler.run());
+    }
+
+    private void requireEditorOrLoopback(HttpExchange exchange, ActorHandler handler) throws IOException {
+        if (allowLoopbackAuthoring
+                && exchange.getRemoteAddress().getAddress() != null
+                && exchange.getRemoteAddress().getAddress().isLoopbackAddress()) {
+            handler.handle("local-ai");
+            return;
+        }
+        requireUser(exchange, HermesWebRole.EDITOR, user -> handler.handle(user.playerName()));
+    }
+
     private WebAccountService accountService() {
         WebAccountService service = Hecate.getInstance().getWebAccountService();
         if (service == null) {
@@ -612,6 +884,32 @@ public class HermesWebServer {
         return object.get(key).getAsString();
     }
 
+    private static String optionalString(JsonObject object, String key) {
+        return object.has(key) && !object.get(key).isJsonNull() ? object.get(key).getAsString() : "";
+    }
+
+    private static double requiredDouble(JsonObject object, String key) {
+        if (!object.has(key) || object.get(key).isJsonNull()) {
+            throw new IllegalArgumentException("Missing " + key);
+        }
+        double value = object.get(key).getAsDouble();
+        if (!Double.isFinite(value)) {
+            throw new IllegalArgumentException(key + " must be finite");
+        }
+        return value;
+    }
+
+    private static float optionalFloat(JsonObject object, String key) {
+        if (!object.has(key) || object.get(key).isJsonNull()) {
+            return 0;
+        }
+        float value = object.get(key).getAsFloat();
+        if (!Float.isFinite(value)) {
+            throw new IllegalArgumentException(key + " must be finite");
+        }
+        return value;
+    }
+
     private static Map<String, String> query(HttpExchange exchange) {
         Map<String, String> result = new HashMap<>();
         String raw = exchange.getRequestURI().getRawQuery();
@@ -700,5 +998,9 @@ public class HermesWebServer {
 
     private interface AuthenticatedHandler {
         void handle(HermesWebUser user) throws IOException;
+    }
+
+    private interface ActorHandler {
+        void handle(String actor) throws IOException;
     }
 }

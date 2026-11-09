@@ -77,11 +77,16 @@ public abstract class QBaseAction implements QAction {
         }
     }
 
+    protected QEvent eventContext(Quester quester) {
+        if (quester instanceof QEvent event) return event;
+        return findTopParent() instanceof QEvent event ? event : null;
+    }
+
     protected void execute(Quester quester, Consumer<QPlayer> action) {
         if (quester instanceof QPlayer player) {
             action.accept(player);
         } else if (quester instanceof QEvent event) {
-            for (QPlayer player : event.getPlayersInRange()) {
+            for (QPlayer player : Set.copyOf(event.getPlayersInRange())) {
                 action.accept(player);
             }
         }

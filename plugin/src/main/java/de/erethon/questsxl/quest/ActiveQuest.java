@@ -11,6 +11,7 @@ public class ActiveQuest {
     private final QPlayer player;
     private final QQuest quest;
     private QStage currentStage;
+    private QStage completedStage;
 
     private String objectiveDisplayText;
 
@@ -22,7 +23,7 @@ public class ActiveQuest {
         QuestsXL.log("Created new activeQuest for " + player.getPlayer().getName() + " with " + quest.getStages().size() + " stages.");
     }
 
-    public ActiveQuest(QPlayer player, QQuest quest, int stage) {
+    public ActiveQuest(QPlayer player, QQuest quest, int stage, boolean stageCompleted) {
         this.player = player;
         this.quest = quest;
         this.currentStage = quest.getStages().stream()
@@ -30,62 +31,86 @@ public class ActiveQuest {
                 .findFirst()
                 .orElseGet(() -> stage >= 0 && stage < quest.getStages().size()
                         ? quest.getStages().get(stage) : quest.getStages().getFirst());
+        if (stageCompleted && currentStage.getId() == stage) completedStage = currentStage;
         QuestsXL.log("Loaded already started activeQuest for " + player.getPlayer().getName() + " with " + quest.getStages().size() + " stages.");
     }
 
     public void start() {
-        currentStage.start(player);
+        QStage first = currentStage;
+        quest.runStartActions(player);
+        if (first.isCurrent(player)) activate(first);
+    }
+
+    public void completeStage(QStage stage) {
+        if (!stage.isCurrent(player) || completedStage == stage) return;
+        completedStage = stage;
+        plugin.getDatabaseManager().saveQuestStage(this);
+        stage.runCompleteActions(player);
+        if (stage.isCurrent(player)) progress(player);
+    }
+
+    public boolean hasCompletedStage() {
+        return currentStage == completedStage;
+    }
+
+    public void retryStageTransition() {
+        if (hasCompletedStage() && currentStage.isCurrent(player)) progress(player);
     }
 
     public void progress(QPlayer player) {
-        QuestsXL.log("Progressing quest " + quest.getName() + " for " + player.getPlayer().getName());
-        QStage next = null;
-        int currentIndex = quest.getStages().indexOf(currentStage);
-        if (currentIndex >= 0 && currentIndex + 1 < quest.getStages().size()) {
-            next = quest.getStages().get(currentIndex + 1);
-        }
-        if (next == null) {
+        if (!currentStage.isCurrent(player)) return;
+        int index = quest.getStages().indexOf(currentStage);
+        if (index + 1 < quest.getStages().size()) {
+            setCurrentStage(quest.getStages().get(index + 1));
+        } else {
             finish(player);
-            return;
         }
-        transitionTo(next);
-        plugin.debug(player.getPlayer().getName() + " progressed to stage " + currentStage.toString() + " of " + quest.getName() + ".");
     }
 
     public void finish(QPlayer player) {
+        if (!player.finishQuest(this)) return;
         quest.reward(player);
-        QuestsXL.log(player.getPlayer().getName() + " finished quest " + quest.getName());
-        player.removeActive(this);
-        player.completeQuest(this.getQuest(), System.currentTimeMillis());
-
-        // Notify periodic quest manager
         if (plugin.getPeriodicQuestManager() != null) {
             plugin.getPeriodicQuestManager().onQuestComplete(player, quest);
         }
     }
 
     public void finishWithoutRewards(QPlayer player) {
-        QuestsXL.log(player.getPlayer().getName() + " finished quest " + quest.getName() + " without rewards.");
-        player.removeActive(this);
-        player.completeQuest(this.getQuest(), System.currentTimeMillis());
+        player.finishQuest(this);
     }
 
     public QStage getCurrentStage() {
         return currentStage;
     }
 
-    public void setCurrentStage(QStage currentStage) {
-        if (!quest.getStages().contains(currentStage)) {
-            throw new IllegalArgumentException("Stage " + currentStage.getId() + " does not belong to quest " + quest.getName());
+    public boolean setCurrentStage(QStage nextStage) {
+        if (!quest.getStages().contains(nextStage)) {
+            throw new IllegalArgumentException("Stage " + nextStage.getId() + " does not belong to quest " + quest.getName());
         }
-        transitionTo(currentStage);
+        if (!currentStage.isCurrent(player) || nextStage == currentStage || !nextStage.canStart(player)) return false;
+        QStage previousStage = currentStage;
+        for (var objective : java.util.List.copyOf(player.getCurrentObjectives())) {
+            if (objective.getCompletable() == quest && objective.getStage() == previousStage) {
+                plugin.getObjectiveEventManager().unregister(objective);
+                player.getCurrentObjectives().remove(objective);
+            }
+        }
+        currentStage = nextStage;
+        completedStage = null;
+        objectiveDisplayText = null;
+        activate(nextStage);
+        return true;
     }
 
-    private void transitionTo(QStage nextStage) {
-        QStage previousStage = this.currentStage;
-        player.removeObjectives(objective -> objective.getCompletable() == quest && objective.getStage() == previousStage);
-        this.currentStage = nextStage;
-        nextStage.start(player);
+    private void activate(QStage stage) {
+        if (!stage.start(player)) {
+            if (stage.isCurrent(player)) player.removeActive(this);
+            return;
+        }
+        if (stage.isCurrent(player)) {
+            plugin.getDatabaseManager().saveQuestStage(this);
+            stage.checkCompleted(player);
+        }
     }
 
     public QPlayer getPlayer() {

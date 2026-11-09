@@ -20,6 +20,7 @@ public enum HermesContentType {
     RESPAWNS("respawns", "Respawn Points", false, () -> QuestsXL.RESPAWNS),
     EXPLORABLES("explorables", "Explorables", false, () -> QuestsXL.EXPLORABLES),
     EXPLORATION_SETS("explorationSets", "Exploration Sets", false, () -> QuestsXL.EXPLORATION_SETS),
+    LOCATIONS("locations", "Named Locations", false, () -> QuestsXL.LOCATIONS),
     GLOBAL_OBJECTIVES("globalObjectives", "Global Objectives", false, () -> QuestsXL.GLOBAL_OBJ),
     PERIODIC_QUESTS("periodicQuests", "Periodic Quests", false, () -> QuestsXL.PERIODIC_QUESTS),
     AETHER_MOBS("aetherMobs", "Mobs", true, () -> pluginDataFolder("Aether", "creatures")),
@@ -34,6 +35,7 @@ public enum HermesContentType {
     SPELLBOOK_SPELLS("spellbookSpells", "Spells", true, () -> pluginDataFolder("Spellbook", "spells")),
     SPELLBOOK_TRAITS("spellbookTraits", "Traits", true, () -> pluginDataFolder("Spellbook", "traits")),
     SPELLBOOK_EFFECTS("spellbookEffects", "Spell Effects", true, () -> pluginDataFolder("Spellbook", "effects")),
+    BALANCE_PROFILES("balanceProfiles", "Balance Profiles", false, () -> new File("plugins", "docs/balance.yml")),
     FACTIONS_BUILDINGS("factionsBuildings", "Buildings", true, () -> pluginDataFolder("Factions", "buildings")),
     FACTIONS_BUILDING_TAGS("factionsBuildingTags", "Building Tags", false, () -> pluginDataFolder("Factions", "buildingTags.yml")),
     DAEDALUS_MODELS("daedalusModels", "Models", true, () -> pluginDataFolder("Daedalus", "models")),
@@ -65,7 +67,7 @@ public enum HermesContentType {
 
     public boolean visibleInWebEditor() {
         return switch (this) {
-            case ANIMATIONS, BLOCKS, REGIONS, RESPAWNS, EXPLORATION_SETS, FACTIONS_BUILDING_TAGS -> false;
+            case ANIMATIONS, BLOCKS, REGIONS, RESPAWNS, EXPLORATION_SETS, LOCATIONS, FACTIONS_BUILDING_TAGS -> false;
             default -> true;
         };
     }
@@ -78,13 +80,14 @@ public enum HermesContentType {
         return switch (this) {
             case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, ANIMATIONS, BLOCKS, REGIONS, RESPAWNS,
                     EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS -> "QuestsXL";
+            case LOCATIONS -> "QuestsXL";
             case AETHER_MOBS -> "Aether";
             case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES, HEPHAESTUS_JOBS, HEPHAESTUS_VANILLA_RECIPES, HEPHAESTUS_JOB_RECIPES, HEPHAESTUS_SHOPS -> "Hephaestus";
             case HECATE_CLASSES, HECATE_TRAITLINES -> "Hecate";
             case SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> "Spellbook";
             case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS -> "Factions";
             case DAEDALUS_MODELS -> "Daedalus";
-            case TRANSLATIONS -> "";
+            case BALANCE_PROFILES, TRANSLATIONS -> "";
         };
     }
 
@@ -113,6 +116,7 @@ public enum HermesContentType {
             case SPELLBOOK_SPELLS -> "spells/" + normalized;
             case SPELLBOOK_TRAITS -> "traits/" + normalized;
             case SPELLBOOK_EFFECTS -> "effects/" + normalized;
+            case BALANCE_PROFILES -> "docs/balance.yml";
             case FACTIONS_BUILDINGS -> "buildings/" + normalized;
             case FACTIONS_BUILDING_TAGS -> "buildingTags.yml";
             case DAEDALUS_MODELS -> "models/" + normalized;
@@ -123,6 +127,7 @@ public enum HermesContentType {
             case RESPAWNS -> "respawnPoints.yml";
             case EXPLORABLES -> "explorables.yml";
             case EXPLORATION_SETS -> "explorationSets.yml";
+            case LOCATIONS -> "locations.yml";
         };
     }
 

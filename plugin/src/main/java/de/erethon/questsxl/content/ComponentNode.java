@@ -55,7 +55,11 @@ public record ComponentNode(String type, String path, ContentSource source, Conf
     public boolean hasLocationCoordinates(String key) {
         if (configuration != null) {
             ConfigurationSection location = configuration.getConfigurationSection(key);
-            if (location != null) return location.contains("x") && location.contains("y") && location.contains("z");
+            if (location != null) {
+                String reference = location.getString("ref", "");
+                return !reference.isBlank()
+                        || (location.contains("x") && location.contains("y") && location.contains("z"));
+            }
         }
         return hasFlatCoordinates();
     }

@@ -33,8 +33,7 @@ public class StopEventAction extends QBaseAction {
         if (event == null) {
             return;
         }
-        onFinish(quester);
-        event.stop(failed);
+        event.stop(failed, () -> onFinish(quester));
     }
 
     @Override

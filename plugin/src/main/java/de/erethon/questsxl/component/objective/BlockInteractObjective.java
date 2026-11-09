@@ -25,6 +25,7 @@ import de.erethon.questsxl.runtime.RuntimeStateSpec;
 import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 @QLoadableDoc(
@@ -89,7 +90,7 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
         if (e.getClickedBlock() == null) return;
         if (e.getHand() != EquipmentSlot.HAND) return;
         Location blockLoc = location.get(e.getClickedBlock().getLocation());
-        if (!blockLoc.equals(e.getClickedBlock().getLocation())) return;
+        if (!sameBlock(blockLoc, e.getClickedBlock().getLocation())) return;
 
         if (shouldCancelEvent) e.setCancelled(true);
 
@@ -150,6 +151,13 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
                 }
         }, 1L, 1L);
         holds.put(player.getUniqueId(), hold);
+    }
+
+    static boolean sameBlock(Location expected, Location actual) {
+        return Objects.equals(expected.getWorld(), actual.getWorld())
+                && expected.getBlockX() == actual.getBlockX()
+                && expected.getBlockY() == actual.getBlockY()
+                && expected.getBlockZ() == actual.getBlockZ();
     }
 
     @Override

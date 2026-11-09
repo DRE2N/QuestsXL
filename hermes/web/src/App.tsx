@@ -30,6 +30,7 @@ import {
   IconGitBranch,
   IconPlus,
   IconReload,
+  IconScale,
   IconSearch,
   IconSettings,
   IconUpload
@@ -57,10 +58,13 @@ import { ContentList } from './components/layout/ContentList';
 import { CatalogPanel } from './components/qxl/CatalogPanel';
 import { Inspector } from './components/qxl/Inspector';
 import { ServerControlPage } from './components/server/ServerControlPage';
+import { NamedLocationsWorkspace } from './components/locations/NamedLocationsWorkspace';
+import { BalanceWorkspace } from './components/balance/BalanceWorkspace';
 import { UsedFeaturesPanel } from './components/qxl/UsedFeaturesPanel';
 import { VisualWorkspace } from './components/qxl/VisualWorkspace';
+import { TimedDefenseWizard } from './components/events/TimedDefenseWizard';
 
-const EMPTY_ASSETS: AssetCatalog = { quests: [], events: [], items: [], blocks: [], mobs: [], dialogues: [], hecateClasses: [], hecateTraitlines: [], spellbookSpells: [], spellbookTraits: [], spellbookEffects: [], entityTypes: [], worlds: [], materials: [], attributes: [] };
+const EMPTY_ASSETS: AssetCatalog = { quests: [], events: [], items: [], blocks: [], mobs: [], dialogues: [], hecateClasses: [], hecateTraitlines: [], spellbookSpells: [], spellbookTraits: [], spellbookEffects: [], entityTypes: [], worlds: [], namedLocations: [], materials: [], attributes: [] };
 
 type GitDirtyFile = { path: string; livePath?: string; deleted?: boolean; updatedAt?: string };
 type GitStatus = {
@@ -145,11 +149,14 @@ export default function App() {
   const [deleteTarget, setDeleteTarget] = useState<ContentItem | null>(null);
   const [dashboardOpen, setDashboardOpen] = useState(!initialRoute.view && !initialRoute.type && !initialRoute.path);
   const [serverOpen, setServerOpen] = useState(initialRoute.view === 'server');
+  const [locationsOpen, setLocationsOpen] = useState(initialRoute.view === 'locations');
+  const [balanceOpen, setBalanceOpen] = useState(initialRoute.view === 'balance');
   const [gitOpen, setGitOpen] = useState(false);
   const [usersOpen, setUsersOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
+  const contentNavigation = useRef(0);
   const daedalusUploadInput = useRef<HTMLInputElement | null>(null);
   const canEdit = me?.role === 'EDITOR' || me?.role === 'ADMIN';
   const canManageFiles = canEdit && Boolean(types.find((type) => type.id === selectedType)?.directory);
@@ -284,19 +291,24 @@ export default function App() {
 
   const loadItems = async (type = selectedType) => {
     if (!me) return;
-    const loaded = await refreshItems(type);
+    const request = ++contentNavigation.current;
+    const loaded = type === 'daedalusModels' ? await api<ContentItem[]>('/api/files/daedalusModels') : await api<ContentItem[]>(`/api/content/${type}`);
+    if (request !== contentNavigation.current) return;
+    setItems(loaded);
     const route = readRouteFromUrl();
     const preferredPath = route.type === type ? route.path || selectedPath : selectedPath;
     const fallbackPath = loaded[0]?.path || '';
     const nextPath = preferredPath && loaded.some((item) => item.path === preferredPath) ? preferredPath : fallbackPath;
     if (nextPath) {
       try {
-        await openItem(type, nextPath, true, !route.path && !selectedPath);
+        await openItem(type, nextPath, true, !route.path && !selectedPath, request);
       } catch (error) {
-        if (fallbackPath && fallbackPath !== nextPath) await openItem(type, fallbackPath, true, !route.path);
+        if (request !== contentNavigation.current) return;
+        if (fallbackPath && fallbackPath !== nextPath) await openItem(type, fallbackPath, true, !route.path, request);
         else throw error;
       }
     } else {
+      if (request !== contentNavigation.current) return;
       setSelectedPath('');
       setYaml('');
       setStatus('clean');
@@ -304,7 +316,9 @@ export default function App() {
     }
   };
 
-  const openItem = async (type: string, path: string, replaceUrl = false, skipUrl = false) => {
+  const openItem = async (type: string, path: string, replaceUrl = false, skipUrl = false, navigationRequest?: number) => {
+    const request = navigationRequest ?? ++contentNavigation.current;
+    if (request !== contentNavigation.current) return;
     if (type === 'daedalusModels') {
       setSelectedType(type);
       setSelectedPath(path);
@@ -332,6 +346,7 @@ export default function App() {
       return;
     }
     const data = await api<{ yaml: string; draft?: { exists: boolean; yaml?: string } }>(`/api/content/${type}/read?path=${encodeURIComponent(path)}`);
+    if (request !== contentNavigation.current) return;
     const nextYaml = data.draft?.exists && data.draft.yaml != null ? data.draft.yaml : data.yaml;
     const nextStatus: ContentStatus = data.draft?.exists ? 'staged' : 'clean';
     setSelectedType(type);
@@ -362,21 +377,25 @@ export default function App() {
   useEffect(() => {
     if (!me) return;
     loadGitStatus().catch(console.error);
-    if (!dashboardOpen && !serverOpen) loadItems(selectedType).catch(console.error);
-  }, [me, selectedType, dashboardOpen, serverOpen]);
+    if (!dashboardOpen && !serverOpen && !locationsOpen && !balanceOpen) loadItems(selectedType).catch(console.error);
+  }, [me, selectedType, dashboardOpen, serverOpen, locationsOpen, balanceOpen]);
   useEffect(() => {
     if (!me) return;
     const onPopState = () => {
       const route = readRouteFromUrl();
       if (!route.type && !route.path) {
         setServerOpen(route.view === 'server');
-        setDashboardOpen(route.view !== 'server');
+        setLocationsOpen(route.view === 'locations');
+        setBalanceOpen(route.view === 'balance');
+        setDashboardOpen(!route.view);
         setSelectedPath('');
         setSelection({ kind: 'root' });
         return;
       }
       const nextType = route.type || 'quests';
       setServerOpen(false);
+      setLocationsOpen(false);
+      setBalanceOpen(false);
       setDashboardOpen(false);
       setSelectedType(nextType);
       setSelectedPath(route.path || '');
@@ -714,24 +733,29 @@ export default function App() {
   };
 
   const openContentType = async (type: string) => {
+    ++contentNavigation.current;
     setServerOpen(false);
+    setLocationsOpen(false);
+    setBalanceOpen(false);
     setDashboardOpen(false);
+    try {
+      setAssets(await api<AssetCatalog>('/api/assets'));
+    } catch {
+      // Keep the last usable catalog; opening content should not be blocked by an optional refresh.
+    }
     setSelectedPath('');
     setSelectedType(type);
     setSelection({ kind: 'root' });
-    const loaded = await refreshItems(type);
-    const nextPath = loaded[0]?.path || '';
-    if (nextPath) {
-      await openItem(type, nextPath);
-    } else {
-      setYaml('');
-      setStatus('clean');
-      writeRouteToUrl(type, '', false);
-    }
+    setYaml('');
+    setStatus('clean');
+    writeRouteToUrl(type, '', false);
+    if (type === selectedType) await loadItems(type);
   };
 
   const openDashboard = () => {
     setServerOpen(false);
+    setLocationsOpen(false);
+    setBalanceOpen(false);
     setDashboardOpen(true);
     setSelectedPath('');
     setSelection({ kind: 'root' });
@@ -740,10 +764,32 @@ export default function App() {
 
   const openServer = () => {
     setServerOpen(true);
+    setLocationsOpen(false);
+    setBalanceOpen(false);
     setDashboardOpen(false);
     setSelectedPath('');
     setSelection({ kind: 'root' });
     writeRouteToUrl('', '', false, 'server');
+  };
+
+  const openLocations = () => {
+    setServerOpen(false);
+    setLocationsOpen(true);
+    setBalanceOpen(false);
+    setDashboardOpen(false);
+    setSelectedPath('');
+    setSelection({ kind: 'root' });
+    writeRouteToUrl('', '', false, 'locations');
+  };
+
+  const openBalance = () => {
+    setServerOpen(false);
+    setLocationsOpen(false);
+    setBalanceOpen(true);
+    setDashboardOpen(false);
+    setSelectedPath('');
+    setSelection({ kind: 'root' });
+    writeRouteToUrl('', '', false, 'balance');
   };
 
   if (!me) return <LoginScreen onLogin={loadSession} error={authError} serverPanel={<ServerControlPage compact />} />;
@@ -751,7 +797,7 @@ export default function App() {
 
   return (
     <MantineProvider defaultColorScheme="dark">
-      <AppShell header={{ height: 54 }} navbar={dashboardOpen || serverOpen ? undefined : { width: 300, breakpoint: 'sm' }} aside={dashboardOpen || serverOpen || structuredContent ? undefined : { width: 460, breakpoint: 'md' }} padding={0}>
+      <AppShell header={{ height: 54 }} navbar={dashboardOpen || serverOpen || locationsOpen || balanceOpen ? undefined : { width: 300, breakpoint: 'sm' }} aside={dashboardOpen || serverOpen || locationsOpen || balanceOpen || structuredContent ? undefined : { width: 460, breakpoint: 'md' }} padding={0}>
         <AppShell.Header className="topbar">
           <Group h="100%" px="md" justify="space-between">
             <Group gap="sm" className="brandButton" onClick={openDashboard}>
@@ -762,7 +808,8 @@ export default function App() {
               {!dashboardOpen && doc.parseError && <Badge color="red" variant="light">YAML parse error</Badge>}
             </Group>
             <Group gap="xs">
-              {!dashboardOpen && !serverOpen && <>
+              <Button size="xs" variant={balanceOpen ? 'filled' : 'subtle'} leftSection={<IconScale size={16} />} onClick={openBalance}>Balance</Button>
+              {!dashboardOpen && !serverOpen && !locationsOpen && !balanceOpen && <>
               {showGitButton && <Button size="xs" variant="light" onClick={() => { setGitOpen(true); void loadGitStatus(); }}>Git{gitStatus?.dirtyFiles?.length ? ` ${gitStatus.dirtyFiles.length}` : ''}</Button>}
               <Tooltip label="Validate"><ActionIcon variant="subtle" onClick={validate}><IconCircleCheck size={18} /></ActionIcon></Tooltip>
               <Tooltip label={changedCount > 1 ? `Save ${changedCount} drafts` : 'Save draft'}><ActionIcon variant="subtle" disabled={!canEdit} onClick={saveDraft}><IconDeviceFloppy size={18} /></ActionIcon></Tooltip>
@@ -779,7 +826,7 @@ export default function App() {
           </Group>
         </AppShell.Header>
 
-        {!dashboardOpen && !serverOpen && <AppShell.Navbar className="sidebar">
+        {!dashboardOpen && !serverOpen && !locationsOpen && !balanceOpen && <AppShell.Navbar className="sidebar">
           <Stack gap="xs" p="sm">
             <Select value={selectedType} onChange={(value) => { void openContentType(value || 'quests'); }} data={typeOptions(types)} />
             <TextInput leftSection={<IconSearch size={16} />} placeholder="Search content" value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
@@ -802,8 +849,12 @@ export default function App() {
         <AppShell.Main className="workspace">
           {serverOpen
             ? <ServerControlPage />
+            : locationsOpen
+            ? <NamedLocationsWorkspace canEdit={canEdit} worlds={assets.worlds} />
+            : balanceOpen
+            ? <BalanceWorkspace canEdit={canEdit} contentAccess={{ load: loadSecondaryContent, update: updateSecondaryContent }} overlays={changedBuffers.map(({ type, path, yaml, baseYaml }) => ({ type, path, yaml, baseYaml }))} />
             : dashboardOpen
-            ? <Dashboard types={types} onOpenType={openContentType} onOpenServer={openServer} />
+            ? <Dashboard types={types} onOpenType={openContentType} onOpenServer={openServer} onOpenLocations={openLocations} />
             : <>
                 {structuredContent && currentMessages.length > 0 && (
                   <Box p="md" pb={0}>
@@ -818,7 +869,7 @@ export default function App() {
               </>}
         </AppShell.Main>
 
-        {!dashboardOpen && !serverOpen && !structuredContent && <AppShell.Aside className="inspector">
+        {!dashboardOpen && !serverOpen && !locationsOpen && !balanceOpen && !structuredContent && <AppShell.Aside className="inspector">
           <Tabs value={editableVisual ? asideTab : 'catalog'} onChange={(value) => setAsideTab(value || 'inspect')} h="100%">
             <Tabs.List>
               {editableVisual && <Tabs.Tab value="inspect" leftSection={<IconSettings size={15} />}>Inspect</Tabs.Tab>}
@@ -848,9 +899,14 @@ export default function App() {
             </Tabs.Panel>
           </Tabs>
         </AppShell.Aside>}
-        <NewContentModal opened={newOpen} onClose={() => setNewOpen(false)} selectedType={selectedType} onCreate={(path) => {
+        <NewContentModal opened={newOpen} onClose={() => setNewOpen(false)} selectedType={selectedType} assets={assets}
+          existingEvents={selectedType === 'events'
+            ? [...items.filter((item) => item.type === 'events').map((item) => item.id),
+              ...Object.values(buffers).filter((buffer) => buffer.type === 'events').map((buffer) => eventIdFromPath(buffer.path))]
+            : []}
+          onCreate={(path, generatedYaml) => {
           const contentPath = normalizeNewContentPath(selectedType, path);
-          const nextYaml = starterYaml(selectedType, contentPath, catalog);
+          const nextYaml = generatedYaml ?? starterYaml(selectedType, contentPath, catalog);
           setNewOpen(false);
           setSelectedPath(contentPath);
           setYaml(nextYaml);
@@ -955,13 +1011,36 @@ export default function App() {
   );
 }
 
-function NewContentModal({ opened, onClose, selectedType, onCreate }: { opened: boolean; onClose: () => void; selectedType: string; onCreate: (path: string) => void }) {
+function eventIdFromPath(path: string) {
+  return path.split(/[\\/]/).at(-1)?.replace(/\.ya?ml$/i, '') ?? '';
+}
+
+function NewContentModal({ opened, onClose, selectedType, assets, existingEvents, onCreate }: {
+  opened: boolean; onClose: () => void; selectedType: string; assets: AssetCatalog; existingEvents: string[];
+  onCreate: (path: string, generatedYaml?: string) => void;
+}) {
   const [path, setPath] = useState('');
+  const [template, setTemplate] = useState('blank');
+  const isEvent = selectedType === 'events';
+  const timedDefense = isEvent && template === 'defense';
+  const normalizedPath = path.trim() ? normalizeNewContentPath(selectedType, path) : '';
+  const eventId = eventIdFromPath(normalizedPath);
+  const pathError = isEvent && normalizedPath && !/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.ya?ml$/i.test(normalizedPath)
+    ? 'Use letters, numbers, underscores or hyphens, with optional folders.'
+    : isEvent && eventId && existingEvents.some((id) => id.toLowerCase() === eventId.toLowerCase())
+      ? 'An event with this ID already exists.' : undefined;
   return (
-    <Modal opened={opened} onClose={onClose} title="New content">
+    <Modal opened={opened} onClose={onClose} title={isEvent ? 'New event' : 'New content'} size={timedDefense ? 'xl' : 'md'}>
       <Stack>
-        <TextInput label="Path / ID" value={path} onChange={(event) => setPath(event.currentTarget.value)} placeholder={newContentPlaceholder(selectedType)} />
-        <Button onClick={() => onCreate(path)} disabled={!path.trim()}>Create draft</Button>
+        {isEvent && <Select label="Start from" data={[{ value: 'blank', label: 'Blank event' },
+          { value: 'defense', label: 'Timed defense' }]} value={template}
+          onChange={(value) => setTemplate(value ?? 'blank')} allowDeselect={false} />}
+        <TextInput label="Path / ID" value={path} onChange={(event) => setPath(event.currentTarget.value)}
+          error={pathError} placeholder={newContentPlaceholder(selectedType)} />
+        {timedDefense
+          ? <TimedDefenseWizard assets={assets} path={normalizedPath} pathError={pathError}
+              onCreate={(yaml) => onCreate(normalizedPath, yaml)} />
+          : <Button onClick={() => onCreate(path)} disabled={!path.trim() || Boolean(pathError)}>Create draft</Button>}
       </Stack>
     </Modal>
   );

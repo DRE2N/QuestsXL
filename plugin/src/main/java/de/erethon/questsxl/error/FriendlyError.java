@@ -114,7 +114,6 @@ public class FriendlyError {
 
         stacktrace = hoverMessage.toString();
         consoleStackPreview = consoleMessage.toString();
-        logToConsole();
         return this;
     }
 

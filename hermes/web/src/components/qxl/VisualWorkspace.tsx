@@ -10,6 +10,8 @@ import { StructuredContentWorkspace } from '../StructuredContentEditor';
 import { DialogueWorkspace } from '../dialogue/DialogueWorkspace';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 import { TranslationWorkspace } from '../translations/TranslationWorkspace';
+import { EventDryRun } from '../events/EventDryRun';
+import { EventRunInspector } from '../events/EventRunInspector';
 
 type SecondaryContentAccess = {
   load: (type: string, path: string) => Promise<{ yaml: string; baseYaml: string; path: string; type: string }>;
@@ -37,7 +39,7 @@ export function VisualWorkspace({ doc, selectedPath, selectedItem, selection, on
   onChecks: (checks: Array<{ title?: string; message: string; location?: string; hint?: string; stacktrace?: string; stackPreview?: string }>) => void;
 }) {
   if (selectedType === 'dialogues') {
-    return <DialogueWorkspace selectedPath={selectedPath} yaml={yaml} catalog={catalog} assets={assets} disabled={!canEdit} onYamlChange={onYamlChange} />;
+    return <DialogueWorkspace key={selectedPath} selectedPath={selectedPath} yaml={yaml} catalog={catalog} assets={assets} disabled={!canEdit} onYamlChange={onYamlChange} />;
   }
   if (selectedType === 'aetherMobs') {
     return <AetherMobWorkspace selectedPath={selectedPath} yaml={yaml} catalog={catalog} assets={assets} disabled={!canEdit} onYamlChange={onYamlChange} />;
@@ -58,6 +60,8 @@ export function VisualWorkspace({ doc, selectedPath, selectedItem, selection, on
     return <StructuredContentWorkspace selectedType={selectedType} selectedPath={selectedPath} yaml={yaml} assets={assets} onChange={onYamlChange} disabled={!canEdit} />;
   }
   const questLike = ['quests', 'events', 'macros', 'periodicQuests', 'globalObjectives'].includes(doc.type);
+  const isEvent = selectedType === 'events';
+  const eventId = selectedItem?.id ?? selectedPath.split('/').at(-1)?.replace(/\.ya?ml$/i, '') ?? '';
   return (
     <Box p="lg">
       <Group justify="space-between" mb="md">
@@ -71,10 +75,12 @@ export function VisualWorkspace({ doc, selectedPath, selectedItem, selection, on
           {canEdit && doc.type === 'interactions' && <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={onAddInteraction}>Interaction</Button>}
         </Group>
       </Group>
-      <Tabs defaultValue="editor" className="centerTabs">
+      <Tabs defaultValue="editor" className="centerTabs" keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="editor">Editor</Tabs.Tab>
           <Tabs.Tab value="yaml">Raw YAML</Tabs.Tab>
+          {isEvent && <Tabs.Tab value="preview">Dry run</Tabs.Tab>}
+          {isEvent && canEdit && <Tabs.Tab value="run">Live run</Tabs.Tab>}
         </Tabs.List>
         <Tabs.Panel value="editor" pt="md">
           <ScrollArea h="calc(100vh - 150px)">
@@ -125,6 +131,12 @@ export function VisualWorkspace({ doc, selectedPath, selectedItem, selection, on
             <RawYamlEditor value={yaml} onChange={onYamlChange} minRows={32} disabled={!canEdit} />
           </ScrollArea>
         </Tabs.Panel>
+        {isEvent && <Tabs.Panel value="preview" pt="md">
+          <ScrollArea h="calc(100vh - 150px)"><EventDryRun path={selectedPath} yaml={yaml} /></ScrollArea>
+        </Tabs.Panel>}
+        {isEvent && canEdit && <Tabs.Panel value="run" pt="md">
+          <ScrollArea h="calc(100vh - 150px)"><EventRunInspector key={eventId} eventId={eventId} /></ScrollArea>
+        </Tabs.Panel>}
       </Tabs>
     </Box>
   );

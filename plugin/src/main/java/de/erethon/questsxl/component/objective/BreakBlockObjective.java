@@ -24,7 +24,8 @@ import java.util.Set;
         shortExample = "break_block: block=erethon:fancy_block,minecraft:stone,minecraft:dirt",
         longExample = {
                 "break_block:",
-                "  block: 'erethon:fancy_block,minecraft:stone'"
+                "  block: 'erethon:fancy_block,minecraft:stone'",
+                "  allowPlayerPlaced: false"
         }
 )
 public class BreakBlockObjective extends QBaseObjective<BlockBreakEvent> {
@@ -33,6 +34,9 @@ public class BreakBlockObjective extends QBaseObjective<BlockBreakEvent> {
 
     @QParamDoc(name = "block", description = "The Hephaestus ID(s) of the block(s) that need to be broken (comma-separated for multiple types).", required = true)
     private final Set<Identifier> blockIds = new HashSet<>();
+
+    @QParamDoc(name = "allowPlayerPlaced", description = "Whether blocks placed by players may count toward this objective.", def = "false")
+    private boolean allowPlayerPlaced;
 
     @Override
     protected QTranslatable getDefaultDisplayText(Player player) {
@@ -54,7 +58,7 @@ public class BreakBlockObjective extends QBaseObjective<BlockBreakEvent> {
         if (blockIds.isEmpty()) {
             return;
         }
-        if (plugin.getPlayerPlacedBlockTracker().isPlayerPlaced(event.getBlock())) {
+        if (!allowPlayerPlaced && plugin.getPlayerPlacedBlockTracker().isPlayerPlaced(event.getBlock())) {
             return;
         }
 
@@ -80,10 +84,8 @@ public class BreakBlockObjective extends QBaseObjective<BlockBreakEvent> {
     @Override
     public void load(QConfig cfg) {
         super.load(cfg);
-        String blockStr = cfg.getString("block");
-        String[] configuredBlocks = blockStr != null
-                ? blockStr.split(",")
-                : cfg.getStringArray("block", new String[0]);
+        String[] configuredBlocks = cfg.getStringArray("block", new String[0]);
+        allowPlayerPlaced = cfg.getBoolean("allowPlayerPlaced", false);
         if (configuredBlocks.length == 0) {
             return;
         }

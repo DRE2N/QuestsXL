@@ -1,0 +1,89 @@
+version: 1
+profiles:
+  level_1:
+    label: Level 1
+    level: 1
+    pvp:
+      caster:
+        attributes:
+          minecraft:advantage_physical: 10
+          minecraft:advantage_magical: 10
+          minecraft:stat_healingpower: 10
+          minecraft:stat_healing_power: 10
+          minecraft:max_health: 100
+      target:
+        attributes:
+          minecraft:max_health: 100
+          minecraft:resistance_physical: 5
+          minecraft:resistance_magical: 5
+    pve:
+      caster:
+        attributes:
+          minecraft:advantage_physical: 10
+          minecraft:advantage_magical: 10
+          minecraft:stat_healingpower: 10
+          minecraft:stat_healing_power: 10
+          minecraft:max_health: 100
+      target:
+        attributes:
+          minecraft:max_health: 35
+          minecraft:resistance_physical: 2
+          minecraft:resistance_magical: 2
+  level_10:
+    label: Level 10
+    level: 10
+    pvp:
+      caster:
+        attributes:
+          minecraft:advantage_physical: 80
+          minecraft:advantage_magical: 80
+          minecraft:stat_healingpower: 80
+          minecraft:stat_healing_power: 80
+          minecraft:max_health: 600
+      target:
+        attributes:
+          minecraft:max_health: 600
+          minecraft:resistance_physical: 50
+          minecraft:resistance_magical: 50
+    pve:
+      caster:
+        attributes:
+          minecraft:advantage_physical: 80
+          minecraft:advantage_magical: 80
+          minecraft:stat_healingpower: 80
+          minecraft:stat_healing_power: 80
+          minecraft:max_health: 600
+      target:
+        attributes:
+          minecraft:max_health: 650
+          minecraft:resistance_physical: 35
+          minecraft:resistance_magical: 35
+  level_20:
+    label: Level 20
+    level: 20
+    pvp:
+      caster:
+        attributes:
+          minecraft:advantage_physical: 220
+          minecraft:advantage_magical: 220
+          minecraft:stat_healingpower: 220
+          minecraft:stat_healing_power: 220
+          minecraft:max_health: 1800
+      target:
+        attributes:
+          minecraft:max_health: 1800
+          minecraft:resistance_physical: 160
+          minecraft:resistance_magical: 160
+    pve:
+      caster:
+        attributes:
+          minecraft:advantage_physical: 220
+          minecraft:advantage_magical: 220
+          minecraft:stat_healingpower: 220
+          minecraft:stat_healing_power: 220
+          minecraft:max_health: 1800
+      target:
+        attributes:
+          minecraft:max_health: 1900
+          minecraft:resistance_physical: 120
+          minecraft:resistance_magical: 120

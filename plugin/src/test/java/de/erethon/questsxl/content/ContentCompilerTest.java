@@ -1,6 +1,7 @@
 package de.erethon.questsxl.content;
 
 import de.erethon.questsxl.common.doc.QParamDoc;
+import de.erethon.questsxl.common.script.QLocation;
 import org.junit.jupiter.api.Test;
 
 import java.util.List;
@@ -41,6 +42,30 @@ class ContentCompilerTest {
         assertTrue(result.diagnostics().stream().anyMatch(d -> d.code().equals("QXL-UNRESOLVED-REFERENCE")
                 && d.path().equals("stages.0.event")));
         assertTrue(result.snapshot().isPresent(), "Semantic errors should retain a loadable candidate snapshot");
+    }
+
+    @Test
+    void validatesEventLifecycleSlots() {
+        ContentValidatorRegistry registry = new ContentValidatorRegistry();
+        registry.registerComponent(new ComponentDescriptor("message", List.of()));
+        var compiler = new ContentCompiler(registry);
+
+        ContentCompilation result = compiler.compile(List.of(source(ContentKind.EVENT, "event", "events/event.yml", """
+                startConditions:
+                  invalid_condition: {}
+                onUpdate:
+                  invalid_update: {}
+                onFinish:
+                  message: {}
+                onFail:
+                  invalid_failure: {}
+                stages:
+                  0: {}
+                """)));
+
+        assertEquals(List.of("startConditions.invalid_condition", "onUpdate.invalid_update", "onFail.invalid_failure"),
+                result.diagnostics().stream().filter(d -> d.code().equals("QXL-UNKNOWN-COMPONENT"))
+                        .map(ContentDiagnostic::path).toList());
     }
 
     @Test
@@ -159,6 +184,26 @@ class ContentCompilerTest {
                 "events/legacy.yml", "stages: {0: {}}\nonStart: {spawn: {type: spawn_mob, id: bandit}}\n")));
         assertTrue(modern.valid(), () -> modern.diagnostics().toString());
         assertTrue(legacy.valid(), () -> legacy.diagnostics().toString());
+    }
+
+    @Test
+    void namedLocationReferenceSatisfiesLocationShapeValidation() {
+        ContentValidatorRegistry registry = new ContentValidatorRegistry();
+        registry.registerComponent(new ComponentDescriptor("location_probe",
+                ComponentValidationIntrospector.validators(LocationProbe.class)));
+        ContentCompilation result = new ContentCompiler(registry).compile(List.of(source(ContentKind.EVENT,
+                "named", "events/named.yml", """
+                        stages:
+                          0:
+                            onStart:
+                              place:
+                                type: location_probe
+                                location:
+                                  ref: event.named.center
+                        """)));
+
+        assertTrue(result.valid(), () -> result.diagnostics().toString());
+        assertTrue(result.diagnostics().stream().noneMatch(value -> value.code().equals("QXL-INVALID-LOCATION")));
     }
 
     @Test
@@ -290,6 +335,11 @@ class ContentCompilerTest {
     private static final class AliasedParameterProbe {
         @QParamDoc(name = "mob", description = "Mob ID", required = true)
         String mob;
+    }
+
+    private static final class LocationProbe {
+        @QParamDoc(name = "location")
+        private QLocation location;
     }
 
     private enum ProbeMode { FAST, SLOW }

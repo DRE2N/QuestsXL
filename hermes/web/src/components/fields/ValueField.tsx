@@ -132,6 +132,7 @@ function DurationField({ label, value, description, error, disabled, baseUnit, v
 
 function LocationField({ label, value, description, error, disabled, assets, onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; assets: AssetCatalog; onChange: (value: unknown) => void }) {
   const current = parseLocationValue(value);
+  const mode = current.ref != null ? 'named' : 'inline';
   const worldKey = current.w != null ? 'w' : current.world != null ? 'world' : 'w';
   const update = (patch: Record<string, unknown>) => onChange({ ...current, ...patch });
   const worldValue = current[worldKey] ?? 'Erethon';
@@ -140,6 +141,25 @@ function LocationField({ label, value, description, error, disabled, assets, onC
       <Text fw={600} size="sm">{label}</Text>
       {description && <Text size="xs" c="dimmed">{description}</Text>}
       {error && <Text size="xs" c="red">{error}</Text>}
+      <SegmentedControl
+        fullWidth
+        value={mode}
+        disabled={disabled}
+        data={[{ value: 'named', label: 'Named location' }, { value: 'inline', label: 'Inline coordinates' }]}
+        onChange={(next) => onChange(next === 'named' ? { ref: '' } : { w: 'Erethon', x: 0, y: 0, z: 0 })}
+      />
+      {mode === 'named' ? (
+        <>
+          <PickerField label="ref" value={current.ref} disabled={disabled} options={assets.namedLocations || []} fallbackPlaceholder="event.example.center" onChange={(next) => update({ ref: next })} />
+          <Text size="xs" c="dimmed">Optional offsets are applied relative to the stored location.</Text>
+          <Group grow align="start">
+            <NumberInput label="x offset" value={Number(current.x ?? 0)} disabled={disabled} onChange={(next) => update({ x: Number(next || 0) })} />
+            <NumberInput label="y offset" value={Number(current.y ?? 0)} disabled={disabled} onChange={(next) => update({ y: Number(next || 0) })} />
+            <NumberInput label="z offset" value={Number(current.z ?? 0)} disabled={disabled} onChange={(next) => update({ z: Number(next || 0) })} />
+          </Group>
+        </>
+      ) : (
+      <>
       <PickerField label={worldKey} value={worldValue} disabled={disabled} options={assets.worlds} fallbackPlaceholder="Erethon" onChange={(next) => update({ [worldKey]: next || 'Erethon' })} />
       <Group grow align="start">
         <CoordinateField label="x" parts={coordinateParts(current.x)} disabled={disabled} onChange={(next) => update({ x: serializeCoordinate(next) })} />
@@ -150,6 +170,8 @@ function LocationField({ label, value, description, error, disabled, assets, onC
         <NumberInput label="randomxz" value={Number(current.randomxz ?? 0)} disabled={disabled} onChange={(next) => update({ randomxz: Number(next || 0) })} />
         <NumberInput label="randomy" value={Number(current.randomy ?? 0)} disabled={disabled} onChange={(next) => update({ randomy: Number(next || 0) })} />
       </Group>
+      </>
+      )}
     </Paper>
   );
 }
@@ -463,7 +485,7 @@ function JsonTextField({ label, value, description, error, disabled, onChange }:
 }
 
 function emptyAssets(): AssetCatalog {
-  return { quests: [], events: [], items: [], blocks: [], hephaestusShops: [], mobs: [], dialogues: [], hecateClasses: [], hecateTraitlines: [], spellbookSpells: [], spellbookTraits: [], spellbookEffects: [], entityTypes: [], worlds: [], materials: [], attributes: [] };
+  return { quests: [], events: [], items: [], blocks: [], hephaestusShops: [], mobs: [], dialogues: [], hecateClasses: [], hecateTraitlines: [], spellbookSpells: [], spellbookTraits: [], spellbookEffects: [], entityTypes: [], worlds: [], namedLocations: [], materials: [], attributes: [] };
 }
 
 function defaultDisplayValue(param?: ComponentParam) {

@@ -38,7 +38,12 @@ public class AddEventParticipationAction extends QBaseAction {
         } else {
             throw new IllegalArgumentException("No event ID specified and no parent event found.");
         }
-        execute(quester, (QPlayer player) -> event.participate(player, amount));
+        if (event == null) throw new IllegalArgumentException("Unknown event " + id);
+        if (quester instanceof QEvent source) {
+            source.getActionContributors().forEach(player -> event.participate(player, amount));
+        } else {
+            execute(quester, player -> event.participate(player, amount));
+        }
         onFinish(quester);
     }
 

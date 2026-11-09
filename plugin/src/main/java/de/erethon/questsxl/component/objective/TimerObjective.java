@@ -8,6 +8,7 @@ import de.erethon.questsxl.common.script.QTranslatable;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
 import de.erethon.questsxl.common.script.VariableProvider;
+import de.erethon.questsxl.error.FriendlyError;
 import de.erethon.questsxl.livingworld.QEvent;
 import de.erethon.questsxl.player.QPlayer;
 import net.kyori.adventure.text.Component;
@@ -83,29 +84,15 @@ public class TimerObjective extends QBaseObjective implements VariableProvider {
     }
 
     @Override
-    public void check(ActiveObjective activeObjective, Event event) {
-        Set<ActiveObjective> activeObjectives = activeObjective.getHolder().getCurrentObjectives();
-        boolean allOthersCompleted = true;
-        for (ActiveObjective ao : activeObjectives) {
-            if (ao != activeObjective && (!ao.isCompleted() && (!ao.getObjective().isPersistent() || !ao.getObjective().isOptional()))) {
-                allOthersCompleted = false;
-                break;
-            }
-        }
-        if (allOthersCompleted) {
-            {
-                activeObjective.getRuntimeScope().close();
-                for (QAction action : completeActions) {
-                    if (activeObjective.getHolder() instanceof QEvent qEvent) {
-                        action.play(qEvent);
-                    }
-                    if (activeObjective.getHolder() instanceof QPlayer qPlayer) {
-                        action.play(qPlayer);
-                    }
-                }
-            }
-            checkCompletion(activeObjective, this);
-        }
+    public void check(ActiveObjective active, Event event) {
+    }
+
+    public void completeDeadline(ActiveObjective active) {
+        if (!active.isRunning() || active.isCompleted()) return;
+        active.setCompleted(true);
+        active.saveToDatabase();
+        runActions(active, completeActions);
+        plugin.getObjectiveEventManager().unregister(active);
     }
 
     /** Exposes %seconds_left% to child actions. */
@@ -126,19 +113,45 @@ public class TimerObjective extends QBaseObjective implements VariableProvider {
     }
 
     private void schedule(ActiveObjective active) {
-        var holder = active.getHolder();
         TimerState state = active.state(STATE);
         active.getRuntimeScope().repeating(() -> {
-            if (state.secondsLeft <= 0) {
-                for (QAction action : expireActions) {
-                    if (holder instanceof QEvent qEvent) action.play(qEvent);
-                    if (holder instanceof QPlayer qPlayer) action.play(qPlayer);
-                }
-                active.getRuntimeScope().close();
+            if (--state.secondsLeft <= 0) {
+                state.secondsLeft = 0;
+                expire(active);
             } else {
-                state.secondsLeft--;
+                active.saveToDatabase();
             }
-        }, 0L, 20L);
+        }, 20L, 20L);
+    }
+
+    private void expire(ActiveObjective active) {
+        var holder = active.getHolder();
+        try {
+            runActions(active, expireActions);
+        } finally {
+            if (active.isRunning()) {
+                holder.removeObjective(active);
+                if (!isOptional() && active.getStage() != null && active.getStage().isCurrent(holder)) {
+                    if (holder instanceof QEvent event) event.stop(true);
+                    if (holder instanceof QPlayer player && active.getStage().getQuest() != null) {
+                        player.removeQuest(active.getStage().getQuest());
+                    }
+                }
+            }
+        }
+    }
+
+    private void runActions(ActiveObjective active, Set<QAction> actions) {
+        if (!(active.getHolder() instanceof Quester quester)) return;
+        for (QAction action : actions) {
+            if (!active.isRunning()) break;
+            try {
+                action.play(quester);
+            } catch (RuntimeException exception) {
+                plugin.addRuntimeError(new FriendlyError(active.getComponentPath(),
+                        "Failed to execute timer action", exception.getMessage(), "").addStacktrace(exception.getStackTrace()));
+            }
+        }
     }
 
     private int secondsFor(Object quester) {

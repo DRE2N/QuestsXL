@@ -6,7 +6,6 @@ import de.erethon.questsxl.common.script.QConfig;
 import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.Quester;
-import org.bukkit.scheduler.BukkitRunnable;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -39,16 +38,22 @@ public class DelayAction extends QBaseAction {
         ExecutionContext ctx = ExecutionContext.current();
         final long delay = ctx != null ? ctx.resolveLong(rawDelay) : parseLong(rawDelay);
         List<QAction> tmp = new ArrayList<>(actions);
-        BukkitRunnable runnable = new BukkitRunnable() {
-            @Override
-            public void run() {
+        var event = eventContext(quester);
+        var scope = event == null ? null : event.getStageTasks();
+        if (event != null && (scope == null || scope.isClosed())) return;
+        var variables = ExecutionContext.snapshotVariables();
+        Runnable delayed = () -> {
+            try (var frame = ExecutionContext.rebind(quester, this)) {
+                ExecutionContext.publishVariables(variables);
                 for (QAction action : tmp) {
+                    if (scope != null && scope.isClosed()) return;
                     action.play(quester);
                 }
-                onFinish(quester);
+                if (scope == null || !scope.isClosed()) onFinish(quester);
             }
         };
-        runnable.runTaskLater(plugin, delay * 20);
+        if (scope == null) plugin.getServer().getScheduler().runTaskLater(plugin, delayed, Math.max(0, delay) * 20);
+        else scope.later(delayed, Math.max(0, delay) * 20);
     }
 
     private static long parseLong(String s) {

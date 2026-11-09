@@ -1,8 +1,6 @@
 package de.erethon.questsxl;
 
 import com.sk89q.worldedit.bukkit.WorldEditPlugin;
-import de.erethon.aergia.Aergia;
-import de.erethon.bedrock.chat.MessageUtil;
 import de.erethon.bedrock.compatibility.Internals;
 import de.erethon.bedrock.database.BedrockDBConnection;
 import de.erethon.bedrock.plugin.EPlugin;
@@ -12,6 +10,7 @@ import de.erethon.hephaestus.blocks.HBlockLibrary;
 import de.erethon.hephaestus.items.HItemLibrary;
 import de.erethon.hephaestus.jobs.JobDatabaseManager;
 import de.erethon.questsxl.animation.AnimationManager;
+import de.erethon.questsxl.animation.CutsceneRecovery;
 import de.erethon.questsxl.command.QCommandCache;
 import de.erethon.questsxl.common.CommonMessages;
 import de.erethon.questsxl.common.script.MacroRegistry;
@@ -24,6 +23,9 @@ import de.erethon.questsxl.common.data.QDatabaseManager;
 import de.erethon.questsxl.dialogue.QDialogueManager;
 import de.erethon.questsxl.error.FriendlyError;
 import de.erethon.questsxl.global.GlobalObjectives;
+import de.erethon.questsxl.integration.AergiaIntegration;
+import de.erethon.questsxl.location.NamedLocationChangedEvent;
+import de.erethon.questsxl.location.NamedLocationRegistry;
 import de.erethon.questsxl.livingworld.instancing.BlockCollectionManager;
 import de.erethon.questsxl.livingworld.instancing.InstanceManager;
 import de.erethon.questsxl.livingworld.instancing.apartment.ApartmentService;
@@ -45,12 +47,12 @@ import de.erethon.questsxl.quest.QuestManager;
 import de.erethon.questsxl.livingworld.region.QRegionManager;
 import de.erethon.questsxl.livingworld.region.RegionInstanceService;
 import de.erethon.questsxl.livingworld.respawn.RespawnPointManager;
-import de.erethon.questsxl.scoreboard.QuestScoreboardLines;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.HandlerList;
+import org.bukkit.plugin.Plugin;
 import org.jetbrains.annotations.Contract;
 import org.jetbrains.annotations.NotNull;
 
@@ -78,6 +80,7 @@ public final class QuestsXL extends EPlugin {
     public static File RESPAWNS;
     public static File EXPLORABLES;
     public static File EXPLORATION_SETS;
+    public static File LOCATIONS;
     public static File GLOBAL_OBJ;
     public static File IBCS;
     public static File SCHEMATICS;
@@ -95,6 +98,8 @@ public final class QuestsXL extends EPlugin {
     private QEventManager eventManager;
     private QRegionManager regionManager;
     private AnimationManager animationManager;
+    private CutsceneRecovery cutsceneRecovery;
+    private boolean cutsceneRecoveryRegistered;
     private BlockCollectionManager blockCollectionManager;
     private InstanceManager instanceManager;
     private ApartmentService apartmentService;
@@ -110,8 +115,9 @@ public final class QuestsXL extends EPlugin {
     private LootChestManager lootChestManager;
     private InteractionManager interactionManager;
     private PeriodicQuestManager periodicQuestManager;
+    private NamedLocationRegistry namedLocationRegistry;
 
-    private QuestScoreboardLines scoreboardLines;
+    private Object aergiaScoreboardHandle;
 
     private final Map<String, Integer> scores = new HashMap<>();
     private final List<FriendlyError> errors = new ArrayList<>();
@@ -121,7 +127,7 @@ public final class QuestsXL extends EPlugin {
     private volatile boolean coreLoaded = false;
     private volatile de.erethon.questsxl.content.ContentSnapshot activeContentSnapshot;
 
-    private Aergia aergia;
+    private Plugin aergia;
 
     private WorldEditPlugin worldEditPlugin;
     private Hephaestus hephaestus;
@@ -155,11 +161,17 @@ public final class QuestsXL extends EPlugin {
     private void enableSafely() {
         super.onEnable();
         plugin = this;
+        ensureCutsceneRecovery();
         ensureConfigDefaults();
         getServer().getPluginManager().registerEvents(new PluginListener(), this);
         // Check for dependencies
-        if (getServer().getPluginManager().getPlugin("Aergia") != null) {
-            aergia = (Aergia) getServer().getPluginManager().getPlugin("Aergia");
+        Plugin installedAergia = getServer().getPluginManager().getPlugin("Aergia");
+        if (installedAergia != null) {
+            if (installedAergia.isEnabled()) {
+                aergia = installedAergia;
+            } else {
+                getLogger().warning("Aergia is installed but unavailable. QuestsXL will continue without quest scoreboard integration.");
+            }
         }
         if (getServer().getPluginManager().getPlugin("Hephaestus") != null) {
             hephaestus = (Hephaestus) getServer().getPluginManager().getPlugin("Hephaestus");
@@ -185,6 +197,7 @@ public final class QuestsXL extends EPlugin {
         initFile(RESPAWNS = new File(getDataFolder(), "respawnPoints.yml"));
         initFile(EXPLORABLES = new File(getDataFolder(), "explorables.yml"));
         initFile(EXPLORATION_SETS = new File(getDataFolder(), "explorationSets.yml"));
+        initFile(LOCATIONS = new File(getDataFolder(), "locations.yml"));
         initFile(GLOBAL_OBJ = new File(getDataFolder(), "globalObjectives.yml"));
         initFile(PERIODIC_QUESTS = new File(getDataFolder(), "periodicQuests.yml"));
         YamlConfiguration environmentConfig = YamlConfiguration.loadConfiguration(new File(Bukkit.getWorldContainer(), "environment.yml"));
@@ -194,9 +207,13 @@ public final class QuestsXL extends EPlugin {
                     environmentConfig.getString("dbPassword"),
                     "org.postgresql.ds.PGSimpleDataSource");
             databaseManager = new QDatabaseManager(connection);
+            databaseManager.getInitializationFuture().join();
         } catch (Exception exception) {
             throw new IllegalStateException("Failed to connect to the QuestsXL database", exception);
         }
+        namedLocationRegistry = new NamedLocationRegistry(LOCATIONS, getLogger()::warning,
+                (locationId, deleted) -> getServer().getPluginManager().callEvent(
+                        new NamedLocationChangedEvent(locationId, deleted, !Bukkit.isPrimaryThread())));
         exploration = new Exploration();
     }
 
@@ -263,6 +280,9 @@ public final class QuestsXL extends EPlugin {
     }
 
     private void activateCore(de.erethon.questsxl.content.ContentSnapshot snapshot) {
+        ensureCutsceneRecovery();
+        namedLocationRegistry.reload();
+        namedLocationRegistry.clearReferences();
         // Load global macros first — quests and events will use them during load
         macroRegistry = new MacroRegistry();
         macroRegistry.loadFromDirectory(MACROS);
@@ -300,7 +320,6 @@ public final class QuestsXL extends EPlugin {
             globalObjectives = new GlobalObjectives(GLOBAL_OBJ);
         } catch (Exception e) {
             errors.add(new FriendlyError("Global", "Failed to load global objectives", e.getMessage(), "Schaue im Stacktrace nach dem Fehler.").addStacktrace(e.getStackTrace()));
-            MessageUtil.broadcastMessageIf("Errors: " + QuestsXL.get().getErrors().size(), p -> p.hasPermission("qxl.admin.info"));
         }
         commandCache = new QCommandCache(this);
         commandCache.register(this);
@@ -314,11 +333,14 @@ public final class QuestsXL extends EPlugin {
         }
 
         if (isAergiaEnabled()) {
-            if (scoreboardLines != null) {
-                aergia.getEScoreboard().removeScores(scoreboardLines);
+            try {
+                aergiaScoreboardHandle = AergiaIntegration.replaceScoreboard(aergia, aergiaScoreboardHandle);
+            } catch (LinkageError | RuntimeException failure) {
+                aergiaScoreboardHandle = null;
+                getLogger().log(java.util.logging.Level.WARNING,
+                        "Aergia quest scoreboard integration is unavailable. QuestsXL core will continue without it.",
+                        failure);
             }
-            scoreboardLines = new QuestScoreboardLines();
-            aergia.getEScoreboard().addScores(scoreboardLines);
         }
         QuestsXL.log("Loading QComponents...");
         dialogueManager.load();
@@ -366,7 +388,6 @@ public final class QuestsXL extends EPlugin {
             docGen.generate();
         } catch (Exception e) {
             errors.add(new FriendlyError("Docs", "Failed to generate runtime documentation", e.getMessage(), "Schaue im Stacktrace nach dem Fehler.").addStacktrace(e.getStackTrace()));
-            MessageUtil.broadcastMessageIf("Errors: " + QuestsXL.get().getErrors().size(), p -> p.hasPermission("qxl.admin.info"));
         }
         activeContentSnapshot = snapshot;
         coreLoaded = true;
@@ -375,6 +396,9 @@ public final class QuestsXL extends EPlugin {
     @Override
     public void onDisable() {
         coreLoaded = false;
+        if (animationManager != null) {
+            animationManager.shutdown();
+        }
         // Shutdown instance manager
         if (instanceManager != null) {
             instanceManager.shutdown();
@@ -417,6 +441,17 @@ public final class QuestsXL extends EPlugin {
         // remaining delayed actions/cutscenes as part of the same boundary.
         getServer().getScheduler().cancelTasks(this);
         HandlerList.unregisterAll(this);
+        cutsceneRecoveryRegistered = false;
+    }
+
+    private void ensureCutsceneRecovery() {
+        if (cutsceneRecoveryRegistered) return;
+        if (cutsceneRecovery == null) cutsceneRecovery = new CutsceneRecovery(this);
+        getServer().getPluginManager().registerEvents(cutsceneRecovery, this);
+        cutsceneRecoveryRegistered = true;
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            cutsceneRecovery.recover(player);
+        }
     }
 
     public void addScore(String score, int amount) {
@@ -483,6 +518,10 @@ public final class QuestsXL extends EPlugin {
         return animationManager;
     }
 
+    public CutsceneRecovery getCutsceneRecovery() {
+        return cutsceneRecovery;
+    }
+
     public QDialogueManager getDialogueManager() {
         return dialogueManager;
     }
@@ -505,6 +544,10 @@ public final class QuestsXL extends EPlugin {
 
     public QDatabaseManager getDatabaseManager() {
        return databaseManager;
+    }
+
+    public NamedLocationRegistry getNamedLocationRegistry() {
+        return namedLocationRegistry;
     }
 
     public MacroRegistry getMacroRegistry() {
@@ -663,9 +706,6 @@ public final class QuestsXL extends EPlugin {
 
     public void addRuntimeError(FriendlyError error) {
         errors.add(error);
-        for (FriendlyError e : errors) {
-            MessageUtil.broadcastMessageIf(e.getMessage(), p -> p.hasPermission("qxl.admin.info"));
-        }
     }
 
     public void setShowStacktraces(boolean showStacktraces) {

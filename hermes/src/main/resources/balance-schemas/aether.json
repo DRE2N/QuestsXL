@@ -1,0 +1,25 @@
+{
+  "schemaVersion": 1,
+  "plugin": "Aether",
+  "contentTypes": [
+    {
+      "id": "aetherMobs",
+      "label": "Mobs",
+      "kind": "mob",
+      "extractors": ["aether"],
+      "parameters": {
+        "max_health": {"label": "Health", "category": "durability", "unit": "points", "precision": 1, "min": 1},
+        "advantage": {"label": "Advantage", "category": "offense", "unit": "points", "precision": 1},
+        "attack_damage": {"label": "Attack damage", "category": "offense", "unit": "points", "precision": 1, "min": 0},
+        "movement_speed": {"label": "Movement speed", "category": "mobility", "unit": "blocks/tick", "precision": 3, "min": 0},
+        "follow_range": {"label": "Follow range", "category": "range", "unit": "blocks", "precision": 1, "min": 0},
+        "chance": {"label": "Trigger chance", "category": "cadence", "unit": "percent", "precision": 1, "min": 0, "max": 100},
+        "cooldown": {"label": "Cooldown", "category": "cadence", "unit": "ticks", "precision": 0, "min": 0}
+      },
+      "formulas": [
+        {"id": "durability", "expression": "maxHealth", "requires": ["maxHealth"]},
+        {"id": "pressure", "expression": "attackOrAdvantage", "requires": ["attackOrAdvantage"]}
+      ]
+    }
+  ]
+}

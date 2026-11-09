@@ -7,9 +7,67 @@ export type VariableOption = { id: string; token?: string; type?: string; source
 export type ComponentParam = { name: string; required: boolean; defaultValue: string; description: string; javaType: string; editorKind?: EditorKind; slotCategory?: EntryCategory | ''; options?: string[]; optionsSource?: string; baseUnit?: string; supportsVariables?: boolean };
 export type ComponentEntry = { id: string; label: string; description: string; shortExample?: string; longExample?: string[]; params: ComponentParam[]; providedVariables?: VariableOption[] };
 export type Catalog = { actions: ComponentEntry[]; conditions: ComponentEntry[]; objectives: ComponentEntry[]; variables?: { builtins?: VariableOption[] } };
-export type AssetOption = { id: string; label?: string; baseItem?: string; modelKey?: string; tags?: string[]; minecraftTags?: string[]; materials?: string[]; references?: string[]; displayName?: string; displayType?: string; category?: string; version?: number };
+export type AssetOption = { id: string; label?: string; set?: boolean; baseItem?: string; modelKey?: string; tags?: string[]; minecraftTags?: string[]; materials?: string[]; references?: string[]; displayName?: string; displayType?: string; category?: string; version?: number };
 export type DaedalusModelItem = ContentItem & { valid?: boolean; validationMessage?: string; modelName?: string; modelId?: string; loadedId?: string; loadedName?: string; formatVersion?: string; texturesCount?: number; elementsCount?: number; outlinerCount?: number; animationsCount?: number };
-export type AssetCatalog = { quests?: AssetOption[]; events?: AssetOption[]; items: AssetOption[]; blocks?: AssetOption[]; hephaestusUpgrades?: AssetOption[]; hephaestusJobs?: AssetOption[]; hephaestusVanillaRecipes?: AssetOption[]; hephaestusJobRecipes?: AssetOption[]; hephaestusShops?: AssetOption[]; hephaestusRarities?: AssetOption[]; hephaestusUpgradeTypes?: AssetOption[]; mobs: AssetOption[]; dialogues: AssetOption[]; hecateClasses?: AssetOption[]; hecateTraitlines?: AssetOption[]; spellbookSpells?: AssetOption[]; spellbookTraits?: AssetOption[]; spellbookEffects?: AssetOption[]; factionsBuildings?: AssetOption[]; factionsBuildingEffects?: AssetOption[]; factionsResources?: AssetOption[]; factionsPopulationLevels?: AssetOption[]; factionsRegionTypes?: AssetOption[]; factionsBuildingTags?: AssetOption[]; factionsMinecraftTags?: AssetOption[]; factionsAttributes?: AssetOption[]; entityTypes?: AssetOption[]; worlds: AssetOption[]; materials: AssetOption[]; attributes?: AssetOption[]; warnings?: Array<{ source: string; message: string }> };
+export type AssetCatalog = { quests?: AssetOption[]; events?: AssetOption[]; items: AssetOption[]; blocks?: AssetOption[]; hephaestusUpgrades?: AssetOption[]; hephaestusJobs?: AssetOption[]; hephaestusVanillaRecipes?: AssetOption[]; hephaestusJobRecipes?: AssetOption[]; hephaestusShops?: AssetOption[]; hephaestusRarities?: AssetOption[]; hephaestusUpgradeTypes?: AssetOption[]; mobs: AssetOption[]; dialogues: AssetOption[]; hecateClasses?: AssetOption[]; hecateTraitlines?: AssetOption[]; spellbookSpells?: AssetOption[]; spellbookTraits?: AssetOption[]; spellbookEffects?: AssetOption[]; factionsBuildings?: AssetOption[]; factionsBuildingEffects?: AssetOption[]; factionsResources?: AssetOption[]; factionsPopulationLevels?: AssetOption[]; factionsRegionTypes?: AssetOption[]; factionsBuildingTags?: AssetOption[]; factionsMinecraftTags?: AssetOption[]; factionsAttributes?: AssetOption[]; entityTypes?: AssetOption[]; worlds: AssetOption[]; namedLocations?: AssetOption[]; materials: AssetOption[]; attributes?: AssetOption[]; warnings?: Array<{ source: string; message: string }> };
+export type NamedLocation = {
+  id: string;
+  set: boolean;
+  world?: string;
+  x?: number;
+  y?: number;
+  z?: number;
+  yaw?: number;
+  pitch?: number;
+  description?: string;
+  updatedBy?: string;
+  updatedAt?: number;
+  yaml?: string;
+};
+export type BalanceEdit =
+  | { kind: 'yaml'; path: Array<string | number> }
+  | { kind: 'semicolon'; path: Array<string | number>; index: number; token: number }
+  | { kind: 'json'; path: Array<string | number>; jsonPath: Array<string | number> };
+export type BalanceRow = {
+  id: string;
+  plugin: string;
+  type: string;
+  kind: string;
+  path: string;
+  group: string;
+  field: string;
+  label: string;
+  category: string;
+  unit: string;
+  value: number;
+  editable: boolean;
+  modeled?: boolean;
+  side?: 'players' | 'entities';
+  level?: number;
+  attribute?: string;
+  metric?: string;
+  outlier?: boolean;
+  note?: string;
+  edit?: BalanceEdit;
+  derived?: Record<string, number>;
+};
+export type BalanceProfile = { id: string; label: string; level: number; pvp?: Record<string, unknown>; pve?: Record<string, unknown> };
+export type BalanceCatalog = {
+  schemaVersion: number;
+  profiles: BalanceProfile[];
+  contentTypes: Array<{ id: string; label: string; kind: string; plugin: string }>;
+  schemas: Array<Record<string, unknown>>;
+  warnings: Array<{ source: string; message: string }>;
+};
+export type BalanceSnapshot = {
+  profile: BalanceProfile;
+  rows: BalanceRow[];
+  warnings: Array<{ source: string; message: string }>;
+  generatedAt: number;
+  limit?: number;
+  hasMore?: boolean;
+  nextCursor?: string;
+};
 export type Selection = { kind: 'root' } | { kind: 'stage'; id: string } | { kind: 'interaction'; id: string } | { kind: 'entry'; id: string };
 export type QxlEntry = { id: string; key: string; category: EntryCategory; type: string; params: Record<string, unknown>; slots: Record<string, QxlEntry[]>; extras: Record<string, unknown> };
 export type QxlStage = { id: string; conditions: QxlEntry[]; onStart: QxlEntry[]; objectives: QxlEntry[]; onFinish: QxlEntry[]; extras: Record<string, unknown> };

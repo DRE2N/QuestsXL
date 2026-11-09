@@ -364,6 +364,9 @@ public class ExecutionContext {
     }
 
     private void addPlayerBuiltins(QPlayer qp) {
+        // Keep the original placeholder used by older content such as
+        // "auctionhouse %player%" alongside the explicit player_name form.
+        cache.put("player", new QVariable(qp.getName()));
         cache.put("player_name", new QVariable(qp.getName()));
         Player p = qp.getPlayer();
         if (p != null) {

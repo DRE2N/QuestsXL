@@ -63,6 +63,7 @@ public class QxlAssetCatalogService {
         result.put("spellbookEffects", safeAssets("spellbook.effects", () -> spellbookAssets("effects"), catalogWarnings));
         result.put("entityTypes", safeAssets("entityTypes", this::entityTypes, catalogWarnings));
         result.put("worlds", safeAssets("worlds", this::worlds, catalogWarnings));
+        result.put("namedLocations", safeAssets("namedLocations", this::namedLocations, catalogWarnings));
         result.put("materials", safeAssets("materials", this::materials, catalogWarnings));
         result.put("attributes", safeAssets("attributes", this::attributes, catalogWarnings));
         result.put("factionsBuildings", safeAssets("factions.buildings", () -> fileAssets("Factions", "buildings"), catalogWarnings));
@@ -368,6 +369,23 @@ public class QxlAssetCatalogService {
         } catch (Throwable e) {
             return List.of();
         }
+    }
+
+    public List<Map<String, Object>> namedLocations() {
+        return de.erethon.questsxl.QuestsXL.get().getNamedLocationRegistry().getEntries().stream()
+                .map(entry -> {
+                    Map<String, Object> row = new LinkedHashMap<>();
+                    row.put("id", entry.id());
+                    row.put("set", entry.isSet());
+                    entry.resolved().ifPresentOrElse(location -> {
+                        row.put("label", location.description().isBlank()
+                                ? location.id()
+                                : location.id() + " — " + location.description());
+                        row.put("world", location.world());
+                    }, () -> row.put("label", entry.id() + " — not set"));
+                    return row;
+                })
+                .toList();
     }
 
     public List<Map<String, Object>> materials() {

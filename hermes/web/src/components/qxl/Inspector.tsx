@@ -29,7 +29,7 @@ function RootInspector({ doc, catalog, disabled, onMutate, assets, variables }: 
   return (
     <>
       <Text fw={700}>Root metadata</Text>
-      {fields.map((field) => <ValueField key={field} label={field} value={doc.metadata[field]} kind={rootFieldKind(field)} disabled={disabled} assets={assets} variables={variables} onChange={(value) => onMutate((draft) => { draft.metadata[field] = value; })} />)}
+      {fields.map((field) => <ValueField key={field} label={field} value={field === 'giveAllRewards' ? doc.metadata[field] ?? true : doc.metadata[field]} description={field === 'giveAllRewards' ? 'Give every reward tier up to the participation score. Disable this to give only the highest matching tier.' : undefined} kind={rootFieldKind(field)} disabled={disabled} assets={assets} variables={variables} onChange={(value) => onMutate((draft) => { draft.metadata[field] = value; })} />)}
       {slots.map((slot) => (
         <SlotEditor key={slot.name} title={slot.name} category={slot.category} entries={doc.rootSlots[slot.name] || []} catalog={catalog} disabled={disabled} onAdd={(type) => onMutate((draft) => addEntryToRootSlot(draft, slot.name, slot.category, type, catalog))} />
       ))}

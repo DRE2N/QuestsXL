@@ -79,6 +79,17 @@ public class QQuest implements Completable, QComponent {
         }
     }
 
+    public void runStartActions(QPlayer player) {
+        for (QAction action : startActions) {
+            try (var frame = ExecutionContext.rebind(player, this)) {
+                action.play(player);
+            } catch (RuntimeException exception) {
+                QuestsXL.get().addRuntimeError(new FriendlyError("Quest: " + name, "Failed to execute quest start action",
+                        exception.getMessage(), action.getClass().getSimpleName()).addStacktrace(exception.getStackTrace()));
+            }
+        }
+    }
+
     public boolean canStartQuest(QPlayer qPlayer) {
         try (var frame = ExecutionContext.frame(qPlayer, this)) {
             for (QCondition condition : conditions) {

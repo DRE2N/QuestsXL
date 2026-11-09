@@ -7,7 +7,7 @@ import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.Quester;
 import de.erethon.questsxl.error.FriendlyError;
-import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.scheduler.BukkitTask;
 import de.erethon.questsxl.common.ObjectiveHolder;
 import de.erethon.questsxl.runtime.ComponentStateStore;
 import de.erethon.questsxl.runtime.RuntimeScope;
@@ -54,26 +54,33 @@ public class RepeatAction extends QBaseAction {
         ExecutionContext ctx = ExecutionContext.current();
         final long delay = ctx != null ? ctx.resolveLong(rawDelay) : parseLong(rawDelay);
         final int repetitions = ctx != null ? ctx.resolveInt(rawRepetitions) : parseInt(rawRepetitions);
-        RuntimeScope scope = new RuntimeScope();
+        var event = eventContext(quester);
+        RuntimeScope scope = event == null ? new RuntimeScope() : event.getStageTasks();
+        if (scope == null || scope.isClosed()) return;
         ComponentStateStore store = new ComponentStateStore();
         RepeatState state = store.state(this, STATE,
                 new RuntimeStateContext((ObjectiveHolder) quester, scope));
-        scope.repeating(() -> {
+        var variables = ExecutionContext.snapshotVariables();
+        state.task = scope.repeating(() -> {
+            try (var frame = ExecutionContext.rebind(quester, this)) {
+                ExecutionContext.publishVariables(variables);
                 if (state.current >= repetitions) {
+                    state.task.cancel();
                     onFinish(quester);
-                    scope.close();
                     return;
                 }
                 state.current++;
                 for (QAction action : actions) {
+                    if (scope.isClosed()) return;
                     try {
                         action.play(quester);
-                    } catch (Exception e) {
-                        FriendlyError error = new FriendlyError(id,"Failed to execute repeat actions", e.getMessage(), "Player: " + quester.getName()).addStacktrace(e.getStackTrace());
-                        plugin.addRuntimeError(error);
+                    } catch (RuntimeException exception) {
+                        plugin.addRuntimeError(new FriendlyError(id, "Failed to execute repeat action",
+                                exception.getMessage(), quester.getName()).addStacktrace(exception.getStackTrace()));
                     }
                 }
-        }, delay, Math.max(1L, delay));
+            }
+        }, Math.max(0L, delay), Math.max(1L, delay));
     }
 
     private static long parseLong(String s) {
@@ -99,5 +106,6 @@ public class RepeatAction extends QBaseAction {
 
     private static final class RepeatState {
         private int current;
+        private BukkitTask task;
     }
 }

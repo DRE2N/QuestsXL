@@ -3,6 +3,7 @@ package de.erethon.questsxl.livingworld.instancing;
 import org.jdbi.v3.sqlobject.customizer.Bind;
 import org.jdbi.v3.sqlobject.statement.SqlQuery;
 import org.jdbi.v3.sqlobject.statement.SqlUpdate;
+import org.jdbi.v3.sqlobject.transaction.Transaction;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -48,6 +49,20 @@ public interface InstanceDao {
 
     @SqlUpdate("DELETE FROM q_instance_templates WHERE template_id = :templateId")
     void deleteTemplate(@Bind("templateId") String templateId);
+
+    @SqlUpdate("DELETE FROM q_character_instances WHERE template_id = :templateId")
+    void deleteInstanceStatesForTemplate(@Bind("templateId") String templateId);
+
+    @SqlUpdate("DELETE FROM q_apartment_rentals WHERE template_id = :templateId")
+    void deleteRentalsForTemplate(@Bind("templateId") String templateId);
+
+    @Transaction
+    default void deleteTemplateAndDependents(String templateId) {
+        deleteInstanceStatesForTemplate(templateId);
+        deleteRentalsForTemplate(templateId);
+        deleteTemplateChunks(templateId);
+        deleteTemplate(templateId);
+    }
 
     @SqlQuery("SELECT template_id FROM q_instance_templates")
     java.util.List<String> getAllTemplateIds();

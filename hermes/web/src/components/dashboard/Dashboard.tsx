@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Badge, Box, Group, Paper, SimpleGrid, Stack, Text, ThemeIcon } from '@mantine/core';
-import { IconActivity, IconBook, IconChevronRight, IconDatabase, IconServer, IconUsers } from '@tabler/icons-react';
+import { IconActivity, IconBook, IconChevronRight, IconDatabase, IconMapPin, IconServer, IconUsers } from '@tabler/icons-react';
 import { api } from '../../api/client';
+import { IncidentPreview } from '../incidents/IncidentPreview';
 import type { ContentItem, ContentType } from '../../api/types';
 
 type ServerStatus = {
@@ -21,7 +22,7 @@ type ServerStatus = {
 
 type MetricSample = { at: number; tps: number; mspt: number };
 
-export function Dashboard({ types, onOpenType, onOpenServer }: { types: ContentType[]; onOpenType: (type: string) => void | Promise<void>; onOpenServer: () => void }) {
+export function Dashboard({ types, onOpenType, onOpenServer, onOpenLocations }: { types: ContentType[]; onOpenType: (type: string) => void | Promise<void>; onOpenServer: () => void; onOpenLocations: () => void }) {
   const [counts, setCounts] = useState<Record<string, number>>({});
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [samples, setSamples] = useState<MetricSample[]>([]);
@@ -123,7 +124,10 @@ export function Dashboard({ types, onOpenType, onOpenServer }: { types: ContentT
         </SimpleGrid>
 
         <Box>
-          <Text fw={700} mb="md">Editable categories</Text>
+          <Group justify="space-between" mb="md">
+            <Text fw={700}>Editable categories</Text>
+            <IncidentPreview />
+          </Group>
           <SimpleGrid cols={{ base: 1, sm: 2, lg: 3, xl: 4 }}>
             <Paper p="md" withBorder className="categoryCard clickable" onClick={onOpenServer}>
               <Group justify="space-between" align="start">
@@ -132,6 +136,14 @@ export function Dashboard({ types, onOpenType, onOpenServer }: { types: ContentT
               </Group>
               <Text fw={700} mt="sm">Server Control</Text>
               <Text size="sm" c="dimmed">Start, stop, logs, console</Text>
+            </Paper>
+            <Paper p="md" withBorder className="categoryCard clickable" onClick={onOpenLocations}>
+              <Group justify="space-between" align="start">
+                <ThemeIcon variant="light" color="blue" size="md"><IconMapPin size={16} /></ThemeIcon>
+                <IconChevronRight size={16} />
+              </Group>
+              <Text fw={700} mt="sm">Named Locations</Text>
+              <Text size="sm" c="dimmed">Database-backed event and content positions</Text>
             </Paper>
             {types.map((type) => (
               <Paper key={type.id} p="md" withBorder className="categoryCard clickable" onClick={() => { void onOpenType(type.id); }}>

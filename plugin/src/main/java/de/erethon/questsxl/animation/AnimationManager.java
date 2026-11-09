@@ -1,21 +1,36 @@
 package de.erethon.questsxl.animation;
 
-import de.erethon.bedrock.chat.MessageUtil;
 import de.erethon.questsxl.QuestsXL;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Player;
+import org.bukkit.event.EventHandler;
+import org.bukkit.event.Listener;
+import org.bukkit.event.entity.PlayerDeathEvent;
+import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerQuitEvent;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.inventory.ItemStack;
 
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
+import java.util.UUID;
 
-public class AnimationManager {
+public class AnimationManager implements Listener {
 
     List<QAnimation> animations = new ArrayList<>();
     List<QCutscene> cutscenes = new ArrayList<>();
+    private final Map<UUID, CutscenePlayback> playing = new HashMap<>();
+    private final CutsceneRecovery recovery;
 
     public AnimationManager(File folder) {
+        recovery = QuestsXL.get().getCutsceneRecovery();
         load(folder);
+        QuestsXL.get().getServer().getPluginManager().registerEvents(this, QuestsXL.get());
     }
 
     public QAnimation getAnimation(String id) {
@@ -44,15 +59,79 @@ public class AnimationManager {
         return cutscenes;
     }
 
+    public void putCutscene(QCutscene scene) {
+        cutscenes.removeIf(existing -> existing.getId().equalsIgnoreCase(scene.getId()));
+        cutscenes.add(scene);
+        saveCutscene(scene);
+    }
+
+    public boolean play(QCutscene scene, Player player, Runnable onFinish) {
+        if (scene.getKeyframes().size() < 2 || !player.isOnline()) return false;
+        stop(player);
+        CutscenePlayback playback = new CutscenePlayback(this, scene, player, onFinish);
+        try {
+            playback.start();
+            playing.put(player.getUniqueId(), playback);
+            return true;
+        } catch (RuntimeException failure) {
+            playing.remove(player.getUniqueId(), playback);
+            QuestsXL.get().getLogger().warning("Could not start cutscene " + scene.getId() + ": " + failure.getMessage());
+            return false;
+        }
+    }
+
+    void removePlayback(Player player, CutscenePlayback playback) {
+        playing.remove(player.getUniqueId(), playback);
+    }
+
+    void markPlayer(Player player, GameMode mode, Location location, ItemStack helmet, boolean saveHelmet) {
+        recovery.mark(player, mode, location, helmet, saveHelmet);
+    }
+
+    void clearPlayer(Player player) {
+        recovery.clear(player);
+    }
+
+    public void stop(Player player) {
+        CutscenePlayback playback = playing.get(player.getUniqueId());
+        if (playback != null) playback.close(false);
+    }
+
+    public void shutdown() {
+        for (CutscenePlayback playback : List.copyOf(playing.values())) playback.close(false);
+        playing.clear();
+    }
+
+    @EventHandler
+    public void onQuit(PlayerQuitEvent event) {
+        stop(event.getPlayer());
+    }
+
+    @EventHandler
+    public void onWorldChange(PlayerChangedWorldEvent event) {
+        stop(event.getPlayer());
+    }
+
+    @EventHandler
+    public void onDeath(PlayerDeathEvent event) {
+        stop(event.getEntity());
+    }
+
     public void load(File folder) {
-        for (File file : folder.listFiles()) {
+        File[] files = folder.listFiles((directory, name) -> name.endsWith(".yml"));
+        if (files == null) return;
+        for (File file : files) {
             YamlConfiguration config = YamlConfiguration.loadConfiguration(file);
-            String id = file.getName().replaceAll(".yml","");
-            if (id.contains("cutscene_")) {
-                String cutsceneID = id.replaceAll("cutscene_", "");
+            String id = file.getName().substring(0, file.getName().length() - 4);
+            if (id.startsWith("cutscene_")) {
+                String cutsceneID = id.substring("cutscene_".length());
                 QCutscene cutscene = new QCutscene(cutsceneID);
-                cutscene.load(config);
-                cutscenes.add(cutscene);
+                try {
+                    cutscene.load(config);
+                    cutscenes.add(cutscene);
+                } catch (IllegalArgumentException failure) {
+                    QuestsXL.get().getLogger().warning("Skipping cutscene " + file.getName() + ": " + failure.getMessage());
+                }
                 continue;
             }
             QAnimation animation = new QAnimation(id);
@@ -73,12 +152,15 @@ public class AnimationManager {
             }
         }
         for (QCutscene cutscene : cutscenes) {
-            YamlConfiguration configuration = cutscene.save();
-            try {
-                configuration.save(new File(QuestsXL.ANIMATIONS + "/cutscene_" + cutscene.getId() + ".yml"));
-            } catch (IOException e) {
-                e.printStackTrace();
-            }
+            saveCutscene(cutscene);
+        }
+    }
+
+    private void saveCutscene(QCutscene scene) {
+        try {
+            scene.save().save(new File(QuestsXL.ANIMATIONS, "cutscene_" + scene.getId() + ".yml"));
+        } catch (IOException failure) {
+            QuestsXL.get().getLogger().severe("Could not save cutscene " + scene.getId() + ": " + failure.getMessage());
         }
     }
 }

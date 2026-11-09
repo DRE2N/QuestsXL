@@ -108,7 +108,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     }
 
     public void startQuest(@NotNull QQuest quest) {
-        if (hasQuest(quest)) {
+        if (!dataLoaded || hasQuest(quest) || completedQuests.containsKey(quest)) {
             return;
         }
         addActive(quest);
@@ -142,13 +142,8 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     }
 
     public void progressQuest(@NotNull QQuest quest) {
-        QuestsXL.log("Looking to progress " + quest.getName());
-        QuestsXL.log("Quests: " + activeQuests.keySet().size());
-        for (ActiveQuest active : activeQuests.keySet()) {
-            if (active.getQuest() == quest) {
-                active.progress(this);
-            }
-        }
+        ActiveQuest active = getActiveQuest(quest);
+        if (active != null) active.progress(this);
     }
 
     public void progressEvent(@NotNull QEvent event) {
@@ -161,10 +156,15 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
             // Load asynchronously to avoid blocking the main thread
             databaseManager.loadPlayerData(this).thenCompose(result -> loadCurrentJob()).thenAccept(result -> {
                 Bukkit.getScheduler().runTask(plugin, () -> {
+                    if (isClosed()) return;
+                    dataLoaded = true;
                     if (plugin.getPeriodicQuestManager() != null) {
                         plugin.getPeriodicQuestManager().syncActiveQuests(this);
                     }
-                    dataLoaded = true;
+                    for (ActiveQuest quest : List.copyOf(activeQuests.keySet())) {
+                        if (quest.hasCompletedStage()) quest.retryStageTransition();
+                        else quest.getCurrentStage().checkCompleted(this);
+                    }
                     if (trackedQuest == null && activeQuests.size() == 1) {
                         setTrackedQuest(activeQuests.keySet().iterator().next().getQuest(), 0);
                     }
@@ -264,6 +264,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     }
 
     public void addActive(@NotNull QQuest quest) {
+        if (closed || hasQuest(quest) || !quest.getStages().getFirst().canStart(this)) return;
         ActiveQuest active = new ActiveQuest(this, quest);
         activeQuests.put(active, System.currentTimeMillis());
         active.start();
@@ -283,21 +284,25 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     }
 
     public void removeActive(@NotNull ActiveQuest quest) {
-        activeQuests.remove(quest);
-        if (trackedQuest == quest) {
-            setTrackedQuest(null, 99);
-        }
-        // Remove all objectives related to this quest
-        List<ActiveObjective> toRemove = new ArrayList<>();
-        for (ActiveObjective objective : currentObjectives) {
+        endQuest(quest, null);
+    }
+
+    public boolean finishQuest(@NotNull ActiveQuest quest) {
+        return endQuest(quest, System.currentTimeMillis());
+    }
+
+    private boolean endQuest(ActiveQuest quest, Long completedAt) {
+        if (activeQuests.remove(quest) == null) return false;
+        if (trackedQuest == quest) setTrackedQuest(null, 99);
+        for (ActiveObjective objective : new ArrayList<>(currentObjectives)) {
             if (objective.getCompletable() == quest.getQuest()) {
-                toRemove.add(objective);
+                plugin.getObjectiveEventManager().unregister(objective);
+                currentObjectives.remove(objective);
             }
         }
-        for (ActiveObjective objective : toRemove) {
-            removeObjective(objective);
-        }
-        saveToDatabase(); // Save to database when quest is removed
+        if (completedAt != null) completedQuests.put(quest.getQuest(), completedAt);
+        plugin.getDatabaseManager().endQuest(characterId, quest.getQuest(), completedAt);
+        return true;
     }
 
     public @NotNull Map<ActiveQuest, Long> getActiveQuests() {
@@ -315,11 +320,6 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
 
     public @NotNull Map<QQuest, Long> getCompletedQuests() {
         return completedQuests;
-    }
-
-    public void completeQuest(@NotNull QQuest quest, long completedAt) {
-        completedQuests.put(quest, completedAt);
-        saveToDatabase();
     }
 
     // Removes a quest without completing it
@@ -423,6 +423,15 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     }
 
     public void sendConversationMsg(@NotNull QTranslatable translatable, QTranslatable senderName, int id, int max, boolean hasMoreMessages) {
+        renderConversationMsg(translatable, senderName, id, max, hasMoreMessages, true);
+    }
+
+    public void redrawConversationMsg(@NotNull QTranslatable translatable, QTranslatable senderName, int id, int max, boolean hasMoreMessages) {
+        renderConversationMsg(translatable, senderName, id, max, hasMoreMessages, false);
+    }
+
+    private void renderConversationMsg(@NotNull QTranslatable translatable, QTranslatable senderName, int id, int max,
+                                       boolean hasMoreMessages, boolean addToRecollection) {
         Component message = translatable.get();
         Component renderedMessage = GlobalTranslator.render(message, getPlayer().locale());
         renderedMessage = renderedMessage.colorIfAbsent(TextColor.color(220, 220, 220)); // A nice light gray
@@ -441,7 +450,9 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
         sendMarkedMessage(header.append(skipButton));
         sendMarkedMessage(Component.empty());
         sendMarkedMessage(renderedMessage);
-        dialogueRecollection.add(plainSenderName + ": " + PlainTextComponentSerializer.plainText().serialize(renderedMessage));
+        if (addToRecollection) {
+            dialogueRecollection.add(plainSenderName + ": " + PlainTextComponentSerializer.plainText().serialize(renderedMessage));
+        }
         sendMarkedMessage(Component.empty());
 
     }
@@ -499,7 +510,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     }
 
     public void sendMessage(Component component) {
-        player.sendMessage(component);
+        player.sendMessage(GlobalTranslator.render(component, player.locale()));
     }
 
     public QEvent getTrackedEvent() {

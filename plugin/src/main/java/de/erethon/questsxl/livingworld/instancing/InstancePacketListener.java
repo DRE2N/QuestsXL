@@ -121,7 +121,7 @@ public class InstancePacketListener extends ChannelDuplexHandler {
     // ==================== Outgoing Packet Handlers ====================
 
     private void handleChunkPacket(ClientboundLevelChunkWithLightPacket packet, InstancedArea instance, QPlayer qPlayer) {
-        ChunkPos chunkPos = new ChunkPos(packet.getX(), packet.getZ());
+        ChunkPos chunkPos = new ChunkPos(packet.x(), packet.z());
         BoundingBox bounds = instance.getTemplate().getBounds();
 
         int chunkMinX = chunkPos.getMinBlockX();
@@ -233,11 +233,11 @@ public class InstancePacketListener extends ChannelDuplexHandler {
      */
     private boolean handleUseItemOn(ChannelHandlerContext ctx, ServerboundUseItemOnPacket packet,
                                     InstancedArea instance, QPlayer qPlayer) {
-        BlockPos clickedPos = packet.getHitResult().getBlockPos();
+        BlockPos clickedPos = packet.hitResult().getBlockPos();
 
         // Check if clicked position is in instance
         boolean clickedInInstance = instance.containsPosition(clickedPos);
-        BlockPos placePos = clickedPos.relative(packet.getHitResult().getDirection());
+        BlockPos placePos = clickedPos.relative(packet.hitResult().getDirection());
         boolean placeInInstance = instance.containsPosition(placePos);
 
         if (!clickedInInstance && !placeInInstance) {

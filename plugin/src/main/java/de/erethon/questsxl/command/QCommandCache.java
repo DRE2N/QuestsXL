@@ -23,9 +23,12 @@ public class QCommandCache extends ECommandCache {
             addCommand(new IBCCommand());
             addCommand(new CutsceneCommand());
             addCommand(new ReloadCommand());
+            addCommand(new ErrorCommand());
             addCommand(new RunCommand());
             addCommand(new DialogueCommand());
             addCommand(new EventCommand());
+            addCommand(new IncidentCommand());
+            addCommand(new LocationCommand());
             addCommand(new ExplorableCommand());
             addCommand(new ExplorationCommand());
             addCommand(new DailyCommand());

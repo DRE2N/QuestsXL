@@ -97,7 +97,7 @@ public class LootChestManager {
     }
 
     public boolean hasPlayerLootedChest(QPlayer player, String chestId) {
-        return plugin.getDatabaseManager().getPlayerDao().hasLootedChest(player.getUUID(), chestId);
+        return plugin.getDatabaseManager().getPlayerDao().hasLootedChest(player.getCharacterId(), chestId);
     }
 
     public void openLootChest(QPlayer qPlayer, LootChest lootChest) {
@@ -109,7 +109,7 @@ public class LootChestManager {
         dropLootNicely(lootChest, qPlayer.getPlayer());
 
         QuestsXL.get().getDatabaseManager().getPlayerDao().markChestLooted(
-                qPlayer.getUUID(),
+                qPlayer.getCharacterId(),
                 lootChest.id(),
                 System.currentTimeMillis()
         );

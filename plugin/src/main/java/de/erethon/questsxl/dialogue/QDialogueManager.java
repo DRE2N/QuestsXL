@@ -2,8 +2,10 @@ package de.erethon.questsxl.dialogue;
 
 import de.erethon.bedrock.misc.FileUtil;
 import de.erethon.bedrock.misc.Registry;
+import de.erethon.papyrus.entities.CustomMob;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.player.QPlayer;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 
 import java.io.File;
@@ -12,6 +14,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.UUID;
 
 /**
  * @author Fyreum
@@ -53,9 +56,14 @@ public class QDialogueManager extends Registry<String, QDialogue> {
             return;
         }
 
-        // Check if player already has an active dialogue with this NPC
+        Entity clickedNpc = findNearestNpc(npcId, player);
+        UUID clickedNpcId = clickedNpc != null ? clickedNpc.getUniqueId() : null;
+
+        // Check if player already has an active dialogue with this exact NPC.
+        // Keep the ID fallback for callers running on an older Papyrus build.
         boolean hadActiveDialogue = qPlayer.getActiveDialogue() != null
-                && Objects.equals(qPlayer.getActiveDialogue().getDialogue().getNPCId(), npcId);
+                && Objects.equals(qPlayer.getActiveDialogue().getDialogue().getNPCId(), npcId)
+                && (clickedNpcId == null || qPlayer.getActiveDialogue().wasStartedByNpc(clickedNpcId));
 
         if (hadActiveDialogue) {
             qPlayer.getActiveDialogue().continueDialogue();
@@ -70,10 +78,28 @@ public class QDialogueManager extends Registry<String, QDialogue> {
         for (String dialogueId : dialogueIds) {
             QDialogue dialogue = get(dialogueId);
             if (dialogue != null && dialogue.canStartFromNPC() && dialogue.canStart(qPlayer)) {
-                dialogue.startAfterConditionCheck(qPlayer, null);
+                dialogue.startAfterConditionCheck(qPlayer, null, clickedNpcId);
                 return;
             }
         }
+    }
+
+    private Entity findNearestNpc(String npcId, Player player) {
+        Entity nearest = null;
+        double nearestDistance = Double.MAX_VALUE;
+        for (Entity entity : player.getNearbyEntities(8, 8, 8)) {
+            if (!(entity instanceof CustomMob customMob)
+                    || customMob.getPapyrusId() == null
+                    || !customMob.getPapyrusId().equalsIgnoreCase(npcId)) {
+                continue;
+            }
+            double distance = entity.getLocation().distanceSquared(player.getLocation());
+            if (distance < nearestDistance) {
+                nearest = entity;
+                nearestDistance = distance;
+            }
+        }
+        return nearest;
     }
 
     public Registry<String, String> getNPCRegistry() {

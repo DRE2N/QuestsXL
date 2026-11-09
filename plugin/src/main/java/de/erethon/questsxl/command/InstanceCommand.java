@@ -27,6 +27,7 @@ import java.util.List;
  * /qxl instance reset - Resets current instance to template state
  * /qxl instance save <templateId> - Saves a template to database
  * /qxl instance load <templateId> - Loads a template from database
+ * /qxl instance delete <templateId> - Deletes a template and restores its physical blocks
  * /qxl instance list - Lists all templates
  * /qxl instance info - Shows info about current instance
  */
@@ -40,7 +41,7 @@ public class InstanceCommand extends ECommand {
         setMinArgs(0);
         setMaxArgs(4);
         setPlayerCommand(true);
-        setHelp("/qxl instance <pos1|pos2|create|enter|leave|reset|save|load|list|info|sign>");
+        setHelp("/qxl instance <pos1|pos2|create|enter|leave|reset|save|load|delete|list|info|sign>");
         setPermission("qxl.admin.instance");
     }
 
@@ -70,6 +71,7 @@ public class InstanceCommand extends ECommand {
             case "reset" -> handleReset(player, manager);
             case "save" -> handleSave(args, player, manager);
             case "load" -> handleLoad(args, player, manager);
+            case "delete" -> handleDelete(args, player, manager);
             case "list" -> handleList(player, manager);
             case "info" -> handleInfo(player, manager);
             case "setblock" -> handleSetBlock(args, player, manager);
@@ -292,6 +294,34 @@ public class InstanceCommand extends ECommand {
         }
     }
 
+    private void handleDelete(String[] args, Player player, InstanceManager manager) {
+        if (args.length < 3) {
+            MessageUtil.sendMessage(player, QuestsXL.ERROR + "Usage: /qxl instance delete <templateId>");
+            return;
+        }
+        String templateId = args[2];
+        if (manager.getTemplate(templateId) == null) {
+            MessageUtil.sendMessage(player, QuestsXL.ERROR + "Template '" + templateId + "' not found.");
+            return;
+        }
+
+        MessageUtil.sendMessage(player, "&7Deleting template '&e" + templateId
+                + "&7' and restoring its physical blocks...");
+        manager.deleteTemplate(templateId).whenComplete((deleted, error) ->
+                plugin.getServer().getScheduler().runTask(plugin, () -> {
+                    if (error != null) {
+                        MessageUtil.sendMessage(player, QuestsXL.ERROR + "Failed to delete template: "
+                                + rootMessage(error));
+                    } else if (Boolean.TRUE.equals(deleted)) {
+                        MessageUtil.sendMessage(player, "&aDeleted template '&e" + templateId
+                                + "&a' and restored its physical blocks.");
+                    } else {
+                        MessageUtil.sendMessage(player, QuestsXL.ERROR + "Template '" + templateId
+                                + "' is unavailable or already being deleted.");
+                    }
+                }));
+    }
+
     private void handleInfo(Player player, InstanceManager manager) {
         QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(player);
         if (qPlayer == null) {
@@ -409,7 +439,7 @@ public class InstanceCommand extends ECommand {
     @Override
     public List<String> onTabComplete(CommandSender sender, String[] args) {
         if (args.length == 2) {
-            List<String> actions = new ArrayList<>(List.of("pos1", "pos2", "create", "enter", "leave", "reset", "save", "load", "list", "info", "setblock", "sign", "rentable"));
+            List<String> actions = new ArrayList<>(List.of("pos1", "pos2", "create", "enter", "leave", "reset", "save", "load", "delete", "list", "info", "setblock", "sign", "rentable"));
             actions.removeIf(a -> !a.startsWith(args[1].toLowerCase()));
             return actions;
         }
@@ -422,7 +452,8 @@ public class InstanceCommand extends ECommand {
                 return List.of();
             }
 
-            if (action.equals("enter") || action.equals("save") || action.equals("load") || action.equals("sign") || action.equals("rentable")) {
+            if (action.equals("enter") || action.equals("save") || action.equals("load")
+                    || action.equals("delete") || action.equals("sign") || action.equals("rentable")) {
                 List<String> templateIds = new ArrayList<>();
                 for (var template : manager.getTemplates()) {
                     templateIds.add(template.getId());

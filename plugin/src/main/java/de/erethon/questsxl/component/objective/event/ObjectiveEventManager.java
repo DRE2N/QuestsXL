@@ -3,6 +3,7 @@ package de.erethon.questsxl.component.objective.event;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.component.objective.ActiveObjective;
 import de.erethon.questsxl.component.objective.QObjective;
+import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.Bukkit;
 import org.bukkit.event.Event;
 import org.bukkit.event.HandlerList;
@@ -96,16 +97,29 @@ public class ObjectiveEventManager {
     @SuppressWarnings("unchecked")
     private static class CentralizedListener<T extends Event> implements Listener, EventExecutor {
         private final Set<ActiveObjective> handlers = new CopyOnWriteArraySet<>();
+        private final Set<ObjectiveErrorKey> reportedErrors = ConcurrentHashMap.newKeySet();
 
         @Override
         public void execute(@NotNull Listener listener, @NotNull Event event) {
             T specificEvent = (T) event;
 
             for (ActiveObjective activeObjective : handlers) {
+                if (!activeObjective.isRunning()) continue;
+                if (activeObjective.getStage() != null && activeObjective.getHolder() instanceof QPlayer player
+                        && (!player.isDataLoaded() || player.isClosed())) continue;
                 QObjective<T> qObjective = (QObjective<T>) activeObjective.getObjective();
                 try {
                     qObjective.check(activeObjective, specificEvent);
                 } catch (Exception e) {
+                    ObjectiveErrorKey errorKey = new ObjectiveErrorKey(
+                            activeObjective.getComponentPath(),
+                            qObjective.getClass().getName(),
+                            event.getClass().getName(),
+                            e.getClass().getName(),
+                            e.getMessage());
+                    if (!reportedErrors.add(errorKey)) {
+                        continue;
+                    }
                     FriendlyError error = new FriendlyError(activeObjective.getComponentPath(),
                             "Objective check failed for " + event.getEventName(),
                             e.getMessage(), "Objective: " + qObjective.getClass().getSimpleName());
@@ -126,5 +140,9 @@ public class ObjectiveEventManager {
         boolean isEmpty() {
             return handlers.isEmpty();
         }
+    }
+
+    private record ObjectiveErrorKey(String componentPath, String objectiveType, String eventType,
+                                     String exceptionType, String message) {
     }
 }

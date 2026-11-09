@@ -6,6 +6,7 @@ import de.erethon.questsxl.component.action.QAction;
 import de.erethon.questsxl.common.script.MacroProcessor;
 import de.erethon.questsxl.common.QComponent;
 import de.erethon.questsxl.common.script.QConfigLoader;
+import de.erethon.questsxl.common.script.QLocation;
 import de.erethon.questsxl.common.QRegistries;
 import de.erethon.questsxl.common.script.QTranslatable;
 import de.erethon.questsxl.common.Quester;
@@ -18,9 +19,12 @@ import de.erethon.questsxl.component.objective.ActiveObjective;
 import de.erethon.questsxl.common.ObjectiveHolder;
 import de.erethon.questsxl.component.objective.QObjective;
 import de.erethon.questsxl.player.QPlayer;
+import de.erethon.questsxl.location.NamedLocation;
 import de.erethon.questsxl.common.Completable;
 import de.erethon.questsxl.common.QStage;
+import de.erethon.questsxl.runtime.RuntimeScope;
 import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.configuration.ConfigurationSection;
@@ -37,7 +41,8 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     private final QuestsXL plugin = QuestsXL.get();
     private final QDatabaseManager databaseManager = plugin.getDatabaseManager();
 
-    private final File file;
+    private final String source;
+    private final Location incidentCenter;
     public YamlConfiguration cfg;
     private boolean isValid;
     private QComponent parent;
@@ -47,6 +52,8 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     private final List<QStage> stages = new ArrayList<>();
     private final List<QAction> updateActions = new ArrayList<>();
     private final List<QAction> startActions = new ArrayList<>();
+    private final List<QAction> finishActions = new ArrayList<>();
+    private final List<QAction> failActions = new ArrayList<>();
     private final Set<QCondition> startConditions = new LinkedHashSet<>();
 
     private final Map<Integer, Set<QAction>> rewards = new LinkedHashMap<>();
@@ -60,12 +67,14 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
 
     private int range;
     private int canActivateRange;
+    private boolean autoStart;
 
     private EventState state;
 
     private final Map<String, Integer> scores = new HashMap<>();
 
     private Location centerLocation = null;
+    private QLocation centerDefinition;
 
     private long timeLastCompleted;
 
@@ -73,20 +82,52 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
 
     // State - runtime stuff
     private final Set<QPlayer> playersInRange = new HashSet<>();
-    private final Map<QPlayer, Integer> eventParticipation = new HashMap<>();
+    private final Map<UUID, Integer> eventParticipation = new HashMap<>();
+    private final Map<UUID, Runnable> ownedMobs = new LinkedHashMap<>();
+    private RuntimeScope stageTasks;
+    private final EventRunTrace trace = new EventRunTrace();
+    private UUID runId;
+    private QStage completedStage;
+    private boolean ready;
+    private boolean retired;
+    private boolean ending;
+    private boolean starting;
+    private Set<QPlayer> objectiveContributors;
     private QPlayer lastInstigator;
 
     public QEvent(File file) {
-        String fileName = file.getName();
-        this.file = file;
-        id = fileName.replace(".yml", "");
-        cfg = YamlConfiguration.loadConfiguration(file);
+        this(file.getName().replaceFirst("\\.ya?ml$", ""), file.getName(),
+                YamlConfiguration.loadConfiguration(file), null);
+    }
+
+    public static QEvent incident(String id, YamlConfiguration configuration, Location center) {
+        return new QEvent(id, id, configuration, center.clone());
+    }
+
+    private QEvent(String id, String source, YamlConfiguration configuration, Location incidentCenter) {
+        this.id = id;
+        this.source = source;
+        this.incidentCenter = incidentCenter;
+        cfg = configuration;
         if (cfg.getKeys(false).isEmpty()) {
-            QuestsXL.get().getErrors().add(new FriendlyError("Event: " + this.getName(), "Datei ungültig.", "Datei " + file.getName() + " ist ungültig.", "Wahrscheinlich falsche Einrückung."));
-            isValid = false;
+            QuestsXL.get().getErrors().add(new FriendlyError("Event: " + id, "Datei ungültig.",
+                    "Datei " + source + " ist ungültig.", "Wahrscheinlich falsche Einrückung."));
             return;
         }
         load();
+        if (isIncident()) {
+            ready = isValid;
+        }
+    }
+
+    public boolean isIncident() {
+        return incidentCenter != null;
+    }
+
+    private void saveState() {
+        if (!isIncident()) {
+            databaseManager.saveEventState(this);
+        }
     }
 
     @Override
@@ -110,12 +151,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     }
 
     public void reward() {
-        // Build the full set of players to reward: participants + players in range with 0 participation
-        Map<QPlayer, Integer> toReward = new HashMap<>(eventParticipation);
-        for (QPlayer player : playersInRange) {
-            toReward.putIfAbsent(player, 0);
-        }
-        for (Map.Entry<QPlayer, Integer> playerEntry : toReward.entrySet()) {
+        for (Map.Entry<QPlayer, Integer> playerEntry : getParticipants().entrySet()) {
             new QEventCompleteEvent(playerEntry.getKey().getPlayer(), playerEntry.getKey(), this, playerEntry.getValue()).callEvent();
             if (giveAllRewards) {
                 for (Map.Entry<Integer, Set<QAction>> reward : rewards.entrySet()) {
@@ -160,140 +196,308 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     }
 
     public void setState(EventState state) {
-        this.state = state;
-        // Save state to database whenever it changes
-        databaseManager.saveEventState(this);
+        switch (state) {
+            case ACTIVE -> forceStart();
+            case COMPLETED -> stop(false);
+            case FAILED -> stop(true);
+            case DISABLED, NOT_STARTED -> {
+                if (!ready || retired || ending) return;
+                this.state = state;
+                timeLastCompleted = 0;
+                resetRun();
+                saveState();
+            }
+        }
+    }
+
+    public void restoreState(EventState savedState, long completedAt) {
+        if (retired) return;
+        // An interrupted encounter is restarted cleanly. Only outcomes and cooldowns survive.
+        state = savedState == EventState.ACTIVE ? EventState.NOT_STARTED : savedState;
+        timeLastCompleted = completedAt;
+        ready = true;
+    }
+
+    public void retire() {
+        retired = true;
+        if (isIncident() && state == EventState.ACTIVE) state = EventState.DISABLED;
+        resetRun();
     }
 
     public void update() {
-        long currentTime = System.currentTimeMillis();
-        switch (state) {
-            case ACTIVE -> {
-                playersInRange.clear();
-                for (Player player : centerLocation.getNearbyPlayers(range)) {
-                    if (!Bukkit.getOnlinePlayers().contains(player)) {
-                        continue;
-                    }
-                    QPlayer qPlayer = databaseManager.getCurrentPlayer(player);
-                    if (qPlayer != null && qPlayer.isDataLoaded()) {
-                        playersInRange.add(qPlayer);
-                    }
-                }
-                for (QAction action : updateActions) {
-                    action.play(this);
-                }
-            }
-            case NOT_STARTED -> {
-                if (getCenterLocation().getNearbyPlayers(canActivateRange).isEmpty()) {
-                    return; // No players in range
-                }
-                try (var frame = ExecutionContext.frame(this, this)) {
-                    for (QCondition condition : startConditions) {
-                        if (!condition.check(this)) {
-                            return; // Conditions aren't met
-                        }
-                    }
-                }
-                if (timeLastCompleted > 0 && currentTime - timeLastCompleted < cooldown * 1000L) {
-                    return; // Cooldown not over yet
-                }
-                startEvent();
-                QuestsXL.log("Event " + getName() + " started with stage " + currentStage.getId() + " with " + getCurrentObjectives().size() + " objectives.");
-            }
-            case COMPLETED, FAILED -> {
-                if (currentTime - timeLastCompleted > cooldown * 1000L) {
-                    state = EventState.NOT_STARTED;
-                }
-            }
-            case DISABLED -> {
-                // Nothing to see here.
-            }
-        }
-    }
-
-    public void startFromAction(boolean skipConditions) {
-        if ((state == EventState.DISABLED || state == EventState.ACTIVE) && !skipConditions) {
-            return;
-        }
-        try (var frame = ExecutionContext.frame(this, this)) {
-            for (QCondition condition : startConditions) {
-                if (!condition.check(this) && !skipConditions) {
-                    return;
-                }
-            }
-        }
-        startEvent();
-        QuestsXL.log("Event " + getName() + " started from action.");
-    }
-
-    private void startEvent() {
+        if (!ready || retired || ending || state == EventState.DISABLED) return;
         if (state == EventState.ACTIVE) {
+            refreshPlayersInRange();
+            playActions(updateActions, stageTasks);
+            if (state == EventState.ACTIVE && completedStage == currentStage) progress();
             return;
         }
-        stages.getFirst().start(this);
-        currentStage = stages.getFirst();
-        state = EventState.ACTIVE;
-        for (QAction action : startActions) {
-            action.play(this);
+        if (isIncident() || !cooldownElapsed()) return;
+        if (state != EventState.NOT_STARTED) {
+            state = EventState.NOT_STARTED;
+            saveState();
+        }
+        Location center = getCenterLocation();
+        if (autoStart && !center.getNearbyPlayers(canActivateRange,
+                player -> inRange(player, center, canActivateRange)).isEmpty()) {
+            startFromAction(false);
         }
     }
 
-    public void stop(boolean failed) {
-        QuestsXL.log("Event " + getName() + " stopped. Failed: " + failed);
-        state = failed ? EventState.FAILED : EventState.COMPLETED;
-        timeLastCompleted = System.currentTimeMillis();
-        clearObjectives();
+    public boolean startFromAction(boolean skipConditions) {
+        return startEvent(skipConditions, false);
+    }
+
+    public boolean forceStart() {
+        return startEvent(true, true);
+    }
+
+    private boolean startEvent(boolean skipConditions, boolean force) {
+        if (!ready || retired || starting || ending || state == EventState.ACTIVE
+                || (!force && (state == EventState.DISABLED || !cooldownElapsed()))) return false;
+        starting = true;
+        try {
+            return beginRun(skipConditions, force);
+        } finally {
+            starting = false;
+        }
+    }
+
+    private boolean beginRun(boolean skipConditions, boolean force) {
+        refreshPlayersInRange();
+        QStage first = stages.getFirst();
+        if (!skipConditions) {
+            try (var frame = ExecutionContext.rebind(this, this)) {
+                for (QCondition condition : startConditions) {
+                    if (!condition.check(this)) return false;
+                }
+            }
+        }
+        if (!force && !first.canStart(this)) return false;
+        state = EventState.ACTIVE;
+        runId = UUID.randomUUID();
+        trace.begin(runId);
+        timeLastCompleted = 0;
+        currentStage = first;
+        stageTasks = new RuntimeScope();
+        saveState();
+        if (playActions(startActions, stageTasks)) activateStage(first);
+        return true;
+    }
+
+    private boolean cooldownElapsed() {
+        return timeLastCompleted == 0 || System.currentTimeMillis() - timeLastCompleted >= cooldown * 1000L;
+    }
+
+    private boolean inRange(Player player, Location center, double distance) {
+        return (player.getGameMode() == GameMode.SURVIVAL || player.getGameMode() == GameMode.ADVENTURE)
+                && player.getLocation().distanceSquared(center) <= distance * distance
+                && (!isIncident() || isPublicParticipant(player));
+    }
+
+    private boolean isPublicParticipant(Player player) {
+        QPlayer character = databaseManager.getCurrentPlayer(player);
+        return character != null && plugin.getInstanceManager().getActiveInstance(character) == null;
+    }
+
+    private void refreshPlayersInRange() {
         playersInRange.clear();
-        eventParticipation.clear();
-        // Save state to database
-        databaseManager.saveEventState(this);
+        Location center = getCenterLocation();
+        for (Player player : center.getNearbyPlayers(range, candidate -> inRange(candidate, center, range))) {
+            QPlayer qPlayer = databaseManager.getCurrentPlayer(player);
+            if (qPlayer != null && qPlayer.isDataLoaded() && !qPlayer.isClosed()) playersInRange.add(qPlayer);
+        }
+    }
+
+    public boolean stop(boolean failed) {
+        return stop(failed, () -> {});
+    }
+
+    public boolean stop(boolean failed, Runnable afterOutcome) {
+        if (state != EventState.ACTIVE || ending || retired) return false;
+        ending = true;
+        state = failed ? EventState.FAILED : EventState.COMPLETED;
+        trace.add("outcome", failed ? "Failed" : "Succeeded");
+        timeLastCompleted = System.currentTimeMillis();
+        if (stageTasks != null) stageTasks.close();
+        clearObjectives();
+        saveState();
+        try {
+            try {
+                afterOutcome.run();
+            } catch (RuntimeException exception) {
+                reportActionError("outcome callback", exception);
+            }
+            playActions(failed ? failActions : finishActions, null);
+            if (!failed) reward();
+        } finally {
+            resetRun();
+            ending = false;
+        }
+        return true;
+    }
+
+    public void completeStage(QStage stage) {
+        if (!isCurrentStage(stage) || completedStage == stage) return;
+        completedStage = stage;
+        trace.add("stage", "Completed stage " + stage.getId());
+        if (stages.getLast() == stage) {
+            stop(false, () -> stage.runCompleteActions(this));
+        } else {
+            stageTasks.close();
+            stageTasks = new RuntimeScope();
+            stage.runCompleteActions(this);
+            if (isCurrentStage(stage)) progress();
+        }
     }
 
     public void progress() {
-        QStage next = null;
-        if (currentStage == null) {
-            currentStage = stages.getFirst();
-            return;
-        }
-        int currentIndex = stages.indexOf(currentStage);
-        if (currentIndex >= 0 && currentIndex + 1 < stages.size()) {
-            next = stages.get(currentIndex + 1);
-        }
-        if (next == null) {
-            finish();
-            return;
-        }
-        transitionTo(next);
-        QuestsXL.log("Event " + getName() + " progressed to stage " + currentStage.getId());
+        if (state != EventState.ACTIVE || currentStage == null) return;
+        int index = stages.indexOf(currentStage);
+        if (index >= 0 && index + 1 < stages.size()) transitionTo(stages.get(index + 1));
+        else stop(false);
     }
 
-    public void finish() {
-        QuestsXL.log("Event " + getName() + " finished.");
-        reward();
-        state = EventState.COMPLETED;
-        timeLastCompleted = System.currentTimeMillis();
-        clearObjectives();
-        playersInRange.clear();
-        eventParticipation.clear();
-        // Save state to database
-        databaseManager.saveEventState(this);
-    }
-
-    public void setCurrentStage(int stageId) {
+    public boolean setCurrentStage(int stageId) {
         QStage target = findStage(stageId).orElseThrow(() ->
                 new IllegalArgumentException("Event " + id + " has no stage with id " + stageId));
-        transitionTo(target);
+        return transitionTo(target);
     }
 
-    public void restoreCurrentStage(int stageId) {
-        currentStage = findStage(stageId).orElse(null);
-    }
-
-    private void transitionTo(QStage target) {
+    private boolean transitionTo(QStage target) {
+        if (state != EventState.ACTIVE || target == currentStage || !target.canStart(this)) return false;
+        stageTasks.close();
         clearObjectives();
         currentStage = target;
-        target.start(this);
-        databaseManager.saveEventState(this);
+        completedStage = null;
+        objectiveDisplayText = null;
+        stageTasks = new RuntimeScope();
+        activateStage(target);
+        return true;
+    }
+
+    private void activateStage(QStage target) {
+        trace.add("stage", "Entered stage " + target.getId());
+        if (!target.start(this)) {
+            if (isCurrentStage(target)) stop(true);
+            return;
+        }
+        target.checkCompleted(this);
+    }
+
+    public boolean isCurrentStage(QStage stage) {
+        return !retired && state == EventState.ACTIVE && currentStage == stage;
+    }
+
+    public EventRunTrace getTrace() {
+        return trace;
+    }
+
+    public EventRunTrace.Snapshot inspectRun() {
+        List<EventRunTrace.Progress> progress = currentObjectives.stream()
+                .map(active -> new EventRunTrace.Progress(active.getComponentPath(), active.getProgress(),
+                        active.getProgressGoal(), active.isCompleted()))
+                .sorted(Comparator.comparing(EventRunTrace.Progress::objective))
+                .toList();
+        List<EventRunTrace.Credit> credit = getParticipants().entrySet().stream()
+                .map(entry -> new EventRunTrace.Credit(entry.getKey().getName(), entry.getValue()))
+                .sorted(Comparator.comparing(EventRunTrace.Credit::player))
+                .toList();
+        int queued = (stageTasks == null ? 0 : stageTasks.queuedTasks())
+                + currentObjectives.stream().mapToInt(active -> active.getRuntimeScope().queuedTasks()).sum();
+        return trace.snapshot(id, state, currentStage == null ? null : currentStage.getId(),
+                getRemainingCooldownSeconds(), playersInRange.size(), ownedMobs.size(), queued, progress, credit);
+    }
+
+    public RuntimeScope getStageTasks() {
+        return stageTasks;
+    }
+
+    public UUID getRunId() {
+        return runId;
+    }
+
+    public boolean ownMob(UUID mobId, Runnable cleanup) {
+        if (state != EventState.ACTIVE || retired) return false;
+        ownedMobs.put(mobId, cleanup);
+        return true;
+    }
+
+    public void interruptRun(UUID interruptedRun) {
+        Bukkit.getScheduler().runTask(plugin, () -> {
+            if (interruptedRun.equals(runId) && state == EventState.ACTIVE) setState(EventState.NOT_STARTED);
+        });
+    }
+
+    public Set<UUID> getOwnedMobIds() {
+        return Set.copyOf(ownedMobs.keySet());
+    }
+
+    public void forgetMob(UUID mobId) {
+        ownedMobs.remove(mobId);
+    }
+
+    public Set<QPlayer> getActionContributors() {
+        return objectiveContributors == null ? Set.copyOf(playersInRange) : objectiveContributors;
+    }
+
+    public void withObjectiveInstigator(ObjectiveHolder instigator, Runnable action) {
+        if (objectiveContributors != null) action.run();
+        else withObjectiveContributors(instigator instanceof QPlayer player ? Set.of(player) : Set.of(), action);
+    }
+
+    public void withObjectiveContributors(Set<QPlayer> contributors, Runnable action) {
+        Set<QPlayer> previous = objectiveContributors;
+        objectiveContributors = contributors;
+        try {
+            action.run();
+        } finally {
+            objectiveContributors = previous;
+        }
+    }
+
+    private void resetRun() {
+        if (runId != null && state != EventState.COMPLETED && state != EventState.FAILED) {
+            trace.add("outcome", "Interrupted and cleared");
+        }
+        if (stageTasks != null) stageTasks.close();
+        stageTasks = null;
+        clearObjectives();
+        runId = null;
+        List<Runnable> cleanupActions = List.copyOf(ownedMobs.values());
+        ownedMobs.clear();
+        for (Runnable cleanup : cleanupActions) {
+            try {
+                cleanup.run();
+            } catch (RuntimeException exception) {
+                reportActionError("mob cleanup", exception);
+            }
+        }
+        currentStage = null;
+        completedStage = null;
+        lastInstigator = null;
+        objectiveDisplayText = null;
+        playersInRange.clear();
+        eventParticipation.clear();
+        scores.clear();
+    }
+
+    private boolean playActions(List<QAction> actions, RuntimeScope scope) {
+        for (QAction action : actions) {
+            if (scope != null && scope.isClosed()) return false;
+            try (var frame = ExecutionContext.rebind(this, this)) {
+                action.play(this);
+            } catch (RuntimeException exception) {
+                reportActionError(action.getClass().getSimpleName(), exception);
+            }
+        }
+        return scope == null || !scope.isClosed();
+    }
+
+    private void reportActionError(String action, RuntimeException exception) {
+        trace.add("error", action + ": " + exception.getMessage());
+        plugin.addRuntimeError(new FriendlyError("Event: " + id, "Failed to execute " + action,
+                exception.getMessage(), "").addStacktrace(exception.getStackTrace()));
     }
 
     @Override
@@ -325,39 +529,46 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     }
 
     public Location getCenterLocation() {
-        return centerLocation;
+        if (isIncident()) return incidentCenter.clone();
+        return plugin.getNamedLocationRegistry().get(NamedLocation.eventId(id, "center"))
+                .map(NamedLocation::toBukkitLocation)
+                .orElseGet(() -> centerDefinition == null ? centerLocation : centerDefinition.get(centerLocation));
     }
 
     public void setCenterLocation(Location centerLocation) {
         this.centerLocation = centerLocation;
     }
 
+    public boolean acceptsParticipant(QPlayer player) {
+        if (!isIncident()) return true;
+        Location center = getCenterLocation();
+        return player != null && player.isDataLoaded() && !player.isClosed()
+                && center.getWorld().equals(player.getPlayer().getWorld())
+                && inRange(player.getPlayer(), center, range);
+    }
+
     public void participate(@NotNull QPlayer player, int amount) {
-        eventParticipation.put(player, eventParticipation.getOrDefault(player, 0) + amount);
-        QuestsXL.log("Player " + player.getName() + " participated in event " + getName() + " with " + amount + " points. (Total: " + eventParticipation.get(player) + ")");
+        if (state != EventState.ACTIVE || player.isClosed() || !player.isDataLoaded()
+                || !acceptsParticipant(player)) return;
+        int total = eventParticipation.merge(player.getCharacterId(), amount, Integer::sum);
+        trace.add("credit", player.getName() + " received " + amount + " participation (" + total + " total)");
     }
 
     public int getEventParticipation(@NotNull QPlayer player) {
-        if (!eventParticipation.containsKey(player)) {
-            return 0;
-        }
-        return eventParticipation.get(player);
+        return eventParticipation.getOrDefault(player.getCharacterId(), 0);
     }
 
     public Map<QPlayer, Integer> getParticipants() {
-        return eventParticipation;
-    }
-
-    public Map<String, Integer> getScores() {
-        return scores;
+        Map<QPlayer, Integer> onlineParticipants = new LinkedHashMap<>();
+        eventParticipation.forEach((characterId, score) -> {
+            QPlayer player = databaseManager.getLoadedCharacter(characterId);
+            if (player != null) onlineParticipants.put(player, score);
+        });
+        return onlineParticipants;
     }
 
     public long getTimeLastCompleted() {
         return timeLastCompleted;
-    }
-
-    public void setTimeLastCompleted(long timeLastCompleted) {
-        this.timeLastCompleted = timeLastCompleted;
     }
 
     public void removePlayerOnDisconnect(QPlayer player) {
@@ -384,7 +595,6 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
 
     @Override
     public void load() {
-        String source = file.getName();
         MacroProcessor.process(cfg, QuestsXL.get().getMacroRegistry());
         ConfigurationSection locationSection = cfg.getConfigurationSection("startLocation");
 
@@ -396,15 +606,18 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         cooldown = cfg.getInt("cooldown", 0);
         range = cfg.getInt("range", 32);
         canActivateRange = cfg.getInt("canActivateRange", range);
-        String worldName = locationSection.getString("world", "Erethon");
-        double x = locationSection.getDouble("x");
-        double y = locationSection.getDouble("y");
-        double z = locationSection.getDouble("z");
-        World world = Bukkit.getWorld(worldName);
-        if (world == null) {
-            throw new RuntimeException("The startLocation contains the world " + worldName + ", which does not exist.");
+        autoStart = cfg.getBoolean("autoStart", true);
+        if (!isIncident()) {
+            if (locationSection == null) {
+                throw new RuntimeException("Event " + id + " is missing startLocation.");
+            }
+            World defaultWorld = Bukkit.getWorld("Erethon");
+            if (defaultWorld == null) {
+                throw new RuntimeException("The default event world Erethon is not loaded.");
+            }
+            centerDefinition = new QLocation(locationSection);
+            centerLocation = centerDefinition.get(new Location(defaultWorld, 0, 0, 0));
         }
-        centerLocation = new Location(world, x, y, z);
         if (cfg.contains("startConditions")) {
             startConditions.addAll((Collection<? extends QCondition>) QConfigLoader.load(this, "startConditions", cfg, QRegistries.CONDITIONS, source));
             for (QCondition condition : startConditions) {
@@ -445,6 +658,8 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
                 rewards.put(id, actionSet);
             }
         }
+        if (cfg.contains("onFinish")) finishActions.addAll((Collection<? extends QAction>) QConfigLoader.load(this, "onFinish", cfg, QRegistries.ACTIONS, source));
+        if (cfg.contains("onFail")) failActions.addAll((Collection<? extends QAction>) QConfigLoader.load(this, "onFail", cfg, QRegistries.ACTIONS, source));
         giveAllRewards = cfg.getBoolean("giveAllRewards", true);
 
         ConfigurationSection stageSection = cfg.getConfigurationSection("stages");
@@ -463,21 +678,24 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
             try {
                 stage.load(this, stageS, source);
             } catch (Exception e) {
-                QuestsXL.get().getErrors().add(new FriendlyError("Event: " + this.getName(), "Stage " + id + " konnte nicht geladen werden.", e.getMessage(), "...").addStacktrace(e.getStackTrace()));
+                throw new IllegalArgumentException("Failed to load stage " + id + " in event " + this.id, e);
             }
             stages.add(stage);
         }
 
-        // Set default state - actual state will be loaded from database after this
+        if (stages.isEmpty()) throw new IllegalArgumentException("Event " + id + " must have at least one stage.");
+
+        // Set default state before the manager reads the persisted outcome.
         state = EventState.NOT_STARTED;
         timeLastCompleted = 0;
         currentStage = null;
 
         isValid = true;
-        QuestsXL.log("Loaded event " + id + " with " + stages.size() + " stages at " + centerLocation.getWorld().getName() + " / " + centerLocation.getX() + " / " + centerLocation.getY() + " / " + centerLocation.getZ());
+        if (isIncident()) return;
+        Location resolvedCenter = getCenterLocation();
+        QuestsXL.log("Loaded event " + id + " with " + stages.size() + " stages at " + resolvedCenter.getWorld().getName() + " / " + resolvedCenter.getX() + " / " + resolvedCenter.getY() + " / " + resolvedCenter.getZ());
 
-        // Load state from database after basic configuration is loaded
-        databaseManager.loadEventState(this);
+
     }
 
     public boolean isValid() {
@@ -519,7 +737,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
 
     @Override
     public Location getLocation() {
-        return centerLocation;
+        return getCenterLocation();
     }
 
     public int getRange() {
@@ -533,7 +751,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     public QPlayer getTopPlayer() {
         QPlayer top = null;
         int topScore = 0;
-        for (Map.Entry<QPlayer, Integer> entry : eventParticipation.entrySet()) {
+        for (Map.Entry<QPlayer, Integer> entry : getParticipants().entrySet()) {
             if (entry.getValue() > topScore) {
                 top = entry.getKey();
                 topScore = entry.getValue();
@@ -576,6 +794,6 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
 
     @Override
     public Location location() {
-        return centerLocation;
+        return getCenterLocation();
     }
 }

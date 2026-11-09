@@ -140,8 +140,8 @@ public final class ComponentValidationIntrospector {
         return (node, context, diagnostics) -> {
             if (!node.hasParameter(parameter) || node.hasLocationCoordinates(parameter)) return;
             diagnostics.accept(new ContentDiagnostic("QXL-INVALID-LOCATION", DiagnosticSeverity.ERROR,
-                    "Location parameter '" + parameter + "' for '" + node.type() + "' requires x, y, and z.",
-                    "Set all three coordinates in the location section.", node.source().kind(), node.source().id(),
+                    "Location parameter '" + parameter + "' for '" + node.type() + "' requires a named ref or x, y, and z.",
+                    "Set 'ref' or all three coordinates in the location section.", node.source().kind(), node.source().id(),
                     node.source().path(), node.path() + "." + parameter, null, null, node.type(), null));
         };
     }

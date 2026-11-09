@@ -8,6 +8,8 @@ import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.Quester;
 import de.erethon.questsxl.player.QPlayer;
+import de.erethon.questsxl.livingworld.QEvent;
+import java.util.List;
 
 @QLoadableDoc(
         value = "play_cutscene",
@@ -28,8 +30,25 @@ public class PlayCutsceneAction extends QBaseAction {
     @Override
     public void playInternal(Quester quester) {
         if (!conditions(quester)) return;
-        execute(quester, (QPlayer player) -> cutscene.play(player.getPlayer(), this));
-        onFinish(quester);
+        List<QPlayer> viewers;
+        if (quester instanceof QPlayer player) {
+            viewers = List.of(player);
+        } else if (quester instanceof QEvent event) {
+            viewers = List.copyOf(event.getPlayersInRange());
+        } else {
+            viewers = List.of();
+        }
+        int[] remaining = {0};
+        for (QPlayer viewer : viewers) {
+            if (viewer.getPlayer() == null) continue;
+            remaining[0]++;
+            if (!cutscene.play(viewer.getPlayer(), () -> {
+                if (--remaining[0] == 0) onFinish(quester);
+            })) {
+                remaining[0]--;
+            }
+        }
+        if (remaining[0] == 0) onFinish(quester);
     }
 
     @Override

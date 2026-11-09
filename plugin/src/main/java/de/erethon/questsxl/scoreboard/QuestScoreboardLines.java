@@ -4,7 +4,6 @@ import de.erethon.aergia.player.EPlayer;
 import de.erethon.aergia.scoreboard.ScoreboardComponent;
 import de.erethon.aergia.scoreboard.ScoreboardLines;
 import de.erethon.aergia.util.DynamicComponent;
-import de.erethon.bedrock.chat.MessageUtil;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.common.script.QTranslatable;
 import de.erethon.questsxl.livingworld.EventState;
@@ -16,7 +15,6 @@ import de.erethon.questsxl.quest.ActiveQuest;
 import de.erethon.questsxl.quest.PeriodicQuestManager;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextColor;
-import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.kyori.adventure.translation.GlobalTranslator;
 import org.jetbrains.annotations.NotNull;
@@ -37,10 +35,6 @@ public class QuestScoreboardLines implements ScoreboardLines {
 
     // Cache for max line length per player
     private final Map<UUID, CachedScoreboardData> playerCache = new HashMap<>();
-
-    private static final String QUEST_COLOR = "<dark_gray>[<#3fda52>♥<dark_gray>]<#3fda52> ";
-    private static final String EVENT_COLOR = "<dark_gray>[<#ec762c>\uD83D\uDDE1<dark_gray>]<#ec762c> ";
-    private static final String CONTENT_GUIDE_COLOR = "<dark_gray>[<#edcc4b>❄<dark_gray>]<#edcc4b> ";
 
     @NotNull
     @Override
@@ -85,10 +79,11 @@ public class QuestScoreboardLines implements ScoreboardLines {
                 public @NotNull Component get(EPlayer ePlayer) {
                     Component translatedContentGuide = GlobalTranslator.render(player.getContentGuideText(), ePlayer.getPlayer().locale());
                     translatedContentGuide = translatedContentGuide.color(TextColor.fromCSSHexString("#edcc4b"));
-                    return MessageUtil.parse(CONTENT_GUIDE_COLOR).append(translatedContentGuide);
+                    return SidebarFont.symbol(SidebarFont.Symbol.GUIDE, SidebarFont.available(ePlayer.getPlayer()))
+                            .append(Component.space()).append(translatedContentGuide);
                 }
             }));
-            lines.add(ScoreboardComponent.EMPTY);
+            lines.add(ScoreboardComponent.of(p -> SidebarFont.separator(SidebarFont.available(p.getPlayer())), true));
         }
 
         if (player.getTrackedEvent() != null) {
@@ -96,7 +91,8 @@ public class QuestScoreboardLines implements ScoreboardLines {
             Component displayName = translatable != null ? translatable.get() : Component.text(player.getTrackedEvent().id());
             Component translatedEventName = GlobalTranslator.render(displayName, ePlayer.getPlayer().locale());
             translatedEventName = translatedEventName.color(TextColor.fromCSSHexString("#ec762c"));
-            Component header = MessageUtil.parse(EVENT_COLOR).append(translatedEventName);
+            Component header = SidebarFont.symbol(SidebarFont.Symbol.EVENT, SidebarFont.available(ePlayer.getPlayer()))
+                    .append(Component.space()).append(translatedEventName);
 
             lines.add(ScoreboardComponent.of((p) -> header));
 
@@ -104,7 +100,7 @@ public class QuestScoreboardLines implements ScoreboardLines {
             for (Component component : objectiveComponents) {
                 lines.add(ScoreboardComponent.of((p) -> component));
             }
-            lines.add(ScoreboardComponent.EMPTY);
+            lines.add(ScoreboardComponent.of(p -> SidebarFont.separator(SidebarFont.available(p.getPlayer())), true));
         }
 
         if (trackedQuest != null) {
@@ -112,7 +108,8 @@ public class QuestScoreboardLines implements ScoreboardLines {
             Component displayName = translatable != null ? translatable.get() : Component.text(trackedQuest.getQuest().id());
             Component translatedQuestName = GlobalTranslator.render(displayName, ePlayer.getPlayer().locale());
             translatedQuestName = translatedQuestName.color(TextColor.fromCSSHexString("#3fda52"));
-            Component header = MessageUtil.parse(QUEST_COLOR).append(translatedQuestName);
+            Component header = SidebarFont.symbol(SidebarFont.Symbol.QUEST, SidebarFont.available(ePlayer.getPlayer()))
+                    .append(Component.space()).append(translatedQuestName);
 
             lines.add(ScoreboardComponent.of((p) -> header));
 
@@ -156,7 +153,8 @@ public class QuestScoreboardLines implements ScoreboardLines {
         // Check content guide text
         if (player.getContentGuideText() != null) {
             Component translatedContentGuide = GlobalTranslator.render(player.getContentGuideText(), ePlayer.getPlayer().locale());
-            Component fullLine = MessageUtil.parse(CONTENT_GUIDE_COLOR).append(translatedContentGuide);
+            Component fullLine = SidebarFont.symbol(SidebarFont.Symbol.GUIDE, SidebarFont.available(ePlayer.getPlayer()))
+                    .append(Component.space()).append(translatedContentGuide);
             int length = PlainTextComponentSerializer.plainText().serialize(fullLine).length();
             maxLength = Math.max(maxLength, length);
         }
@@ -166,7 +164,8 @@ public class QuestScoreboardLines implements ScoreboardLines {
             QTranslatable translatable = player.getTrackedEvent().displayName();
             Component displayName = translatable != null ? translatable.get() : Component.text(player.getTrackedEvent().id());
             Component translatedEventName = GlobalTranslator.render(displayName, ePlayer.getPlayer().locale());
-            Component header = MessageUtil.parse(EVENT_COLOR).append(translatedEventName);
+            Component header = SidebarFont.symbol(SidebarFont.Symbol.EVENT, SidebarFont.available(ePlayer.getPlayer()))
+                    .append(Component.space()).append(translatedEventName);
             int length = PlainTextComponentSerializer.plainText().serialize(header).length();
             maxLength = Math.max(maxLength, length);
 
@@ -180,7 +179,8 @@ public class QuestScoreboardLines implements ScoreboardLines {
             QTranslatable translatable = trackedQuest.getQuest().displayName();
             Component displayName = translatable != null ? translatable.get() : Component.text(trackedQuest.getQuest().id());
             Component translatedQuestName = GlobalTranslator.render(displayName, ePlayer.getPlayer().locale());
-            Component header = MessageUtil.parse(QUEST_COLOR).append(translatedQuestName);
+            Component header = SidebarFont.symbol(SidebarFont.Symbol.QUEST, SidebarFont.available(ePlayer.getPlayer()))
+                    .append(Component.space()).append(translatedQuestName);
             int length = PlainTextComponentSerializer.plainText().serialize(header).length();
             maxLength = Math.max(maxLength, length);
 
@@ -221,8 +221,8 @@ public class QuestScoreboardLines implements ScoreboardLines {
                 fullText = "✔ " + translatedText;
             } else {
                 String progressText = "";
-                if (activeObjective.getObjective().getProgressGoal() > 1) {
-                    progressText = " (" + activeObjective.getProgress() + "/" + activeObjective.getObjective().getProgressGoal() + ")";
+                if (activeObjective.getProgressGoal() > 1) {
+                    progressText = " (" + activeObjective.getProgress() + "/" + activeObjective.getProgressGoal() + ")";
                 }
                 fullText = translatedText + progressText;
             }
@@ -241,7 +241,7 @@ public class QuestScoreboardLines implements ScoreboardLines {
             QTranslatable translatable = QTranslatable.fromString(activeQuest.getObjectiveDisplayText());
             Component translated = GlobalTranslator.render(translatable.get(), player.getPlayer().locale());
             String translatedText = PlainTextComponentSerializer.plainText().serialize(translated);
-            return List.of(MessageUtil.parse("<#b0b0b0>" + translatedText));
+            return List.of(Component.text(translatedText, TextColor.color(0xD8E0DA)));
         }
 
         List<ActiveObjective> questObjectives = new ArrayList<>();
@@ -258,7 +258,7 @@ public class QuestScoreboardLines implements ScoreboardLines {
             QTranslatable translatable = QTranslatable.fromString(event.getObjectiveDisplayText());
             Component translated = GlobalTranslator.render(translatable.get(), player.getPlayer().locale());
             String translatedText = PlainTextComponentSerializer.plainText().serialize(translated);
-            return List.of(MessageUtil.parse("<#b0b0b0>" + translatedText));
+            return List.of(Component.text(translatedText, TextColor.color(0xD8E0DA)));
         }
         return generateObjectiveDisplayComponents(player, event.getCurrentObjectives(), false, maxLineLength);
     }
@@ -274,6 +274,7 @@ public class QuestScoreboardLines implements ScoreboardLines {
 
     private List<Component> generateObjectiveDisplayComponents(QPlayer player, Iterable<ActiveObjective> objectives, boolean isQuest, int maxLineLength) {
         List<Component> objectiveComponents = new ArrayList<>();
+        int textLimit = Math.min(35, maxLineLength);
 
         for (ActiveObjective activeObjective : objectives) {
             if (activeObjective.getObjective().isPersistent() || activeObjective.getObjective().isHidden()) {
@@ -288,22 +289,29 @@ public class QuestScoreboardLines implements ScoreboardLines {
             String translatedText = PlainTextComponentSerializer.plainText().serialize(translatedComponent);
 
             if (activeObjective.isCompleted()) {
-                String truncated = truncateSmartly(translatedText, 35);
-                objectiveComponents.add(MessageUtil.parse("<#4a9e5c>✔ </#4a9e5c><#787878>" + truncated.trim()));
+                String truncated = truncateSmartly(translatedText, textLimit);
+                objectiveComponents.add(SidebarFont.symbol(SidebarFont.Symbol.DONE,
+                                SidebarFont.available(player.getPlayer()))
+                        .append(Component.space())
+                        .append(Component.text(truncated.trim(), TextColor.color(0xABBAB0))));
                 continue;
             }
 
             String progressText = "";
-            if (activeObjective.getObjective().getProgressGoal() > 1) {
-                progressText = " (" + activeObjective.getProgress() + "/" + activeObjective.getObjective().getProgressGoal() + ")";
+            if (activeObjective.getProgressGoal() > 1) {
+                progressText = " (" + activeObjective.getProgress() + "/" + activeObjective.getProgressGoal() + ")";
             }
 
-            translatedText = truncateSmartlyWithProgress(translatedText, progressText, 35);
-            objectiveComponents.add(MessageUtil.parse("<#707070> • <#b0b0b0>" + translatedText.trim()));
+            translatedText = truncateSmartlyWithProgress(translatedText, progressText, textLimit);
+            objectiveComponents.add(Component.space()
+                    .append(SidebarFont.symbol(SidebarFont.Symbol.BULLET, SidebarFont.available(player.getPlayer())))
+                    .append(Component.space())
+                    .append(Component.text(translatedText.trim(), TextColor.color(0xDEE6E0))));
 
-            if (activeObjective.getObjective().getProgressGoal() > 1) {
+            if (activeObjective.getProgressGoal() > 1) {
                 Component progressBar = Component.text("   ")
-                        .append(getObjectiveProgressBar(activeObjective, isQuest, maxLineLength));
+                        .append(SidebarFont.progress(isQuest, activeObjective.getProgress(),
+                                activeObjective.getObjective().getProgressGoal(), SidebarFont.available(player.getPlayer())));
                 objectiveComponents.add(progressBar);
             }
         }
@@ -358,32 +366,6 @@ public class QuestScoreboardLines implements ScoreboardLines {
         }
 
         return truncated + "...";
-    }
-
-    private Component getObjectiveProgressBar(ActiveObjective activeObjective, boolean isQuest, int maxLineLength) {
-        int goal = activeObjective.getObjective().getProgressGoal();
-
-        int progressBarWidth = Math.max(maxLineLength, 20);
-
-        TextColor filledColor = isQuest ?
-            TextColor.fromCSSHexString("#3fda52") :  // Quest green
-            TextColor.fromCSSHexString("#ec762c");   // Event orange
-        TextColor emptyColor = TextColor.fromCSSHexString("#404040"); // Dark gray for empty
-
-        Component filledSegment = Component.text(" ").color(filledColor).decorate(TextDecoration.STRIKETHROUGH);
-        Component emptySegment = Component.text(" ").color(emptyColor).decorate(TextDecoration.STRIKETHROUGH);
-
-        int filledSegments = (int) Math.round(((double) activeObjective.getProgress() / goal) * progressBarWidth);
-
-        Component progressBar = Component.empty();
-        for (int i = 0; i < progressBarWidth; i++) {
-            if (i < filledSegments) {
-                progressBar = progressBar.append(filledSegment);
-            } else {
-                progressBar = progressBar.append(emptySegment);
-            }
-        }
-        return progressBar;
     }
 
     @Override
@@ -457,7 +439,7 @@ public class QuestScoreboardLines implements ScoreboardLines {
         ObjectiveState(ActiveObjective objective) {
             this.objectiveId = objective.getObjective().id();
             this.progress = objective.getProgress();
-            this.goal = objective.getObjective().getProgressGoal();
+            this.goal = objective.getProgressGoal();
             this.completed = objective.isCompleted();
         }
 

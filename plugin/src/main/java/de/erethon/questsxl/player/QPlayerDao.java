@@ -2,7 +2,6 @@ package de.erethon.questsxl.player;
 
 import org.jdbi.v3.sqlobject.statement.SqlQuery;
 import org.jdbi.v3.sqlobject.statement.SqlUpdate;
-import org.jdbi.v3.sqlobject.customizer.Bind;
 
 import java.util.List;
 import java.util.Map;
@@ -12,11 +11,11 @@ import java.util.UUID;
 public interface QPlayerDao {
 
     // Active Quest Operations
-    @SqlQuery("SELECT quest_id, current_stage, started_at FROM q_character_active_quests WHERE character_id = ?")
+    @SqlQuery("SELECT quest_id, current_stage, started_at, stage_completed FROM q_character_active_quests WHERE character_id = ?")
     List<ActiveQuestData> getActiveQuests(UUID characterId);
 
-    @SqlUpdate("INSERT INTO q_character_active_quests (character_id, quest_id, current_stage, started_at) VALUES (?, ?, ?, ?) ON CONFLICT (character_id, quest_id) DO UPDATE SET current_stage = EXCLUDED.current_stage")
-    void saveActiveQuest(@Bind UUID characterId, @Bind String questId, @Bind int currentStage, @Bind long startedAt);
+    @SqlUpdate("INSERT INTO q_character_active_quests (character_id, quest_id, current_stage, started_at, stage_completed) VALUES (?, ?, ?, ?, ?) ON CONFLICT (character_id, quest_id) DO UPDATE SET current_stage = EXCLUDED.current_stage, started_at = EXCLUDED.started_at, stage_completed = EXCLUDED.stage_completed")
+    void saveActiveQuest(UUID characterId, String questId, int currentStage, long startedAt, boolean stageCompleted);
 
     @SqlUpdate("DELETE FROM q_character_active_quests WHERE character_id = ? AND quest_id = ?")
     void removeActiveQuest(UUID characterId, String questId);
@@ -25,7 +24,7 @@ public interface QPlayerDao {
     @SqlQuery("SELECT quest_id, completed_at FROM q_character_completed_quests WHERE character_id = ?")
     List<CompletedQuestData> getCompletedQuests(UUID characterId);
 
-    @SqlUpdate("INSERT INTO q_character_completed_quests (character_id, quest_id, completed_at) VALUES (?, ?, ?) ON CONFLICT (character_id, quest_id) DO NOTHING")
+    @SqlUpdate("INSERT INTO q_character_completed_quests (character_id, quest_id, completed_at) VALUES (?, ?, ?) ON CONFLICT (character_id, quest_id) DO UPDATE SET completed_at = GREATEST(q_character_completed_quests.completed_at, EXCLUDED.completed_at)")
     void addCompletedQuest(UUID characterId, String questId, long completedAt);
 
     // Score Operations
@@ -127,13 +126,15 @@ public interface QPlayerDao {
         public String questId;
         public int currentStage;
         public long startedAt;
+        public boolean stageCompleted;
 
         public ActiveQuestData() {}
 
-        public ActiveQuestData(String questId, int currentStage, long startedAt) {
+        public ActiveQuestData(String questId, int currentStage, long startedAt, boolean stageCompleted) {
             this.questId = questId;
             this.currentStage = currentStage;
             this.startedAt = startedAt;
+            this.stageCompleted = stageCompleted;
         }
     }
 

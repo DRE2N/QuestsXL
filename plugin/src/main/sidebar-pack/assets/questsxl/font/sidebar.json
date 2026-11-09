@@ -1,0 +1,40 @@
+{
+  "providers": [
+    {
+      "type": "bitmap",
+      "file": "questsxl:font/sidebar_symbols.png",
+      "ascent": 9,
+      "height": 12,
+      "chars": [
+        "\ue400\ue401\ue402\ue403\ue404"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "questsxl:font/sidebar_quest_bar.png",
+      "ascent": 8,
+      "height": 10,
+      "chars": [
+        "\ue420\ue421\ue422\ue423\ue424\ue425\ue426\ue427\ue428\ue429\ue42a\ue42b\ue42c\ue42d\ue42e\ue42f\ue430\ue431\ue432\ue433\ue434"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "questsxl:font/sidebar_event_bar.png",
+      "ascent": 8,
+      "height": 10,
+      "chars": [
+        "\ue450\ue451\ue452\ue453\ue454\ue455\ue456\ue457\ue458\ue459\ue45a\ue45b\ue45c\ue45d\ue45e\ue45f\ue460\ue461\ue462\ue463\ue464"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "questsxl:font/sidebar_separator.png",
+      "ascent": 3,
+      "height": 3,
+      "chars": [
+        "\ue480"
+      ]
+    }
+  ]
+}

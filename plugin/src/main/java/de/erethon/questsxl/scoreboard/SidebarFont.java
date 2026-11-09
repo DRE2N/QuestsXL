@@ -1,0 +1,68 @@
+package de.erethon.questsxl.scoreboard;
+
+import net.kyori.adventure.key.Key;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextColor;
+import org.bukkit.entity.Player;
+
+/** Decorative glyphs for the quest sidebar. All meaning remains in adjacent text. */
+public final class SidebarFont {
+    private static final String PACK_LOADED_MARKER = "erethon_skill_vfx_loaded";
+    private static final Key FONT = Key.key("questsxl", "sidebar");
+    private static final int STEPS = 20;
+    private static final Component[] QUEST_BARS = bars(0xE420);
+    private static final Component[] EVENT_BARS = bars(0xE450);
+    private static final Component SEPARATOR = glyph(0xE480);
+
+    public enum Symbol { QUEST, EVENT, GUIDE, DONE, BULLET }
+
+    private SidebarFont() { }
+
+    public static boolean available(Player player) {
+        // Hecate sets this after its local merged resource pack loads.
+        return player.hasMetadata(PACK_LOADED_MARKER);
+    }
+
+    public static Component symbol(Symbol symbol, boolean available) {
+        if (available) return glyph(0xE400 + symbol.ordinal());
+        return switch (symbol) {
+            case QUEST -> Component.text("◆", TextColor.color(0x55D387));
+            case EVENT -> Component.text("⚔", TextColor.color(0xF2A05D));
+            case GUIDE -> Component.text("✦", TextColor.color(0xE6C86E));
+            case DONE -> Component.text("✓", TextColor.color(0x80D9A9));
+            case BULLET -> Component.text("•", TextColor.color(0x9BC6BB));
+        };
+    }
+
+    public static Component progress(boolean quest, int progress, int goal, boolean available) {
+        double fraction = goal <= 0 ? 0 : Math.clamp((double) progress / goal, 0, 1);
+        int step = progress <= 0 ? 0 : Math.clamp((int) Math.ceil(fraction * STEPS), 1, STEPS);
+        int percent = (int) Math.round(fraction * 100);
+        TextColor color = TextColor.color(quest ? 0x55D387 : 0xF2A05D);
+        Component bar = available ? (quest ? QUEST_BARS : EVENT_BARS)[step] : textBar(step, color);
+        return bar.append(Component.text(" " + percent + "%", NamedTextColor.WHITE));
+    }
+
+    public static Component separator(boolean available) {
+        return available ? SEPARATOR : Component.text("────────────", NamedTextColor.DARK_GRAY);
+    }
+
+    private static Component textBar(int step, TextColor color) {
+        int filled = (step + 1) / 2;
+        return Component.text("■".repeat(filled), color)
+                .append(Component.text("□".repeat(10 - filled), NamedTextColor.DARK_GRAY));
+    }
+
+    private static Component[] bars(int firstCodepoint) {
+        Component[] result = new Component[STEPS + 1];
+        for (int index = 0; index < result.length; index++) result[index] = glyph(firstCodepoint + index);
+        return result;
+    }
+
+    private static Component glyph(int codepoint) {
+        // Keep the custom font on the glyph child. Text appended by callers
+        // must inherit Minecraft's ordinary font, not the icon-only font.
+        return Component.empty().append(Component.text(String.valueOf((char) codepoint)).font(FONT));
+    }
+}

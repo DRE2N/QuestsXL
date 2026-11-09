@@ -9,13 +9,13 @@ import de.erethon.questsxl.error.FriendlyError;
 import de.erethon.questsxl.livingworld.QEvent;
 import de.erethon.questsxl.component.objective.ActiveObjective;
 import de.erethon.questsxl.component.objective.QObjective;
+import de.erethon.questsxl.component.objective.TimerObjective;
 import de.erethon.questsxl.player.QPlayer;
 import de.erethon.questsxl.quest.QQuest;
 import org.bukkit.configuration.ConfigurationSection;
 
 import java.util.Collection;
 import java.util.ArrayList;
-import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.Set;
 
@@ -44,129 +44,94 @@ public class QStage implements QComponent {
         this.id = id;
     }
 
-    /** Start the stage. This will execute all start actions, and then adds the objectives to the holder.
-     * @param holder the holder to start the stage.
-     */
-    public void start(ObjectiveHolder holder) {
-        QuestsXL.log("Starting stage " + id);
+    public boolean start(ObjectiveHolder holder) {
         Collection<ActiveObjective> activated = new ArrayList<>();
         try {
             for (QObjective objective : goals) {
-                QuestsXL.log("Added objective " + objective.getClass().getName());
                 ActiveObjective activeObjective = ActiveObjective.restoring(holder, owner, this, objective);
                 holder.addObjective(activeObjective);
                 activated.add(activeObjective);
                 activeObjective.start();
+                if (!isCurrent(holder)) return true;
                 QuestsXL.get().getObjectiveEventManager().register(activeObjective);
-                activeObjective.saveToDatabase();
             }
-            if (holder instanceof QPlayer player) {
-                for (QAction action : startActions) {
-                    action.play(player);
-                }
+            playActions(holder, startActions, true);
+            return true;
+        } catch (RuntimeException exception) {
+            for (ActiveObjective objective : activated) {
+                if (objective.isRunning()) holder.removeObjective(objective);
             }
-            if (holder instanceof QEvent event) {
-                for (QAction action : startActions) {
-                    action.play(event);
-                }
-            }
-        }
-        catch (Exception e) {
-            for (ActiveObjective objective : new ArrayList<>(activated)) {
-                holder.removeObjective(objective);
-            }
-            FriendlyError error = new FriendlyError(holder.getName() + ".stages." + id, "Failed to start stage " + id, e.getMessage(), "" + id).addStacktrace(e.getStackTrace());
-            QuestsXL.get().addRuntimeError(error);
-            QuestsXL.log("Failed to start stage " + id + " for " + holder.getName());
-            e.printStackTrace();
+            reportError(holder, "Failed to start stage " + id, exception);
+            return false;
         }
     }
 
-    /** Checks for completions. This is called every time an objective is completed.
-     * @param holder the holder that completed the objective.
-     */
-    public void checkCompleted(ObjectiveHolder holder) {
-       if (isCompleted(holder)) {
-           QuestsXL.log("Stage is completed!");
-           runCompleteActions(holder);
-           holder.progress(owner);
-           return;
-       }
-       QuestsXL.log("Stage not completed");
-    }
-
-    /**
-     * @deprecated Currently unused.
-     * @return true if the loadable can start this stage, false otherwise.
-     */
-    @Deprecated
-    public boolean canStart(ObjectiveHolder holder) {
-        Set<QCondition> failed = new HashSet<>();
-        boolean canStart = true;
-        if (holder instanceof QPlayer qPlayer) {
-            try (var frame = ExecutionContext.frame(qPlayer, this)) {
-                for (QCondition condition : conditions) {
-                    try {
-                        if (!condition.check(qPlayer)) {
-                            canStart = false;
-                            failed.add(condition);
-                        }
-                    } catch (Exception e) {
-                        FriendlyError error = new FriendlyError(holder.getName() + ".stages." + id, "Failed to check condition " + condition.getClass().getName(), e.getMessage(), "" + id).addStacktrace(e.getStackTrace());
-                        QuestsXL.get().addRuntimeError(error);
-                        QuestsXL.log("Failed to check condition " + condition.getClass().getName() + " for " + holder.getName());
-                    }
-                }
-            }
-            return canStart;
-        }
-        if (holder instanceof QEvent qEvent) {
-            try (var frame = ExecutionContext.frame(qEvent, this)) {
-                for (QCondition condition : conditions) {
-                    try {
-                        if (!condition.check(qEvent)) {
-                            canStart = false;
-                            failed.add(condition);
-                        }
-                    } catch (Exception e) {
-                        FriendlyError error = new FriendlyError(qEvent.getName() + ".stages." + id, "Failed to check condition " + condition.getClass().getName(), e.getMessage(), "" + id).addStacktrace(e.getStackTrace());
-                        QuestsXL.get().addRuntimeError(error);
-                        QuestsXL.log("Failed to check condition " + condition.getClass().getName() + " for " + qEvent.getName());
-                    }
-                }
-            }
-            return canStart;
+    public boolean isCurrent(ObjectiveHolder holder) {
+        if (holder instanceof QEvent event) return event.isCurrentStage(this);
+        if (holder instanceof QPlayer player && owner instanceof QQuest quest) {
+            var active = player.getActiveQuest(quest);
+            return !player.isClosed() && active != null && active.getCurrentStage() == this;
         }
         return false;
     }
 
-    /** Checks if all objectives are completed for this stage.
-     * @param holder the holder to check.
-     * @return true if the holder has completed this stage, false otherwise.
-     */
+    public boolean canStart(ObjectiveHolder holder) {
+        if (!(holder instanceof Quester quester)) return false;
+        try (var frame = ExecutionContext.rebind(quester, this)) {
+            for (QCondition condition : conditions) {
+                if (!condition.checkWithoutActions(quester)) return false;
+            }
+            return true;
+        } catch (RuntimeException exception) {
+            reportError(holder, "Failed to check stage conditions", exception);
+            return false;
+        }
+    }
+
+    public void checkCompleted(ObjectiveHolder holder) {
+        if (!isCurrent(holder) || (goals.isEmpty() && startActions.isEmpty()) || !isCompleted(holder)) return;
+        for (ActiveObjective active : new ArrayList<>(holder.getCurrentObjectives())) {
+            if (active.getStage() == this && active.getObjective() instanceof TimerObjective timer) {
+                if (!isCurrent(holder)) return;
+                timer.completeDeadline(active);
+            }
+        }
+        if (holder instanceof QEvent event) event.completeStage(this);
+        if (holder instanceof QPlayer player && owner instanceof QQuest quest) {
+            var active = player.getActiveQuest(quest);
+            if (active != null) active.completeStage(this);
+        }
+    }
+
     public boolean isCompleted(ObjectiveHolder holder) {
         for (QObjective goal : goals) {
-            if (goal.isOptional()) continue;
-            ActiveObjective active = holder.getCurrentObjectives().stream()
-                    .filter(candidate -> candidate.getStage() == this && candidate.getObjective() == goal)
-                    .findFirst()
-                    .orElse(null);
-            if (active == null || !active.isCompleted()) return false;
+            if (goal.isOptional() || goal instanceof TimerObjective) continue;
+            ActiveObjective active = holder.findObjective(goal);
+            if (active == null || active.getStage() != this || !active.isCompleted()) return false;
         }
         return true;
     }
 
-    private void runCompleteActions(ObjectiveHolder holder) {
-        for (QAction qAction : completeActions) {
-            if (holder instanceof QPlayer player) {
-                qAction.play(player);
-            }
-            if (holder instanceof QEvent event) {
-                qAction.play(event);
+    public void runCompleteActions(ObjectiveHolder holder) {
+        playActions(holder, completeActions, false);
+    }
+
+    private void playActions(ObjectiveHolder holder, Set<QAction> actions, boolean requireCurrent) {
+        if (!(holder instanceof Quester quester)) return;
+        for (QAction action : actions) {
+            if (requireCurrent && !isCurrent(holder)) break;
+            try (var frame = ExecutionContext.rebind(quester, this)) {
+                action.play(quester);
+            } catch (RuntimeException exception) {
+                reportError(holder, "Failed to execute stage action", exception);
             }
         }
     }
 
+    private void reportError(ObjectiveHolder holder, String title, RuntimeException exception) {
+        QuestsXL.get().addRuntimeError(new FriendlyError(holder.getName() + ".stages." + id,
+                title, exception.getMessage(), "").addStacktrace(exception.getStackTrace()));
+    }
 
     public boolean hasObjective(QObjective obj) {
         return goals.contains(obj);

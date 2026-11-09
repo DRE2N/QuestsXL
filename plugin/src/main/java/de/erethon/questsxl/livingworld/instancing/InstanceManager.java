@@ -3,6 +3,8 @@ package de.erethon.questsxl.livingworld.instancing;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.player.QPlayer;
 import net.minecraft.core.BlockPos;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.dedicated.DedicatedServer;
 import net.minecraft.world.level.block.state.BlockState;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
@@ -53,6 +55,7 @@ public class InstanceManager {
     private final Map<String, CompletableFuture<Void>> saveChains = new ConcurrentHashMap<>();
     private final Map<String, InstancedArea> persistentInstances = new ConcurrentHashMap<>();
     private final Map<String, CompletableFuture<InstancedArea>> pendingLoads = new ConcurrentHashMap<>();
+    private final Set<String> deletingTemplates = ConcurrentHashMap.newKeySet();
 
     /**
      * Counter for generating unique instance IDs.
@@ -93,6 +96,10 @@ public class InstanceManager {
         this.instanceDao = plugin.getDatabaseManager().getInstanceDao();
         this.dropService = new InstanceDropService(plugin);
         this.interactionService = new InstanceInteractionService(plugin, this);
+        if (MinecraftServer.getServer() instanceof DedicatedServer server) {
+            server.setAllowFlight(true);
+            QuestsXL.log("Disabled the vanilla server flight check for client-side instance blocks");
+        }
 
         // Register inventory listener for syncing virtual container contents
         plugin.getServer().getPluginManager().registerEvents(new InstanceInventoryListener(plugin), plugin);
@@ -133,6 +140,7 @@ public class InstanceManager {
                 InstanceTemplate template = InstancePersistence.materializeTemplate(load.id(), load.data());
                 if (template != null) templates.put(load.id(), template);
             }
+            templates.values().forEach(InstancePhysicalWorld::clear);
             if (plugin.getApartmentService() != null) {
                 plugin.getApartmentService().refreshTemplateIndex();
             }
@@ -199,7 +207,9 @@ public class InstanceManager {
 
         InstanceTemplate template = new InstanceTemplate(id, world, bounds);
         template.captureFromWorld();
+        InstancePhysicalWorld.overlaySnapshot(template, templates.values());
         templates.put(id, template);
+        InstancePhysicalWorld.clear(template);
 
         QuestsXL.log("Created instance template '" + id + "' with " +
                      template.getBaseBlocks().size() + " blocks");
@@ -234,14 +244,48 @@ public class InstanceManager {
     public void registerTemplate(InstanceTemplate template) {
         if (closed) return;
         templates.put(template.getId(), template);
+        InstancePhysicalWorld.clear(template);
     }
 
     /**
-     * Removes a template. Active instances using this template will continue to work
-     * but no new instances can be created.
+     * Deletes a template, all of its persisted instance/rental data, and restores its
+     * physical snapshot where no other template still owns the same positions.
      */
-    public void removeTemplate(String id) {
-        templates.remove(id);
+    public CompletableFuture<Boolean> deleteTemplate(String id) {
+        if (!Bukkit.isPrimaryThread()) {
+            return onMainThread(() -> deleteTemplate(id)).thenCompose(future -> future);
+        }
+        if (closed || !deletingTemplates.add(id)) {
+            return CompletableFuture.completedFuture(false);
+        }
+        InstanceTemplate template = templates.get(id);
+        if (template == null) {
+            deletingTemplates.remove(id);
+            return CompletableFuture.completedFuture(false);
+        }
+
+        detachTemplateInstances(id);
+        CompletableFuture<?>[] pendingSaves = saveChains.entrySet().stream()
+                .filter(entry -> entry.getKey().endsWith(":" + id))
+                .map(Map.Entry::getValue)
+                .toArray(CompletableFuture[]::new);
+        CompletableFuture<Void> waitForSaves = CompletableFuture.allOf(pendingSaves)
+                .handle((ignored, error) -> null);
+        CompletableFuture<Void> delete = instanceDao == null
+                ? waitForSaves
+                : waitForSaves.thenCompose(ignored -> InstancePersistence.deleteTemplate(instanceDao, id));
+
+        return delete.thenCompose(ignored -> onMainThread(() -> {
+            templates.remove(id, template);
+            pendingLoads.entrySet().removeIf(entry -> entry.getKey().endsWith(":" + id));
+            saveChains.entrySet().removeIf(entry -> entry.getKey().endsWith(":" + id));
+            InstancePhysicalWorld.restore(template, templates.values());
+            if (plugin.getApartmentService() != null) {
+                plugin.getApartmentService().refreshTemplateIndex();
+            }
+            QuestsXL.log("Deleted instance template '" + id + "' and restored its physical blocks");
+            return true;
+        })).whenComplete((ignored, error) -> deletingTemplates.remove(id));
     }
 
     /**
@@ -265,7 +309,10 @@ public class InstanceManager {
                 .thenCompose(data -> onMainThread(() -> {
                     if (closed) return null;
                     InstanceTemplate template = InstancePersistence.materializeTemplate(id, data);
-                    if (template != null) templates.put(id, template);
+                    if (template != null) {
+                        templates.put(id, template);
+                        InstancePhysicalWorld.clear(template);
+                    }
                     return template;
                 }));
     }
@@ -305,7 +352,7 @@ public class InstanceManager {
         }
 
         InstanceTemplate template = templates.get(templateId);
-        if (template == null) {
+        if (template == null || deletingTemplates.contains(templateId)) {
             return CompletableFuture.failedFuture(new IllegalArgumentException("Template '" + templateId + "' not found"));
         }
 
@@ -342,6 +389,9 @@ public class InstanceManager {
     }
 
     private InstancedArea attachPlayers(InstancedArea instance, Set<QPlayer> players, String persistenceKey) {
+        if (deletingTemplates.contains(instance.getTemplate().getId())) {
+            throw new IllegalStateException("Template '" + instance.getTemplate().getId() + "' is being deleted");
+        }
         for (QPlayer player : players) {
             leaveInstance(player);
         }
@@ -574,10 +624,44 @@ public class InstanceManager {
         String key = persistenceKey(instance.getOwnerCharacterId(), instance.getTemplate().getId());
         if (instance.isDirty() || (key != null && saveChains.containsKey(key))) return;
         activeInstances.remove(instance.getId());
+        instance.deactivateTerrain();
         if (key != null) persistentInstances.remove(key, instance);
         dropService.removePhysicalDrops(instance);
 
         QuestsXL.log("Unloaded empty instance '" + instance.getId() + "'");
+    }
+
+    private void detachTemplateInstances(String templateId) {
+        Set<InstancedArea> instances = new HashSet<>();
+        var memberships = new java.util.ArrayList<>(playerInstances.entrySet());
+        for (Map.Entry<QPlayer, InstancedArea> entry : memberships) {
+            InstancedArea instance = entry.getValue();
+            if (!instance.getTemplate().getId().equals(templateId)) {
+                continue;
+            }
+            QPlayer qPlayer = entry.getKey();
+            if (!playerInstances.remove(qPlayer, instance)) {
+                continue;
+            }
+            instances.add(instance);
+            instance.removeParticipant(qPlayer);
+            dropService.hideDrops(instance, qPlayer.getPlayer());
+            if (plugin.getApartmentService() != null) {
+                plugin.getApartmentService().onInstanceLeft(qPlayer.getPlayer(), templateId);
+            }
+            resetPlayerVisibility(qPlayer);
+            sendRealWorldView(qPlayer, instance);
+        }
+        activeInstances.values().stream()
+                .filter(instance -> instance.getTemplate().getId().equals(templateId))
+                .forEach(instances::add);
+        instances.forEach(instance -> {
+            activeInstances.remove(instance.getId(), instance);
+            instance.deactivateTerrain();
+            dropService.removePhysicalDrops(instance);
+        });
+        persistentInstances.entrySet().removeIf(
+                entry -> entry.getValue().getTemplate().getId().equals(templateId));
     }
 
     private String persistenceKey(UUID characterId, String templateId) {

@@ -24,7 +24,7 @@ import java.util.Set;
 public final class ContentCompiler {
     private static final Set<String> COMPONENT_SLOTS = Set.of(
             "actions", "conditions", "objectives", "onStart", "onFinish", "onComplete", "onFail",
-            "onConditionFail", "onProgress", "onExpire", "runAfter");
+            "onConditionFail", "onProgress", "onExpire", "onUpdate", "startConditions", "runAfter");
     private static final Map<String, ContentKind> REFERENCE_KEYS = Map.of(
             "quest", ContentKind.QUEST,
             "event", ContentKind.EVENT,

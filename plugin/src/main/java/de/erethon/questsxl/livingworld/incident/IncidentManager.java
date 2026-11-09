@@ -1,0 +1,254 @@
+package de.erethon.questsxl.livingworld.incident;
+
+import de.erethon.questsxl.QuestsXL;
+import de.erethon.questsxl.livingworld.EventState;
+import de.erethon.questsxl.livingworld.QEvent;
+import de.erethon.questsxl.livingworld.QEventManager;
+import de.erethon.questsxl.location.NamedLocation;
+import de.erethon.questsxl.player.QPlayer;
+import org.bukkit.Bukkit;
+import org.bukkit.GameMode;
+import org.bukkit.Location;
+import org.bukkit.World;
+import org.bukkit.entity.Player;
+
+import java.io.File;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.UUID;
+import java.util.concurrent.ThreadLocalRandom;
+import java.util.stream.Collectors;
+
+/** Starts temporary QXL events on compatible sites and owns their reservations and expiry. */
+public final class IncidentManager {
+
+    private static final int MAX_ACTIVE = 4;
+    private static final long ABANDONED_MILLIS = 45_000;
+
+    private final QuestsXL plugin;
+    private final QEventManager events;
+    private final Map<QEvent, Run> active = new LinkedHashMap<>();
+    private final Map<String, Long> refillAt = new HashMap<>();
+    private final Map<String, Long> retryRecipeAt = new HashMap<>();
+    private volatile IncidentCatalog catalog = IncidentCatalog.EMPTY;
+    private int nextRecipe;
+
+    public IncidentManager(QuestsXL plugin, QEventManager events) {
+        this.plugin = plugin;
+        this.events = events;
+    }
+
+    public void load(File file) {
+        catalog = IncidentCatalog.load(file);
+        catalog.errors().forEach(message -> plugin.getLogger().warning("Incident catalog — " + message));
+    }
+
+    public void shutdown() {
+        List.copyOf(active.keySet()).forEach(events::removeIncident);
+        active.clear();
+        refillAt.clear();
+        retryRecipeAt.clear();
+        nextRecipe = 0;
+    }
+
+    public List<RecipeSummary> recipes() {
+        return catalog.recipes().values().stream()
+                .sorted(Comparator.comparing(IncidentRecipe::id))
+                .map(recipe -> new RecipeSummary(recipe.id(), recipe.automatic(), recipe.slots().keySet().stream().sorted().toList()))
+                .toList();
+    }
+
+    public List<String> diagnostics() {
+        IncidentCatalog snapshot = catalog;
+        List<String> messages = new ArrayList<>(snapshot.errors());
+        Set<String> known = plugin.getNamedLocationRegistry().getLocations().stream()
+                .map(NamedLocation::lookupKey).collect(Collectors.toSet());
+        snapshot.siteTags().keySet().stream().filter(key -> !known.contains(key)).sorted()
+                .forEach(key -> messages.add("Missing named location '" + key + "'."));
+        return List.copyOf(messages);
+    }
+
+    /** Uses the same resolver as runtime, with no live player, chunk or cooldown requirements. */
+    public Preview preview(String recipeId, long seed, String centerId) {
+        IncidentCatalog snapshot = catalog;
+        IncidentRecipe recipe = requireRecipe(snapshot, recipeId);
+        IncidentSelector.Selection selection = IncidentSelector.select(recipe, sites(snapshot), seed, centerId,
+                ignored -> true, ignored -> true, true);
+        Map<String, SiteView> bindings = new LinkedHashMap<>();
+        selection.sites().forEach((slot, site) -> bindings.put(slot,
+                new SiteView(site.id(), site.world(), site.x(), site.y(), site.z())));
+        List<RejectionView> rejected = selection.rejected().stream()
+                .map(rejection -> new RejectionView(rejection.site(), rejection.reason())).toList();
+        return new Preview(recipeId, Long.toString(seed), bindings, rejected, selection.searchLimited());
+    }
+
+    /** An administrative start still checks the layout, reservations, and normal event conditions. */
+    public String start(String recipeId, long seed, String centerId) {
+        return start(requireRecipe(catalog, recipeId), seed, centerId, false, System.currentTimeMillis());
+    }
+
+    public void update() {
+        long now = System.currentTimeMillis();
+        refillAt.values().removeIf(deadline -> deadline <= now);
+        retryRecipeAt.values().removeIf(deadline -> deadline <= now);
+        for (var entry : List.copyOf(active.entrySet())) {
+            QEvent event = entry.getKey();
+            Run run = entry.getValue();
+            if (event.getState() == EventState.ACTIVE && !event.getPlayersInRange().isEmpty()) {
+                run.lastOccupied = now;
+            }
+            if (event.getState() != EventState.ACTIVE || now >= run.expiresAt
+                    || now - run.lastOccupied >= ABANDONED_MILLIS) {
+                // Timeouts and abandoned runs retire without granting completion rewards.
+                events.removeIncident(event);
+                active.remove(event);
+                run.sites.values().forEach(site ->
+                        refillAt.put(site.lookupKey(), now + run.recipe.cooldownSeconds() * 1000L));
+            }
+        }
+        if (active.size() >= MAX_ACTIVE || Bukkit.getOnlinePlayers().isEmpty()) {
+            return;
+        }
+        List<IncidentRecipe> automatic = catalog.recipes().values().stream().filter(IncidentRecipe::automatic)
+                .sorted(Comparator.comparing(IncidentRecipe::id)).toList();
+        if (automatic.isEmpty()) {
+            return;
+        }
+        IncidentRecipe recipe = automatic.get(Math.floorMod(nextRecipe++, automatic.size()));
+        if (!retryRecipeAt.containsKey(recipe.id())) {
+            start(recipe, ThreadLocalRandom.current().nextLong(), null, true, now);
+        }
+    }
+
+    private String start(IncidentRecipe recipe, long seed, String centerId, boolean requireNearbyPlayer, long now) {
+        if (active.size() >= MAX_ACTIVE) {
+            return null;
+        }
+
+        IncidentSelector.Selection selection = IncidentSelector.select(recipe, sites(catalog), seed, centerId,
+                site -> centerAvailable(site, recipe, requireNearbyPlayer),
+                site -> siteAvailable(site, now), false);
+        NamedLocation center = selection.sites().get(IncidentRecipe.CENTER);
+        if (center == null) {
+            return null;
+        }
+
+        String eventId = "incident-" + recipe.id() + "-" + UUID.randomUUID();
+        QEvent event = null;
+        boolean started = false;
+        try {
+            event = QEvent.incident(eventId, recipe.bind(selection.sites()), center.toBukkitLocation());
+            if (!event.isValid()) {
+                throw new IllegalArgumentException("The bound event is invalid.");
+            }
+            events.addEvent(event);
+            active.put(event, new Run(recipe, selection.sites(), now));
+            started = event.startFromAction(false);
+            if (!started) {
+                retryRecipeAt.put(recipe.id(), now + 15_000);
+                return null;
+            }
+            plugin.getLogger().fine("Started incident " + recipe.id() + " at " + center.id() + " with seed " + seed);
+            return eventId;
+        } catch (RuntimeException exception) {
+            retryRecipeAt.put(recipe.id(), now + 60_000);
+            plugin.getLogger().warning("Incident " + recipe.id() + " could not start at " + center.id()
+                    + " with seed " + seed + " — " + exception.getMessage());
+            if (!requireNearbyPlayer) {
+                throw exception;
+            }
+            return null;
+        } finally {
+            if (!started && event != null) {
+                events.removeIncident(event);
+                active.remove(event);
+            }
+        }
+    }
+
+    private boolean centerAvailable(NamedLocation site, IncidentRecipe recipe, boolean requireNearbyPlayer) {
+        World world = Bukkit.getWorld(site.world());
+        if (world == null) {
+            return false;
+        }
+        for (Run run : active.values()) {
+            double gap = recipe.eventRange() + run.recipe.eventRange();
+            if (IncidentSelector.distanceSquared(site, run.sites.get(IncidentRecipe.CENTER)) < gap * gap) {
+                return false;
+            }
+        }
+        Location center = new Location(world, site.x(), site.y(), site.z());
+        return !requireNearbyPlayer || !center.getNearbyPlayers(recipe.activationRange(), this::eligiblePlayer).isEmpty();
+    }
+
+    private boolean siteAvailable(NamedLocation site, long now) {
+        String id = site.lookupKey();
+        if (refillAt.getOrDefault(id, 0L) > now
+                || active.values().stream().anyMatch(run -> run.siteIds.contains(id))) {
+            return false;
+        }
+        World world = Bukkit.getWorld(site.world());
+        if (world == null) {
+            return false;
+        }
+        Location location = new Location(world, site.x(), site.y(), site.z());
+        return location.getBlockY() >= world.getMinHeight() && location.getBlockY() < world.getMaxHeight()
+                && world.isChunkLoaded(location.getBlockX() >> 4, location.getBlockZ() >> 4)
+                && world.getWorldBorder().isInside(location);
+    }
+
+    private boolean eligiblePlayer(Player player) {
+        if (player.getGameMode() != GameMode.SURVIVAL && player.getGameMode() != GameMode.ADVENTURE) {
+            return false;
+        }
+        QPlayer character = plugin.getDatabaseManager().getCurrentPlayer(player);
+        return character != null && character.isDataLoaded() && !character.isClosed()
+                && plugin.getInstanceManager().getActiveInstance(character) == null;
+    }
+
+    private List<IncidentSelector.Site> sites(IncidentCatalog snapshot) {
+        return snapshot.sites(plugin.getNamedLocationRegistry().getLocations());
+    }
+
+    private static IncidentRecipe requireRecipe(IncidentCatalog snapshot, String recipeId) {
+        IncidentRecipe recipe = snapshot.recipes().get(recipeId);
+        if (recipe == null) {
+            throw new IllegalArgumentException("Unknown incident recipe '" + recipeId + "'.");
+        }
+        return recipe;
+    }
+
+    public record RecipeSummary(String id, boolean automatic, List<String> slots) {
+    }
+
+    public record Preview(String recipe, String seed, Map<String, SiteView> bindings, List<RejectionView> rejected,
+                          boolean searchLimited) {
+    }
+
+    public record SiteView(String id, String world, double x, double y, double z) {
+    }
+
+    public record RejectionView(String site, String reason) {
+    }
+
+    private static final class Run {
+        private final IncidentRecipe recipe;
+        private final Map<String, NamedLocation> sites;
+        private final Set<String> siteIds;
+        private final long expiresAt;
+        private long lastOccupied;
+
+        private Run(IncidentRecipe recipe, Map<String, NamedLocation> sites, long now) {
+            this.recipe = recipe;
+            this.sites = sites;
+            siteIds = sites.values().stream().map(NamedLocation::lookupKey).collect(Collectors.toUnmodifiableSet());
+            expiresAt = now + recipe.durationSeconds() * 1000L;
+            lastOccupied = now;
+        }
+    }
+}

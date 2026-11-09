@@ -587,7 +587,30 @@ Then in a command block: `/q trigger minecart_arrived`
 
 ## 10. Locations (QLocation)
 
-Most actions and objectives accept a `location` parameter. There are two modes:
+Most actions and objectives accept a `location` parameter. Prefer named locations for authored world positions that will be placed or adjusted in game. Named locations live in the source-controlled `locations.yml` content file; they are not runtime database state.
+
+### Named locations
+
+Named locations live in `plugins/QuestsXL/locations.yml` and are shared by runtime content, Hermes, in-game editors, local AI tooling, and the dev-branch content workflow:
+
+```yaml
+spawn_mob:
+  mob: copper_warden
+  location:
+    ref: event.Arvisburg_OverchargedWarden.boss_spawn
+```
+
+Coordinates alongside `ref` are offsets from the stored point. Use `event.<event-id>.center` for the event center and `event.<event-id>.<descriptive-name>` for other event points. Never invent final coordinates when an editor can capture them:
+
+```text
+/q event <event-id> location set center
+/q event <event-id> location set boss_spawn
+/q location set <global-id>
+```
+
+References are registered while content loads, even before coordinates exist. These IDs appear as **Not set** in Hermes and in command completion, so content can be authored first and positioned later. They remain runtime-invalid until an editor captures or enters coordinates.
+
+See [named-locations.md](named-locations.md) for the complete command and local API reference.
 
 ### Absolute coordinates
 

@@ -121,7 +121,7 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
      */
     protected QPlayer getRelevantPlayer(ActiveObjective active, Player player) {
         QPlayer eventPlayer = plugin.getDatabaseManager().getCurrentPlayer(player);
-        if (eventPlayer == null) {
+        if (eventPlayer == null || eventPlayer.isClosed() || !eventPlayer.isDataLoaded()) {
             return null;
         }
         if (active.getHolder() instanceof QPlayer owner && owner != eventPlayer) {
@@ -139,6 +139,12 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
      * @param instigator the ObjectiveHolder that instigated the completion, e.g., the player that completed the objective
      */
     protected void checkCompletion(ActiveObjective active, QObjective<T> objective, ObjectiveHolder instigator) {
+        if (!active.isRunning() || (active.isCompleted() && !persistent)) return;
+        if (active.getHolder() instanceof QPlayer owner && instigator instanceof QPlayer player && owner != player) return;
+        if (active.getHolder() instanceof QEvent event && event.isIncident()
+                && instigator != event && (!(instigator instanceof QPlayer player) || !event.acceptsParticipant(player))) {
+            return;
+        }
         if (active.getHolder() instanceof WorldInteraction interaction
                 && instigator instanceof QPlayer player) {
             if (!interaction.canComplete(player)) {
@@ -156,17 +162,22 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
             }
             return;
         }
-        if (active.getHolder() instanceof QEvent event && instigator instanceof QPlayer qp) {
-            event.setLastInstigator(qp);
+        if (active.getHolder() instanceof QEvent event) {
+            event.setLastInstigator(instigator instanceof QPlayer player ? player : null);
         }
         active.addProgress(1);
-        progress(active.getHolder(), instigator);
-        QuestsXL.log("Progress: " + active.getProgress() + " Goal: " + progressGoal + " Scope: " + progressScope);
+        if (active.getHolder() instanceof QEvent event) {
+            event.withObjectiveInstigator(instigator, () -> progress(active.getHolder(), instigator));
+        } else {
+            progress(active.getHolder(), instigator);
+        }
+        if (!active.isRunning()) return;
+        QuestsXL.log("Progress: " + active.getProgress() + " Goal: " + active.getProgressGoal() + " Scope: " + progressScope);
 
         // Save progress to database
         active.saveToDatabase();
 
-        if (active.getProgress() >= progressGoal) {
+        if (active.getProgress() >= active.getProgressGoal()) {
             complete(active.getHolder(), objective, instigator);
         }
     }
@@ -194,15 +205,17 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
         Set<ActiveObjective> activeObjectives = holder.getCurrentObjectives();
         Set<ActiveObjective> toRemove = new HashSet<>();
         QStage stageToCheck = null;
+        boolean matched = false;
         // Create a copy to avoid ConcurrentModificationException when checkCompleted modifies the set
         for (ActiveObjective activeObjective : new HashSet<>(activeObjectives)) {
             QuestsXL.log("Active: Objective: " + activeObjective.getObjective().getClass().getName() + " Holder: " + activeObjective.getHolder().getName() + " | Objective: " + obj.getClass().getName() + " Holder: " + holder.getName());
-            if (activeObjective.getObjective() == obj && activeObjective.getHolder() == holder) {
+            if (activeObjective.isRunning() && activeObjective.getObjective() == obj && activeObjective.getHolder() == holder) {
                 if (holder instanceof WorldInteraction interaction && instigator instanceof QPlayer player) {
                     interaction.setCompleted(player, activeObjective);
                 } else {
                     activeObjective.setCompleted(true);
                 }
+                matched = true;
                 // Save completion status to database
                 activeObjective.saveToDatabase();
                 QuestsXL.log("Completed " + obj.getClass().getName());
@@ -214,15 +227,19 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
                 }
             }
         }
+        if (!matched) return;
         for (ActiveObjective activeObjective : toRemove) {
             plugin.getObjectiveEventManager().unregister(activeObjective);
-            activeObjective.removeFromDatabase();
         }
         // Run onComplete actions first, then progress the stage so next stage's onStart fires after.
         if (completeScope == ActionScope.PLAYER) {
             runActions(completeActions, instigator, holder);
         } else if (completeScope == ActionScope.EVENT) {
-            runActions(completeActions, holder, holder);
+            if (holder instanceof QEvent event) {
+                event.withObjectiveInstigator(instigator, () -> runActions(completeActions, holder, holder));
+            } else {
+                runActions(completeActions, holder, holder);
+            }
         }
         if (stageToCheck != null) {
             stageToCheck.checkCompleted(holder);

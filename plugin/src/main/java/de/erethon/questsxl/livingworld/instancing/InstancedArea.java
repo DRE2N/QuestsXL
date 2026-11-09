@@ -61,6 +61,9 @@ public class InstancedArea {
      */
     private final AtomicLong revision = new AtomicLong();
     private final AtomicLong persistedRevision = new AtomicLong();
+    private final Map<Long, AtomicLong> terrainSectionRevisions = new ConcurrentHashMap<>();
+    private final InstanceVirtualTerrainProvider virtualTerrainProvider = new InstanceVirtualTerrainProvider(this);
+    private volatile boolean terrainActive = true;
 
     public InstancedArea(String id, InstanceTemplate template) {
         this.id = id;
@@ -114,8 +117,8 @@ public class InstancedArea {
             return; // Position not within instance bounds
         }
 
+        BlockState previousState = getEffectiveBlockState(pos);
         BlockState templateState = template.getBlockState(pos);
-        BlockState previous = modifiedBlocks.get(pos);
         if (templateState != null && templateState.equals(state)) {
             // Block matches template, remove from modifications
             modifiedBlocks.remove(pos);
@@ -123,9 +126,12 @@ public class InstancedArea {
             modifiedBlocks.put(pos, state);
         }
 
-        BlockState current = modifiedBlocks.get(pos);
-        if (markDirty && !java.util.Objects.equals(previous, current)) {
-            markModified();
+        BlockState currentState = getEffectiveBlockState(pos);
+        if (!java.util.Objects.equals(previousState, currentState)) {
+            markTerrainChanged(pos);
+            if (markDirty) {
+                markModified();
+            }
         }
     }
 
@@ -133,7 +139,11 @@ public class InstancedArea {
      * Removes a block modification, reverting to template state.
      */
     public void revertBlock(BlockPos pos) {
+        BlockState previousState = getEffectiveBlockState(pos);
         if (modifiedBlocks.remove(pos) != null) {
+            if (!java.util.Objects.equals(previousState, getEffectiveBlockState(pos))) {
+                markTerrainChanged(pos);
+            }
             markModified();
         }
     }
@@ -143,11 +153,22 @@ public class InstancedArea {
      */
     public void reset() {
         if (!modifiedBlocks.isEmpty() || !blockEntities.isEmpty() || !drops.isEmpty()) {
+            Set<Long> changedTerrainSections = new java.util.HashSet<>();
+            modifiedBlocks.keySet().forEach(pos -> changedTerrainSections.add(net.minecraft.core.SectionPos.asLong(pos)));
             modifiedBlocks.clear();
             blockEntities.clear();
             drops.clear();
+            changedTerrainSections.forEach(this::markTerrainSectionChanged);
             markModified();
         }
+    }
+
+    private void markTerrainChanged(BlockPos pos) {
+        markTerrainSectionChanged(net.minecraft.core.SectionPos.asLong(pos));
+    }
+
+    private void markTerrainSectionChanged(long sectionKey) {
+        terrainSectionRevisions.computeIfAbsent(sectionKey, ignored -> new AtomicLong()).incrementAndGet();
     }
 
     /**
@@ -339,6 +360,23 @@ public class InstancedArea {
 
     public long getRevision() {
         return revision.get();
+    }
+
+    public InstanceVirtualTerrainProvider getVirtualTerrainProvider() {
+        return virtualTerrainProvider;
+    }
+
+    public long getTerrainSectionRevision(long sectionKey) {
+        AtomicLong sectionRevision = terrainSectionRevisions.get(sectionKey);
+        return sectionRevision == null ? 0L : sectionRevision.get();
+    }
+
+    public boolean isTerrainActive() {
+        return terrainActive;
+    }
+
+    public void deactivateTerrain() {
+        terrainActive = false;
     }
 
     public void markPersisted(long savedRevision) {

@@ -32,10 +32,10 @@ function parseQuestLike(type: string, root: Record<string, unknown>, catalog: Ca
   const rootSlots: Record<string, QxlEntry[]> = {};
   const stages: QxlStage[] = [];
   const rewards: RewardSlot[] = [];
-  const reserved = new Set(['stages', 'conditions', 'onStart', 'onFinish', 'startConditions', 'onUpdate', 'rewards']);
+  const reserved = new Set(['stages', 'conditions', 'onStart', 'onFinish', 'startConditions', 'onUpdate', 'onFail', 'rewards']);
   for (const [key, value] of Object.entries(root)) {
     if (['conditions', 'startConditions'].includes(key)) rootSlots[key] = parseEntryCollection(value, 'condition', `${key}`, catalog);
-    else if (['onStart', 'onFinish', 'onUpdate'].includes(key)) rootSlots[key] = parseEntryCollection(value, 'action', `${key}`, catalog);
+    else if (['onStart', 'onFinish', 'onUpdate', 'onFail'].includes(key)) rootSlots[key] = parseEntryCollection(value, 'action', `${key}`, catalog);
     else if (key === 'rewards' && isPlainObject(value)) Object.entries(value).forEach(([threshold, actions]) => rewards.push({ threshold, actions: parseEntryCollection(actions, 'action', `rewards.${threshold}`, catalog) }));
     else if (key === 'stages' && isPlainObject(value)) Object.entries(value).forEach(([id, raw]) => stages.push(parseStage(id, raw, catalog)));
     else if (!reserved.has(key)) metadata[key] = value;
@@ -688,7 +688,7 @@ function mergeParams(entry: QxlEntry, catalogEntry?: ComponentEntry) {
 }
 
 function rootFields(type: string, metadata: Record<string, unknown>) {
-  const base = type === 'events' ? ['displayName', 'startLocation', 'range', 'cooldown'] : ['displayName', 'description'];
+  const base = type === 'events' ? ['displayName', 'startLocation', 'range', 'canActivateRange', 'cooldown', 'autoStart', 'giveAllRewards'] : ['displayName', 'description'];
   return Array.from(new Set([...base, ...Object.keys(metadata)]));
 }
 
@@ -697,7 +697,8 @@ function rootSlotNames(type: string): Array<{ name: string; category: EntryCateg
     { name: 'startConditions', category: 'condition' },
     { name: 'onStart', category: 'action' },
     { name: 'onUpdate', category: 'action' },
-    { name: 'onFinish', category: 'action' }
+    { name: 'onFinish', category: 'action' },
+    { name: 'onFail', category: 'action' }
   ];
   if (type === 'quests') return [
     { name: 'conditions', category: 'condition' },
@@ -812,7 +813,7 @@ function rootFieldKind(field: string): EditorKind | undefined {
   if (lower === 'display' || lower === 'displayname' || lower === 'displaytext' || lower === 'description') return 'translatable';
   if (lower === 'cooldown') return 'duration';
   if (['range', 'radius', 'x', 'y', 'z'].includes(lower)) return 'number';
-  if (lower === 'repeatable' || lower.endsWith('.enabled')) return 'boolean';
+  if (lower === 'repeatable' || lower === 'giveallrewards' || lower === 'autostart' || lower.endsWith('.enabled')) return 'boolean';
   if (lower.endsWith('.count') || lower.endsWith('.lastreset')) return 'number';
   return undefined;
 }

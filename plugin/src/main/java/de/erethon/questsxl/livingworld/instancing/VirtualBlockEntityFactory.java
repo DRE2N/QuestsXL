@@ -14,6 +14,7 @@ import net.minecraft.world.level.block.DropperBlock;
 import net.minecraft.world.level.block.HopperBlock;
 import net.minecraft.world.level.block.ShulkerBoxBlock;
 import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.entity.BlockEntityTypes;
 import net.minecraft.world.level.block.state.BlockState;
 
 import java.util.Set;
@@ -27,17 +28,17 @@ public class VirtualBlockEntityFactory {
      * Block entity types that represent containers and should be virtualized.
      */
     private static final Set<BlockEntityType<?>> CONTAINER_TYPES = Set.of(
-            BlockEntityType.CHEST,
-            BlockEntityType.TRAPPED_CHEST,
-            BlockEntityType.BARREL,
-            BlockEntityType.SHULKER_BOX,
-            BlockEntityType.FURNACE,
-            BlockEntityType.BLAST_FURNACE,
-            BlockEntityType.SMOKER,
-            BlockEntityType.HOPPER,
-            BlockEntityType.DISPENSER,
-            BlockEntityType.DROPPER,
-            BlockEntityType.BREWING_STAND
+            BlockEntityTypes.CHEST,
+            BlockEntityTypes.TRAPPED_CHEST,
+            BlockEntityTypes.BARREL,
+            BlockEntityTypes.SHULKER_BOX,
+            BlockEntityTypes.FURNACE,
+            BlockEntityTypes.BLAST_FURNACE,
+            BlockEntityTypes.SMOKER,
+            BlockEntityTypes.HOPPER,
+            BlockEntityTypes.DISPENSER,
+            BlockEntityTypes.DROPPER,
+            BlockEntityTypes.BREWING_STAND
     );
 
     /**
@@ -88,16 +89,16 @@ public class VirtualBlockEntityFactory {
             // Has Items tag - could be chest, barrel, hopper, etc.
             // Check for furnace-specific tags
             if (nbt.contains("BurnTime") || nbt.contains("CookTime")) {
-                return BlockEntityType.FURNACE;
+                return BlockEntityTypes.FURNACE;
             }
             if (nbt.contains("BrewTime")) {
-                return BlockEntityType.BREWING_STAND;
+                return BlockEntityTypes.BREWING_STAND;
             }
             if (nbt.contains("TransferCooldown")) {
-                return BlockEntityType.HOPPER;
+                return BlockEntityTypes.HOPPER;
             }
             // Default to chest for generic container with Items
-            return BlockEntityType.CHEST;
+            return BlockEntityTypes.CHEST;
         }
         return null;
     }
@@ -135,29 +136,29 @@ public class VirtualBlockEntityFactory {
      */
     private static BlockEntityType<?> getBlockEntityTypeForBlock(Block block) {
         if (block instanceof ChestBlock) {
-            return BlockEntityType.CHEST;
+            return BlockEntityTypes.CHEST;
         } else if (block instanceof BarrelBlock) {
-            return BlockEntityType.BARREL;
+            return BlockEntityTypes.BARREL;
         } else if (block instanceof ShulkerBoxBlock) {
-            return BlockEntityType.SHULKER_BOX;
+            return BlockEntityTypes.SHULKER_BOX;
         } else if (block instanceof AbstractFurnaceBlock) {
             // Determine specific furnace type
             if (block == net.minecraft.world.level.block.Blocks.FURNACE) {
-                return BlockEntityType.FURNACE;
+                return BlockEntityTypes.FURNACE;
             } else if (block == net.minecraft.world.level.block.Blocks.BLAST_FURNACE) {
-                return BlockEntityType.BLAST_FURNACE;
+                return BlockEntityTypes.BLAST_FURNACE;
             } else if (block == net.minecraft.world.level.block.Blocks.SMOKER) {
-                return BlockEntityType.SMOKER;
+                return BlockEntityTypes.SMOKER;
             }
-            return BlockEntityType.FURNACE; // Default
+            return BlockEntityTypes.FURNACE; // Default
         } else if (block instanceof HopperBlock) {
-            return BlockEntityType.HOPPER;
+            return BlockEntityTypes.HOPPER;
         } else if (block instanceof DispenserBlock) {
-            return BlockEntityType.DISPENSER;
+            return BlockEntityTypes.DISPENSER;
         } else if (block instanceof DropperBlock) {
-            return BlockEntityType.DROPPER;
+            return BlockEntityTypes.DROPPER;
         } else if (block instanceof BrewingStandBlock) {
-            return BlockEntityType.BREWING_STAND;
+            return BlockEntityTypes.BREWING_STAND;
         }
         return null;
     }

@@ -8,7 +8,7 @@ plugins {
     id("net.minecrell.plugin-yml.bukkit")
 }
 
-val papyrusVersion = "26.1.2-SNAPSHOT"
+val papyrusVersion = "26.3-SNAPSHOT"
 val hermesWebImage = providers.gradleProperty("hermesWebImage")
     .orElse(providers.environmentVariable("HERMES_WEB_IMAGE"))
     .orElse("ghcr.io/malfrador/hermes-web:latest")
@@ -18,7 +18,7 @@ dependencies {
     compileOnly(project(":plugin"))
     compileOnly("de.erethon.hecate:Hecate:1.3-SNAPSHOT")
     compileOnly("de.erethon.aether:Aether:1.0.2-SNAPSHOT")
-    compileOnly("de.erethon.hephaestus:Hephaestus:26.1-SNAPSHOT")
+    compileOnly("de.erethon.hephaestus:Hephaestus:26.3-SNAPSHOT")
     compileOnly("de.erethon.factions:Factions:1.0-SNAPSHOT")
     compileOnly("de.erethon:Daedalus:1.4-SNAPSHOT")
     compileOnly("com.fastasyncworldedit:FastAsyncWorldEdit-Core:2.3.0") { isTransitive = false }
@@ -26,6 +26,9 @@ dependencies {
     compileOnly("com.github.MilkBowl:VaultAPI:1.7") { isTransitive = false }
     implementation("org.eclipse.jgit:org.eclipse.jgit:6.4.0.202211300538-r")
     implementation("com.google.code.gson:gson:2.11.0")
+    testImplementation(project(":plugin")) { isTransitive = false }
+    testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
 }
 
 tasks {
@@ -114,6 +117,10 @@ tasks {
         options.release.set(25)
     }
 
+    test {
+        useJUnitPlatform()
+    }
+
     javadoc {
         options.encoding = Charsets.UTF_8.name()
     }
@@ -122,8 +129,11 @@ tasks {
         doNotTrackState("")
         group = "Erethon"
         description = "Deploys Hermes to the shared server."
-        dependsOn(shadowJar)
+        dependsOn(shadowJar, buildWebEditor)
         from(layout.buildDirectory.file("libs/Hermes-$version-all.jar"))
+        from(webEditorDir.dir("dist")) {
+            into("Hermes/web")
+        }
         into("C:\\Dev\\Erethon\\plugins")
     }
 

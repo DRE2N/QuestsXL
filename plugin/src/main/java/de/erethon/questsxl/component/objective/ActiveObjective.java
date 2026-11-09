@@ -101,9 +101,15 @@ public class ActiveObjective {
     public void stop() {
         if (!active) return;
         active = false;
-        objective.onStop(this);
-        runtimeScope.close();
-        stateStore.clear();
+        try {
+            objective.onStop(this);
+        } catch (RuntimeException exception) {
+            QuestsXL.get().addRuntimeError(new de.erethon.questsxl.error.FriendlyError(getComponentPath(),
+                    "Failed to stop objective", exception.getMessage(), "").addStacktrace(exception.getStackTrace()));
+        } finally {
+            runtimeScope.close();
+            stateStore.clear();
+        }
     }
 
     public void setCompleted(boolean completed) {
@@ -116,6 +122,10 @@ public class ActiveObjective {
 
     public QObjective<?> getObjective() {
         return objective;
+    }
+
+    public boolean isRunning() {
+        return active;
     }
 
     public boolean isCompleted() {
@@ -141,6 +151,17 @@ public class ActiveObjective {
         }
     }
 
+    private Integer progressGoal;
+
+    public void setProgressGoal(int goal) {
+        if (goal < 1) throw new IllegalArgumentException("Objective goal must be positive.");
+        progressGoal = goal;
+    }
+
+    public int getProgressGoal() {
+        return progressGoal == null ? objective.getProgressGoal() : progressGoal;
+    }
+
     public int getProgress() {
         return progress;
     }
@@ -151,7 +172,7 @@ public class ActiveObjective {
 
     public void saveToDatabase() {
         // Skip database operations for objectives without a stage (e.g., WorldInteraction objectives)
-        if (stage == null) {
+        if (stage == null || holder instanceof de.erethon.questsxl.livingworld.QEvent) {
             return;
         }
         var databaseManager = QuestsXL.get().getDatabaseManager();
@@ -161,8 +182,8 @@ public class ActiveObjective {
     }
 
     public void removeFromDatabase() {
-        // Skip database operations for objectives without a stage (e.g., WorldInteraction objectives)
-        if (stage == null) {
+        // Event run objectives are transient.
+        if (stage == null || holder instanceof de.erethon.questsxl.livingworld.QEvent) {
             return;
         }
         var databaseManager = QuestsXL.get().getDatabaseManager();

@@ -190,6 +190,10 @@ public class InstancePersistence {
         }, executor);
     }
 
+    public static CompletableFuture<Void> deleteTemplate(InstanceDao dao, String templateId) {
+        return CompletableFuture.runAsync(() -> dao.deleteTemplateAndDependents(templateId), executor);
+    }
+
     // ==================== Serialization Methods ====================
 
     private static byte[] serializeModifiedBlocks(Map<BlockPos, BlockState> blocks) {

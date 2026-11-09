@@ -55,6 +55,10 @@ public class AutoTrackingManager {
                 continue;
             }
 
+            if (!qPlayer.isDataLoaded() || qPlayer.isClosed()) continue;
+            for (ActiveQuest quest : java.util.List.copyOf(qPlayer.getActiveQuests().keySet())) {
+                quest.retryStageTransition();
+            }
             updatePlayerAutoTracking(qPlayer);
         }
     }
@@ -63,20 +67,20 @@ public class AutoTrackingManager {
      * Updates automatic tracking for a specific player
      */
     public void updatePlayerAutoTracking(QPlayer qPlayer) {
-        // First check if currently tracked event is still active
-        if (qPlayer.getTrackedEvent() != null && qPlayer.getTrackedEvent().getState() != EventState.ACTIVE) {
+        boolean instanced = plugin.getInstanceManager().getActiveInstance(qPlayer) != null;
+        QEvent tracked = qPlayer.getTrackedEvent();
+        if (tracked != null && (tracked.getState() != EventState.ACTIVE || (instanced && tracked.isIncident()))) {
             qPlayer.setTrackedEvent(null, 0);
         }
-
-        autoTrackNearestEvent(qPlayer);
+        autoTrackNearestEvent(qPlayer, instanced);
     }
 
     /**
      * Automatically tracks the nearest active event within range
      */
-    private void autoTrackNearestEvent(QPlayer qPlayer) {
+    private void autoTrackNearestEvent(QPlayer qPlayer, boolean instanced) {
         Location playerLocation = qPlayer.getPlayer().getLocation();
-        QEvent nearestEvent = findNearestActiveEvent(playerLocation);
+        QEvent nearestEvent = findNearestActiveEvent(playerLocation, instanced);
 
         if (nearestEvent != null) {
             // Only auto-track if current priority is low enough or no event is tracked
@@ -97,12 +101,13 @@ public class AutoTrackingManager {
     /**
      * Finds the nearest active event within range of the player
      */
-    private QEvent findNearestActiveEvent(Location playerLocation) {
+    private QEvent findNearestActiveEvent(Location playerLocation, boolean instanced) {
         Set<QEvent> activeEvents = plugin.getEventManager().getActiveEvents();
         QEvent nearestEvent = null;
         double nearestDistance = Double.MAX_VALUE;
 
         for (QEvent event : activeEvents) {
+            if (instanced && event.isIncident()) continue;
             Location eventLocation = event.getCenterLocation();
             if (eventLocation == null || eventLocation.getWorld() == null
                     || !eventLocation.getWorld().equals(playerLocation.getWorld())) {

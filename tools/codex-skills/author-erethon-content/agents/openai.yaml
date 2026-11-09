@@ -1,0 +1,4 @@
+interface:
+  display_name: "Author Erethon Content"
+  short_description: "Create validated Erethon quests and content"
+  default_prompt: "Use $author-erethon-content to turn this lore and gameplay brief into a validated local content draft."

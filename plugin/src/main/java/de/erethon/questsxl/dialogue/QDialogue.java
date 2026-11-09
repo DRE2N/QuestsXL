@@ -21,6 +21,7 @@ import java.util.LinkedHashSet;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * @author Fyreum
@@ -141,7 +142,11 @@ public class QDialogue implements QComponent {
     }
 
     ActiveDialogue startAfterConditionCheck(QPlayer player, Runnable onFinish) {
-        ActiveDialogue activeDialogue = new ActiveDialogue(player, this, onFinish);
+        return startAfterConditionCheck(player, onFinish, null);
+    }
+
+    ActiveDialogue startAfterConditionCheck(QPlayer player, Runnable onFinish, UUID npcEntityId) {
+        ActiveDialogue activeDialogue = new ActiveDialogue(player, this, onFinish, npcEntityId);
         activeDialogue.start();
         return activeDialogue;
     }

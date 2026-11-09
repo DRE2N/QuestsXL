@@ -38,7 +38,11 @@ public class DialogueOption implements QComponent {
     }
 
     public void show(Player player) {
-        String prefix = isDefault ? "<gray> <gold>></gold> <dark_gray>[</dark_gray><i>" : "<gray> - <dark_gray>[</dark_gray><i>";
+        show(player, isDefault);
+    }
+
+    public void show(Player player, boolean selected) {
+        String prefix = selected ? "<gray> <gold>></gold> <dark_gray>[</dark_gray><i>" : "<gray> - <dark_gray>[</dark_gray><i>";
         Component component = MiniMessage.miniMessage().deserialize(prefix)
                 .append(displayText.get())
                 .append(MiniMessage.miniMessage().deserialize("<dark_gray>]"));

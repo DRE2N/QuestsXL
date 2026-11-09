@@ -2,6 +2,7 @@ package de.erethon.questsxl.common.script;
 
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.error.FriendlyError;
+import de.erethon.questsxl.location.NamedLocation;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -18,9 +19,13 @@ public class QLocation {
 
     private String worldID;
     private String dungeonID;
+    private String reference;
     private double x;
     private double y;
     private double z;
+    private float yaw;
+    private float pitch;
+    private boolean hasRotation;
     private boolean isRelative = false;
     private double randomXZ = 0;
     private double randomY = 0;
@@ -71,15 +76,21 @@ public class QLocation {
     }
 
     public QLocation(QLineConfig section) {
-        if (section.contains("w")) {
-            worldID = section.getString("w");
-        }
+        reference = section.getString("ref");
+        registerReference(section.getName());
+        worldID = section.contains("world") ? section.getString("world") : section.getString("w");
         if (section.contains("d")) {
             dungeonID = section.getString("d");
         }
         randomXZ = section.getDouble("randomxz", 0);
         randomY = section.getDouble("randomy", 0);
+        hasRotation = section.contains("yaw") || section.contains("pitch");
+        yaw = (float) section.getDouble("yaw", 0);
+        pitch = (float) section.getDouble("pitch", 0);
         if (section.getString("x") == null || section.getString("y") == null || section.getString("z") == null) {
+            if (reference != null && !reference.isBlank()) {
+                return;
+            }
             plugin.getErrors().add(new FriendlyError("QLocation", "Invalid location configuration", "Missing x, y, or z in configuration section.", "Section: " + section.getName()));
             return;
         }
@@ -100,15 +111,21 @@ public class QLocation {
             plugin.getErrors().add(new FriendlyError("QLocation", "Invalid location configuration", "Missing location configuration section.", "Section: null"));
             return;
         }
-        if (section.contains("w")) {
-            worldID = section.getString("w");
-        }
+        reference = section.getString("ref");
+        registerReference(section.getCurrentPath());
+        worldID = section.contains("world") ? section.getString("world") : section.getString("w");
         if (section.contains("d")) {
             dungeonID = section.getString("d");
         }
         randomXZ = section.getDouble("randomxz", 0);
         randomY = section.getDouble("randomy", 0);
+        hasRotation = section.contains("yaw") || section.contains("pitch");
+        yaw = (float) section.getDouble("yaw", 0);
+        pitch = (float) section.getDouble("pitch", 0);
         if (section.getString("x") == null || section.getString("y") == null || section.getString("z") == null) {
+            if (reference != null && !reference.isBlank()) {
+                return;
+            }
             plugin.getErrors().add(new FriendlyError("QLocation", "Invalid location configuration", "Missing x, y, or z in configuration section.", "Section: " + section.getName()));
             return;
         }
@@ -137,16 +154,65 @@ public class QLocation {
             y += Math.random() * randomY - randomY / 2;
             z += Math.random() * randomXZ - randomXZ / 2;
         }
+        Location referenceLocation = null;
+        if (reference != null && !reference.isBlank()) {
+            if (plugin == null || plugin.getNamedLocationRegistry() == null) {
+                throw new IllegalStateException("Named location registry is unavailable while resolving '" + reference + "'.");
+            }
+            referenceLocation = plugin.getNamedLocationRegistry().resolve(reference).toBukkitLocation();
+        }
+        if (referenceLocation != null) {
+            Location resolved = referenceLocation.add(x, y, z);
+            if (worldID != null) {
+                World override = Bukkit.getWorld(worldID);
+                if (override == null) {
+                    throw new IllegalStateException("QLocation references unloaded world '" + worldID + "'.");
+                }
+                resolved.setWorld(override);
+            }
+            if (hasRotation) {
+                resolved.setYaw(yaw);
+                resolved.setPitch(pitch);
+            }
+            return resolved;
+        }
         if (isRelative) {
-            return location.clone().add(x, y, z);
+            if (location == null) {
+                throw new IllegalArgumentException("Relative QLocation requires a base location.");
+            }
+            Location resolved = location.clone().add(x, y, z);
+            if (hasRotation) {
+                resolved.setYaw(yaw);
+                resolved.setPitch(pitch);
+            }
+            return resolved;
         }
         World world;
         if (worldID == null) {
+            if (location == null) {
+                throw new IllegalArgumentException("QLocation without a world requires a base location.");
+            }
             world = location.getWorld();
         } else {
             world = Bukkit.getWorld(worldID);
         }
-        return new Location(world, x, y, z);
+        if (world == null) {
+            throw new IllegalStateException("QLocation references an unloaded world.");
+        }
+        return new Location(world, x, y, z, yaw, pitch);
+    }
+
+    private void registerReference(String source) {
+        if (reference == null || reference.isBlank() || plugin == null
+                || plugin.getNamedLocationRegistry() == null) {
+            return;
+        }
+        try {
+            plugin.getNamedLocationRegistry().registerReference(reference);
+        } catch (IllegalArgumentException exception) {
+            plugin.getErrors().add(new FriendlyError("QLocation", "Invalid named location reference",
+                    exception.getMessage(), "Section: " + source));
+        }
     }
 
     /**
@@ -154,6 +220,14 @@ public class QLocation {
      * @return true if the given location is equal to the QLocation. If the QLocation is a dungeon location, it will return true if the given location is in the same dungeon.
      */
     public boolean equals(Location location) {
+        if (reference != null && !reference.isBlank()) {
+            Location resolved = get(location);
+            return resolved.getWorld() != null
+                    && resolved.getWorld().equals(location.getWorld())
+                    && resolved.getX() == location.getX()
+                    && resolved.getY() == location.getY()
+                    && resolved.getZ() == location.getZ();
+        }
         if (location.getWorld().getName().equals(worldID) && location.getX() == x && location.getY() == y && location.getZ() == z) {
             return true;
         }
@@ -170,6 +244,10 @@ public class QLocation {
      * @return true if the given location shares the same world as the QLocation.
      */
     public boolean sameWorld(Location location) {
+        if (reference != null && !reference.isBlank()) {
+            Location resolved = get(location);
+            return resolved.getWorld() != null && resolved.getWorld().equals(location.getWorld());
+        }
         if (worldID == null) {
             return true; // If no world is specified, assume same world
         }
@@ -206,6 +284,10 @@ public class QLocation {
 
     public String getDungeonID() {
         return dungeonID;
+    }
+
+    public String getReference() {
+        return reference;
     }
 
     public boolean isRelative() {

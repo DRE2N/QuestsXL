@@ -25,6 +25,17 @@ public final class RuntimeScope implements AutoCloseable {
         return task;
     }
 
+    public synchronized int queuedTasks() {
+        if (closed || tasks.isEmpty()) return 0;
+        var scheduler = QuestsXL.get().getServer().getScheduler();
+        return (int) tasks.stream().filter(task -> scheduler.isQueued(task.getTaskId())
+                || scheduler.isCurrentlyRunning(task.getTaskId())).count();
+    }
+
+    public synchronized boolean isClosed() {
+        return closed;
+    }
+
     private void ensureOpen() {
         if (closed) {
             throw new IllegalStateException("Runtime scope is already closed");

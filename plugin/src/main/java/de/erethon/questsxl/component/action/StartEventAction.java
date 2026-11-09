@@ -31,8 +31,7 @@ public class StartEventAction extends QBaseAction {
         if (!conditions(quester)) return;
         QEvent event = plugin.getEventManager().getByID(eventId);
         if (event == null) throw new IllegalStateException("Event " + eventId + " is not loaded");
-        event.startFromAction(skipConditions);
-        onFinish(quester);
+        if (event.startFromAction(skipConditions)) onFinish(quester);
     }
 
     @Override

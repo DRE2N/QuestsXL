@@ -4,12 +4,15 @@ import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.player.QPlayer;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.kyori.adventure.translation.GlobalTranslator;
+import org.bukkit.Location;
+import org.bukkit.entity.Entity;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.scheduler.BukkitTask;
 
 import java.util.HashSet;
 import java.util.NoSuchElementException;
 import java.util.Set;
+import java.util.UUID;
 
 /**
  * @author Fyreum
@@ -17,9 +20,11 @@ import java.util.Set;
 public class ActiveDialogue extends BukkitRunnable {
 
     public static final long TIMER_PERIOD = 5;
+    private static final double MAX_NPC_DISTANCE_SQUARED = 8.0 * 8.0;
 
     private final QPlayer qPlayer;
     private final QDialogue dialogue;
+    private final UUID npcEntityId;
     private final Set<Integer> visitedStages = new HashSet<>();
     private int currentStageIndex;
     private QActiveDialogueStage activeStage;
@@ -31,12 +36,17 @@ public class ActiveDialogue extends BukkitRunnable {
     private boolean finishCallbackRan = false;
 
     public ActiveDialogue(QPlayer qPlayer, QDialogue dialogue) {
-        this(qPlayer, dialogue, null);
+        this(qPlayer, dialogue, null, null);
     }
 
     public ActiveDialogue(QPlayer qPlayer, QDialogue dialogue, Runnable onFinish) {
+        this(qPlayer, dialogue, onFinish, null);
+    }
+
+    public ActiveDialogue(QPlayer qPlayer, QDialogue dialogue, Runnable onFinish, UUID npcEntityId) {
         this.qPlayer = qPlayer;
         this.dialogue = dialogue;
+        this.npcEntityId = npcEntityId;
         this.currentStageIndex = 0;
         this.activeStage = null; // Initialize as null, will be set in activeStage() method
         this.passedTicks = 0;
@@ -52,6 +62,11 @@ public class ActiveDialogue extends BukkitRunnable {
 
     @Override
     public void run() {
+        if (isTooFarFromNpc()) {
+            cancel();
+            return;
+        }
+
         // Don't auto-continue if we're waiting for player to make a choice
         if (waitingForPlayerChoice) {
             return;
@@ -101,12 +116,12 @@ public class ActiveDialogue extends BukkitRunnable {
                     return;
                 }
 
-                // Only auto-select default option if player explicitly called continueDialogue
-                // (not from the automatic timer)
+                // Confirm the highlighted option only when the player explicitly continues
+                // (for example by clicking the NPC again), never from the automatic timer.
                 if (wasWaitingForChoice) {
-                    DialogueOption defaultOption = activeStage.getDefaultOption();
-                    if (defaultOption != null) {
-                        defaultOption.execute(qPlayer.getPlayer());
+                    DialogueOption selectedOption = activeStage.getSelectedOption();
+                    if (selectedOption != null) {
+                        selectedOption.execute(qPlayer.getPlayer());
                         return;
                     }
                 }
@@ -159,6 +174,14 @@ public class ActiveDialogue extends BukkitRunnable {
         }
     }
 
+    public boolean changeSelectedOption(int direction) {
+        return waitingForPlayerChoice && activeStage != null && activeStage.changeSelectedOption(direction);
+    }
+
+    public boolean wasStartedByNpc(UUID entityId) {
+        return npcEntityId != null && npcEntityId.equals(entityId);
+    }
+
     public void transitionToStage(int stageIndex) {
         if (!dialogue.getStages().containsKey(stageIndex)) {
             finish();
@@ -190,5 +213,18 @@ public class ActiveDialogue extends BukkitRunnable {
 
     public QDialogue getDialogue() {
         return dialogue;
+    }
+
+    private boolean isTooFarFromNpc() {
+        if (npcEntityId == null) {
+            return false;
+        }
+        Entity npc = QuestsXL.get().getServer().getEntity(npcEntityId);
+        if (npc == null || !npc.isValid()) {
+            return true;
+        }
+        Location playerLocation = qPlayer.getPlayer().getLocation();
+        return playerLocation.getWorld() != npc.getWorld()
+                || playerLocation.distanceSquared(npc.getLocation()) > MAX_NPC_DISTANCE_SQUARED;
     }
 }

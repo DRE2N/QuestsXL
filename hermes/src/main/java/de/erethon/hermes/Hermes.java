@@ -1,5 +1,6 @@
 package de.erethon.hermes;
 
+import de.erethon.hecate.Hecate;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
 
@@ -12,9 +13,21 @@ public final class Hermes extends JavaPlugin {
     @Override
     public void onEnable() {
         ensureConfigDefaults();
+        if (Hecate.getInstance() == null || Hecate.getInstance().getDatabaseManager() == null) {
+            getLogger().warning("Hecate database is unavailable; Hermes is disabled for this startup.");
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
         roleService = new HermesRoleService(this);
-        roleService.ensureSchema().join();
+        try {
+            roleService.ensureSchema().join();
+        } catch (RuntimeException exception) {
+            getLogger().warning("Hermes role schema is unavailable: " + exception.getMessage());
+            getServer().getPluginManager().disablePlugin(this);
+            return;
+        }
         gitExportService = new HermesGitExportService(this);
+        getServer().getPluginManager().registerEvents(new HermesNamedLocationListener(this), this);
 
         FileConfiguration config = getConfig();
         if (!config.getBoolean("enabled", false)) {
@@ -61,6 +74,7 @@ public final class Hermes extends JavaPlugin {
         config.addDefault("enabled", false);
         config.addDefault("host", "0.0.0.0");
         config.addDefault("port", 8081);
+        config.addDefault("allowLoopbackAuthoring", false);
         config.addDefault("staticPath", "");
         config.addDefault("maxModelUploadBytes", 26214400);
         config.addDefault("git.enabled", false);

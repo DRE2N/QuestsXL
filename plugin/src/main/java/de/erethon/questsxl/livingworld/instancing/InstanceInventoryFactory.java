@@ -4,6 +4,7 @@ import net.kyori.adventure.text.Component;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.nbt.ListTag;
 import net.minecraft.world.level.block.entity.BlockEntityType;
+import net.minecraft.world.level.block.entity.BlockEntityTypes;
 import org.bukkit.Bukkit;
 import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
@@ -43,19 +44,19 @@ public class InstanceInventoryFactory {
      * Gets the inventory size for a block entity type.
      */
     private static int getInventorySize(BlockEntityType<?> type) {
-        if (type == BlockEntityType.CHEST || type == BlockEntityType.TRAPPED_CHEST) {
+        if (type == BlockEntityTypes.CHEST || type == BlockEntityTypes.TRAPPED_CHEST) {
             return 27;
-        } else if (type == BlockEntityType.BARREL) {
+        } else if (type == BlockEntityTypes.BARREL) {
             return 27;
-        } else if (type == BlockEntityType.SHULKER_BOX) {
+        } else if (type == BlockEntityTypes.SHULKER_BOX) {
             return 27;
-        } else if (type == BlockEntityType.FURNACE || type == BlockEntityType.BLAST_FURNACE || type == BlockEntityType.SMOKER) {
+        } else if (type == BlockEntityTypes.FURNACE || type == BlockEntityTypes.BLAST_FURNACE || type == BlockEntityTypes.SMOKER) {
             return 3;
-        } else if (type == BlockEntityType.HOPPER) {
+        } else if (type == BlockEntityTypes.HOPPER) {
             return 5;
-        } else if (type == BlockEntityType.DISPENSER || type == BlockEntityType.DROPPER) {
+        } else if (type == BlockEntityTypes.DISPENSER || type == BlockEntityTypes.DROPPER) {
             return 9;
-        } else if (type == BlockEntityType.BREWING_STAND) {
+        } else if (type == BlockEntityTypes.BREWING_STAND) {
             return 5;
         }
         return 27; // Default
@@ -65,25 +66,25 @@ public class InstanceInventoryFactory {
      * Gets a display title for the inventory.
      */
     private static String getInventoryTitle(BlockEntityType<?> type) {
-        if (type == BlockEntityType.CHEST || type == BlockEntityType.TRAPPED_CHEST) {
+        if (type == BlockEntityTypes.CHEST || type == BlockEntityTypes.TRAPPED_CHEST) {
             return "Chest";
-        } else if (type == BlockEntityType.BARREL) {
+        } else if (type == BlockEntityTypes.BARREL) {
             return "Barrel";
-        } else if (type == BlockEntityType.SHULKER_BOX) {
+        } else if (type == BlockEntityTypes.SHULKER_BOX) {
             return "Shulker Box";
-        } else if (type == BlockEntityType.FURNACE) {
+        } else if (type == BlockEntityTypes.FURNACE) {
             return "Furnace";
-        } else if (type == BlockEntityType.BLAST_FURNACE) {
+        } else if (type == BlockEntityTypes.BLAST_FURNACE) {
             return "Blast Furnace";
-        } else if (type == BlockEntityType.SMOKER) {
+        } else if (type == BlockEntityTypes.SMOKER) {
             return "Smoker";
-        } else if (type == BlockEntityType.HOPPER) {
+        } else if (type == BlockEntityTypes.HOPPER) {
             return "Hopper";
-        } else if (type == BlockEntityType.DISPENSER) {
+        } else if (type == BlockEntityTypes.DISPENSER) {
             return "Dispenser";
-        } else if (type == BlockEntityType.DROPPER) {
+        } else if (type == BlockEntityTypes.DROPPER) {
             return "Dropper";
-        } else if (type == BlockEntityType.BREWING_STAND) {
+        } else if (type == BlockEntityTypes.BREWING_STAND) {
             return "Brewing Stand";
         }
         return "Container";

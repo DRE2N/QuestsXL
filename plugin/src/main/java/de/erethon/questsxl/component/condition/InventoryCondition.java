@@ -50,7 +50,7 @@ public class InventoryCondition extends QBaseCondition {
                 return success(player);
             }
         } else {
-            ItemStack base = item.getBaseItem().getDefaultInstance().getBukkitStack();
+            ItemStack base = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(item.getBaseItem().getDefaultInstance());
             int itemCount = Arrays.stream(player.getPlayer().getInventory().getContents())
                     .filter(s -> s != null && s.isSimilar(base))
                     .mapToInt(ItemStack::getAmount)

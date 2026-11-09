@@ -47,15 +47,12 @@ public class StageAction extends QBaseAction {
             }
             QStage target = quest.findStage(stageID).orElseThrow(() ->
                     new IllegalArgumentException("Quest " + questID + " has no stage with id " + stageID));
-            active.setCurrentStage(target);
+            if (!active.setCurrentStage(target)) return;
         }
         if (quester instanceof QEvent event) {
-            QEvent event1 = plugin.getEventManager().getByID(questID);
-            if (event1 == null) { // If no event is provided, use self
-                event.setCurrentStage(stageID);
-                return;
-            }
-            event1.setCurrentStage(stageID);
+            QEvent target = questID == null ? event : plugin.getEventManager().getByID(questID);
+            if (target == null) throw new IllegalArgumentException("Event " + questID + " does not exist");
+            if (!target.setCurrentStage(stageID)) return;
         }
         onFinish(quester);
     }

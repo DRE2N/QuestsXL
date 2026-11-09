@@ -51,23 +51,23 @@ public final class InstanceInteractionService {
         Player player = qPlayer.getPlayer();
         if (!player.isOnline() || manager.getActiveInstance(qPlayer) != instance) return;
 
-        BlockHitResult hit = packet.getHitResult();
+        BlockHitResult hit = packet.hitResult();
         BlockPos clicked = hit.getBlockPos();
         BlockState clickedState = instance.getEffectiveBlockState(clicked);
         if (instance.containsPosition(clicked) && clickedState != null) {
             if (VirtualBlockEntityFactory.createForBlockState(clicked, clickedState) != null) {
                 openContainer(instance, qPlayer, clicked);
-                acknowledge(qPlayer, packet.getSequence());
+                acknowledge(qPlayer, packet.sequence());
                 return;
             }
             if (toggleInteractiveState(instance, clicked, clickedState)) {
-                acknowledge(qPlayer, packet.getSequence());
+                acknowledge(qPlayer, packet.sequence());
                 return;
             }
         }
 
         placeBlock(instance, qPlayer, packet);
-        acknowledge(qPlayer, packet.getSequence());
+        acknowledge(qPlayer, packet.sequence());
     }
 
     public void breakBlock(InstancedArea instance, QPlayer qPlayer, BlockPos pos, long elapsedMillis, int sequence) {
@@ -127,16 +127,16 @@ public final class InstanceInteractionService {
 
     private void placeBlock(InstancedArea instance, QPlayer qPlayer, ServerboundUseItemOnPacket packet) {
         ServerPlayer player = ((CraftPlayer) qPlayer.getPlayer()).getHandle();
-        net.minecraft.world.item.ItemStack held = player.getItemInHand(packet.getHand());
+        net.minecraft.world.item.ItemStack held = player.getItemInHand(packet.hand());
         if (!(held.getItem() instanceof BlockItem blockItem)) return;
 
-        BlockHitResult hit = packet.getHitResult();
+        BlockHitResult hit = packet.hitResult();
         BlockPos clicked = hit.getBlockPos();
         BlockState clickedState = instance.getEffectiveBlockState(clicked);
         BlockPos target = clickedState != null && clickedState.canBeReplaced() ? clicked : clicked.relative(hit.getDirection());
         if (!instance.containsPosition(target)) return;
 
-        VirtualPlacementContext context = new VirtualPlacementContext(player, packet.getHand(), held, hit, target,
+        VirtualPlacementContext context = new VirtualPlacementContext(player, packet.hand(), held, hit, target,
                 clicked.equals(target));
         BlockState placed = blockItem.getBlock().getStateForPlacement(context);
         if (placed == null) return;

@@ -8,6 +8,7 @@ import org.eclipse.jgit.api.Status;
 import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 
+import java.io.File;
 import java.io.PrintWriter;
 import java.io.StringWriter;
 import java.nio.file.Files;
@@ -20,6 +21,7 @@ import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 
@@ -34,7 +36,13 @@ public class HermesGitExportService {
         this.queueFile = plugin.getDataFolder().toPath().resolve("git-dirty.yml");
         this.syncTargets = java.util.Arrays.stream(HermesContentType.values())
                 .filter(type -> type != HermesContentType.TRANSLATIONS)
-                .map(type -> new ManagedSyncTarget(type, liveSyncPath(type).toAbsolutePath().normalize()))
+                .map(type -> {
+                    Path livePath = liveSyncPath(type);
+                    return livePath == null
+                            ? null
+                            : new ManagedSyncTarget(type, livePath.toAbsolutePath().normalize());
+                })
+                .filter(Objects::nonNull)
                 .toList();
     }
 
@@ -252,7 +260,11 @@ public class HermesGitExportService {
     }
 
     private Path liveSyncPath(HermesContentType type) {
-        Path root = type.root().toPath();
+        File rootFile = type.root();
+        if (rootFile == null) {
+            return null;
+        }
+        Path root = rootFile.toPath();
         return switch (type) {
             case HEPHAESTUS_JOBS -> root.resolve("jobs.yml");
             case HEPHAESTUS_VANILLA_RECIPES -> root.resolve("vanilla_recipes.yml");

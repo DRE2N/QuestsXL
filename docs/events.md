@@ -47,3 +47,74 @@ onUpdate:
 stages:
  # Wie Quests
 ```
+## Procedural incidents
+
+QuestsXL reads the optional `incidents.yml` beside `locations.yml`. It applies tags to existing named locations, then fills the slots in a recipe with compatible sites. A recipe has an ordinary QXL event body. The framework supplies its center and resolves each `incidentSite` location before the event loads.
+
+```yaml
+sites:
+  - ref: example.ford
+    tags: [roadside]
+  - ref: example.clearing
+    tags: [hideout]
+siteGroups:
+  - prefix: roadside.
+    tags: [roadside]
+
+recipes:
+  missing-courier:
+    automatic: false
+    activationRange: 24
+    durationSeconds: 300
+    cooldownSeconds: 180
+    slots:
+      center:
+        tags: [roadside]
+      shelter:
+        tags: [hideout]
+        minDistance: 8
+        within: 40
+    event:
+      displayName: "Missing Courier"
+      range: 48
+      stages:
+        0:
+          objectives:
+            location:
+              location:
+                incidentSite: shelter
+              range: 5
+```
+
+The IDs above are examples. Replace them with IDs from the named location registry. Prefix rules let a set of locations share tags without listing every location. A slot requires all its tags. Supporting slots select distinct sites in the same world and inside the event radius. Use `incidentSite` in a structured location section, including the `location` of an Aether `spawn_mob` action. Each binding is fixed for that run.
+
+Use **Preview an incident** on the Hermes dashboard or `/qxl incident preview <recipe> [seed] [center]` to see the selected locations and the centers examined and rejected. `/qxl incident start <recipe> [seed] [center]` starts a run on currently available sites. Pass the preview seed and center to reproduce the choice when those sites are available. Both commands use the event admin permission.
+
+Set `automatic: true` after testing. Automatic incidents require a nearby public adventurer and loaded sites. At most four incidents run at once. A run reserves its sites, expires after its configured duration or 45 seconds without nearby participants, and releases its event-owned mobs when it ends. Used sites then enter the recipe cooldown. Active runs and site cooldowns are in-memory. Reloading QuestsXL retires the active runs and reloads the catalog.
+
+The preview checks tags and layout. Live starts also check availability, and Aether validates terrain and local population when a mob action executes.
+
+## Timed defense in Hermes
+
+In **Events → New → Timed defense**, choose a named event center, approved attacker
+approaches, defender positions, and Aether rosters. An optional rally point acts
+as the attackers' home. Choose mobs whose existing Aether goals and teams suit
+the encounter. Set the wave and level bounds, deadline, defender loss limit,
+reward tiers, and optional follow-ups. A follow-up that should only start as
+part of a chain can set `autoStart: false`.
+
+The draft contains one `timed_defense` objective and uses the standard event
+reward and outcome hooks. QXL derives the kill goal from the selected wave plan.
+The event succeeds when every planned attacker is defeated before the deadline.
+It fails when the deadline or defender loss limit is reached, or when a planned
+mob cannot spawn. Safe footing is checked near each approved spawn point.
+
+Use **Dry run** to validate the draft and see its planned waves, participation
+tiers, and follow-ups. A fixed signed 32-bit seed repeats the same wave plan.
+With no fixed seed, each live run chooses a new one. Enter the seed from a
+reported run in the dry-run preview to reproduce its wave plan.
+
+After publishing and starting a defense, use **Live run** in Hermes or
+`/q event <id> trace` in game. The inspector shows the latest run's seed, progress,
+queued work, death decisions, and participation. The trace is kept in memory
+until the event starts again or its definition reloads.
