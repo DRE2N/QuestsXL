@@ -1,4 +1,4 @@
-import { parseDocument, stringify } from 'yaml';
+import { isMap, isScalar, parseDocument, stringify } from 'yaml';
 import type { Catalog, ComponentEntry, ComponentParam, ContentType, EditorKind, EntryCategory, QxlDocument, QxlEntry, QxlInteraction, QxlStage, RewardSlot, Selection } from '../api/types';
 
 export type AddTarget = {
@@ -14,7 +14,16 @@ function parseQxlDocument(source: string, type: string, catalog: Catalog): QxlDo
   const empty = starterDoc(type);
   if (!source.trim()) return empty;
   try {
-    const parsed = parseDocument(source).toJS() ?? {};
+    const syntax = parseDocument(source);
+    if (syntax.errors.length) return { ...empty, parseError: syntax.errors[0].message };
+    const parsed = syntax.toJS() ?? {};
+    const sourceStages = syntax.get('stages', true);
+    if ((type === 'events' || type === 'quests') && isMap(sourceStages) && isPlainObject(parsed.stages)) {
+      parsed.stages = sourceStages.items.map(({ key }) => {
+        const id = isScalar(key) ? String(key.value) : String(key);
+        return { ...asRecord(parsed.stages[id]), id };
+      });
+    }
     if (!isPlainObject(parsed)) return { ...empty, parseError: 'Root YAML value must be a map.' };
     if (type === 'interactions') return parseInteractions(parsed, catalog);
     if (type === 'macros') return parseMacroDocument(parsed, catalog);
@@ -34,9 +43,15 @@ function parseQuestLike(type: string, root: Record<string, unknown>, catalog: Ca
   const rewards: RewardSlot[] = [];
   const reserved = new Set(['stages', 'conditions', 'onStart', 'onFinish', 'startConditions', 'onUpdate', 'onFail', 'rewards']);
   for (const [key, value] of Object.entries(root)) {
+    if (key === 'templates') { metadata[key] = value; continue; }
     if (['conditions', 'startConditions'].includes(key)) rootSlots[key] = parseEntryCollection(value, 'condition', `${key}`, catalog);
     else if (['onStart', 'onFinish', 'onUpdate', 'onFail'].includes(key)) rootSlots[key] = parseEntryCollection(value, 'action', `${key}`, catalog);
     else if (key === 'rewards' && isPlainObject(value)) Object.entries(value).forEach(([threshold, actions]) => rewards.push({ threshold, actions: parseEntryCollection(actions, 'action', `rewards.${threshold}`, catalog) }));
+    else if (key === 'stages' && Array.isArray(value)) value.forEach((raw) => {
+      if (!isPlainObject(raw)) return;
+      const { id, ...body } = raw;
+      if (id != null) stages.push(parseStage(String(id), body, catalog));
+    });
     else if (key === 'stages' && isPlainObject(value)) Object.entries(value).forEach(([id, raw]) => stages.push(parseStage(id, raw, catalog)));
     else if (!reserved.has(key)) metadata[key] = value;
     else extras[key] = value;
@@ -61,7 +76,7 @@ function parseStage(id: string, raw: unknown, catalog: Catalog): QxlStage {
 }
 
 function parseInteractions(root: Record<string, unknown>, catalog: Catalog): QxlDocument {
-  const interactions = Object.entries(root).map(([id, raw]) => {
+  const interactions = Object.entries(root).filter(([id]) => id !== 'templates').map(([id, raw]) => {
     const source = asRecord(raw);
     const params: Record<string, unknown> = {};
     const extras: Record<string, unknown> = {};
@@ -72,22 +87,24 @@ function parseInteractions(root: Record<string, unknown>, catalog: Catalog): Qxl
     }
     return { id, params, objectives: parseEntryCollection(source.objectives, 'objective', `interactions.${id}.objectives`, catalog), extras };
   });
-  return { type: 'interactions', metadata: {}, rootSlots: {}, stages: [], interactions, rewards: [], extras: {} };
+  return { type: 'interactions', metadata: 'templates' in root ? { templates: root.templates } : {}, rootSlots: {}, stages: [], interactions, rewards: [], extras: {} };
 }
 
 function parseMacroDocument(root: Record<string, unknown>, catalog: Catalog): QxlDocument {
+  const metadata: Record<string, unknown> = {};
   const rootSlots: Record<string, QxlEntry[]> = {};
   const extras: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(root)) {
-    if (isPlainObject(value)) {
-      rootSlots[key] = 'type' in value
+    if (key === 'templates') { metadata.templates = value; continue; }
+    if (isPlainObject(value) || Array.isArray(value)) {
+      rootSlots[key] = isPlainObject(value) && 'type' in value
         ? [parseMapEntry(key, value, 'action', key, catalog)]
         : parseEntryCollection(value, 'action', key, catalog);
     } else {
       extras[key] = value;
     }
   }
-  return { type: 'macros', metadata: {}, rootSlots, stages: [], interactions: [], rewards: [], extras };
+  return { type: 'macros', metadata, rootSlots, stages: [], interactions: [], rewards: [], extras };
 }
 
 function parsePeriodicQuestDocument(root: Record<string, unknown>, catalog: Catalog): QxlDocument {
@@ -95,6 +112,7 @@ function parsePeriodicQuestDocument(root: Record<string, unknown>, catalog: Cata
   const rootSlots: Record<string, QxlEntry[]> = {};
   const extras: Record<string, unknown> = {};
   for (const [period, raw] of Object.entries(root)) {
+    if (period === 'templates') { metadata.templates = raw; continue; }
     if (!isPlainObject(raw)) {
       extras[period] = raw;
       continue;
@@ -113,6 +131,7 @@ function parseGlobalObjectiveDocument(root: Record<string, unknown>, catalog: Ca
   const rootSlots: Record<string, QxlEntry[]> = {};
   const extras: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(root)) {
+    if (key === 'templates') continue;
     if (isPlainObject(value) && 'objectives' in value) {
       const section = asRecord(value);
       rootSlots[`${key}.objectives`] = parseEntryCollection(section.objectives, 'objective', `${key}.objectives`, catalog);
@@ -125,7 +144,7 @@ function parseGlobalObjectiveDocument(root: Record<string, unknown>, catalog: Ca
       extras[key] = value;
     }
   }
-  return { type: 'globalObjectives', metadata: {}, rootSlots, stages: [], interactions: [], rewards: [], extras };
+  return { type: 'globalObjectives', metadata: 'templates' in root ? { templates: root.templates } : {}, rootSlots, stages: [], interactions: [], rewards: [], extras };
 }
 
 function parseEntryCollection(raw: unknown, category: EntryCategory, path: string, catalog: Catalog): QxlEntry[] {
@@ -143,9 +162,13 @@ function parseListEntry(item: unknown, category: EntryCategory, path: string, ca
   if (typeof item === 'string') {
     const [type, rest = ''] = item.split(/:(.*)/s);
     const cleanType = type.trim();
-    return makeEntry(path, cleanType, cleanType, category, parseInlineParams(cleanType, category, rest.trim(), catalog), {}, {}, catalog);
+    return makeEntry(path, '@' + path.split('.').at(-1), cleanType, category, parseInlineParams(cleanType, category, rest.trim(), catalog), {}, {}, catalog);
   }
   if (isPlainObject(item)) {
+    if (typeof item.key === 'string' && typeof item.type === 'string') {
+      const { key, ...body } = item;
+      return parseMapEntry(key, body, category, path.replace(/[^.]+$/, key), catalog);
+    }
     const [key, value] = Object.entries(item)[0] || [];
     if (!key) return null;
     return parseMapEntry(key, value, category, path, catalog);
@@ -285,14 +308,14 @@ function isMobReferenceComponent(type: string) {
 
 function serializeQxlDocument(doc: QxlDocument, catalog: Catalog) {
   if (doc.type === 'interactions') {
-    const root: Record<string, unknown> = {};
+    const root: Record<string, unknown> = { ...doc.metadata };
     doc.interactions.forEach((interaction) => {
       root[interaction.id] = { ...interaction.params, ...interaction.extras, objectives: serializeEntries(interaction.objectives, catalog) };
     });
     return stringify(root, { lineWidth: 0 });
   }
   if (doc.type === 'macros') {
-    const root: Record<string, unknown> = { ...doc.extras };
+    const root: Record<string, unknown> = { ...doc.extras, ...doc.metadata };
     for (const [slot, entries] of Object.entries(doc.rootSlots)) root[slot] = serializeEntries(entries, catalog);
     return stringify(root, { lineWidth: 0 });
   }
@@ -303,7 +326,7 @@ function serializeQxlDocument(doc: QxlDocument, catalog: Catalog) {
     return stringify(root, { lineWidth: 0 });
   }
   if (doc.type === 'globalObjectives') {
-    const root: Record<string, unknown> = { ...doc.extras };
+    const root: Record<string, unknown> = { ...doc.extras, ...doc.metadata };
     for (const [slot, entries] of Object.entries(doc.rootSlots)) setPathValue(root, slot, serializeEntries(entries, catalog));
     return stringify(root, { lineWidth: 0 });
   }
@@ -312,7 +335,7 @@ function serializeQxlDocument(doc: QxlDocument, catalog: Catalog) {
   if (doc.rewards.length > 0) {
     root.rewards = Object.fromEntries(doc.rewards.map((reward) => [reward.threshold, serializeEntries(reward.actions, catalog)]));
   }
-  root.stages = Object.fromEntries(doc.stages.map((stage) => [stage.id, serializeStage(stage, catalog)]));
+  root.stages = doc.stages.map((stage) => ({ id: Number(stage.id), ...serializeStage(stage, catalog) }));
   return stringify(root, { lineWidth: 0 });
 }
 
@@ -326,13 +349,13 @@ function serializeStage(stage: QxlStage, catalog: Catalog) {
 }
 
 function serializeEntries(entries: QxlEntry[], catalog: Catalog) {
-  return Object.fromEntries(entries.map((entry) => {
+  return entries.map((entry) => {
     const body: Record<string, unknown> = { type: entry.type, ...serializeEntryParams(entry.type, entry.category, entry.params), ...entry.extras };
     for (const [slot, nested] of Object.entries(entry.slots)) {
       if (nested.length > 0) body[slot] = serializeEntries(nested, catalog);
     }
-    return [entry.key || entry.type, body];
-  }));
+    return { ...body, key: entry.key || entry.type };
+  });
 }
 
 function addStage(doc: QxlDocument): Selection {
@@ -348,10 +371,29 @@ function deleteStage(doc: QxlDocument, id: string): Selection {
   return { kind: 'root' };
 }
 
-function renameStage(doc: QxlDocument, oldId: string, newId: string) {
+function renameStage(doc: QxlDocument, oldId: string, newId: string, ownerId?: string) {
   const stage = doc.stages.find((item) => item.id === oldId);
-  if (stage && newId.trim()) stage.id = newId.trim();
+  const normalized = Number(newId);
+  if (!stage || !/^-?\d+$/.test(newId.trim()) || !Number.isInteger(normalized)
+      || normalized < -2147483648 || normalized > 2147483647
+      || doc.stages.some((item) => item !== stage && Number(item.id) === normalized)) return false;
+  stage.id = String(normalized);
+  walkEntries(doc, (entry) => {
+    const owner = entry.params.id ?? entry.params.quest ?? entry.params.event;
+    if (entry.type === 'stage' && (owner == null || owner === '' || owner === ownerId) && String(entry.params.stage) === oldId) {
+      entry.params.stage = normalized;
+    }
+  });
   refreshIds(doc);
+  return true;
+}
+
+function moveStage(doc: QxlDocument, id: string, offset: number) {
+  const from = doc.stages.findIndex((stage) => stage.id === id);
+  const to = from + offset;
+  if (from >= 0 && to >= 0 && to < doc.stages.length) {
+    [doc.stages[from], doc.stages[to]] = [doc.stages[to], doc.stages[from]];
+  }
 }
 
 function addInteraction(doc: QxlDocument): Selection {
@@ -592,6 +634,7 @@ function newEntry(type: string, category: EntryCategory, catalog: Catalog, sibli
 }
 
 function defaultValue(param: ComponentParam) {
+  if (param.multiple) return [];
   if (param.defaultValue && param.defaultValue !== ' ') return parseScalar(param.defaultValue.replaceAll('`', ''));
   if (param.editorKind === 'boolean') return false;
   if (param.editorKind === 'number') return 0;
@@ -727,10 +770,15 @@ function normalizeCatalog(catalog: Catalog): Catalog {
   const normalizeParam = (entry: ComponentEntry, param: ComponentParam): ComponentParam => ({ ...param, slotCategory: param.slotCategory || inferSlotCategory(param.name), editorKind: param.editorKind || inferEditorKind(param, entry.id) });
   const actions = withSyntheticActions(catalog.actions).map((entry) => ({ ...entry, params: entry.params.map((param) => normalizeParam(entry, param)) }));
   const conditions = withSyntheticConditions(catalog.conditions).map((entry) => ({ ...entry, params: entry.params.map((param) => normalizeParam(entry, param)) }));
+  const template = (category: EntryCategory): ComponentEntry => ({
+    id: 'use_template', label: 'Use template', description: `Insert a reusable ${category} template.`,
+    params: [syntheticParam('template', 'Template to expand.', 'String', 'string', true),
+      syntheticParam('arguments', 'Named values supplied to the template.', 'Map', 'raw')]
+  });
   return {
-    actions,
-    conditions,
-    objectives: catalog.objectives.map((entry) => ({ ...entry, params: entry.params.map((param) => normalizeParam(entry, param)) })),
+    actions: [...actions, template('action')],
+    conditions: [...conditions, template('condition')],
+    objectives: [...catalog.objectives.map((entry) => ({ ...entry, params: entry.params.map((param) => normalizeParam(entry, param)) })), template('objective')],
     variables: catalog.variables
   };
 }
@@ -958,6 +1006,7 @@ export {
   addStage,
   deleteStage,
   renameStage,
+  moveStage,
   addInteraction,
   deleteInteraction,
   renameInteraction,

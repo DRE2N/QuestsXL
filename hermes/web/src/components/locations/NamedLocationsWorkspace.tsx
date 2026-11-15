@@ -32,6 +32,16 @@ export function NamedLocationsWorkspace({ canEdit, worlds }: { canEdit: boolean;
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
+  const [uses, setUses] = useState<{ id: string; entries: Array<{ source: string; path: string }> }>();
+  const showUses = async () => {
+    try {
+      const id = selectedId;
+      const entries = await api<Array<{ source: string; path: string }>>(`/api/locations/references?id=${encodeURIComponent(id)}`);
+      setUses({ id, entries });
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : 'Could not look up references.');
+    }
+  };
 
   const load = async (preferredId = selectedId) => {
     const loaded = await api<NamedLocation[]>('/api/locations');
@@ -169,6 +179,12 @@ export function NamedLocationsWorkspace({ canEdit, worlds }: { canEdit: boolean;
                 disabled={!canEdit || Boolean(selectedId)}
                 onChange={(event) => update('id', event.currentTarget.value)}
               />
+              {selectedId && <Button variant="subtle" size="xs" onClick={() => void showUses()}>Find uses</Button>}
+              {uses?.id === selectedId && <Stack gap={4}>
+                <Text size="sm" fw={600}>Used by</Text>
+                {uses.entries.length === 0 ? <Text size="sm">No literal references found.</Text>
+                  : uses.entries.map((entry) => <Text key={entry.source + entry.path} size="sm">{entry.source} · {entry.path}</Text>)}
+              </Stack>}
               {!draft.set && selectedId && (
                 <Paper p="sm" withBorder>
                   <Text size="sm" fw={600} c="yellow">Referenced, but not set</Text>

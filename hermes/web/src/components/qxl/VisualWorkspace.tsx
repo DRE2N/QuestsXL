@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { Badge, Box, Button, Divider, Group, Paper, ScrollArea, Stack, Tabs, Text } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import type { AssetCatalog, Catalog, ContentItem, QxlDocument, QxlEntry, Selection } from '../../api/types';
@@ -18,8 +18,9 @@ type SecondaryContentAccess = {
   update: (type: string, path: string, yaml: string) => void;
 };
 
-export function VisualWorkspace({ doc, selectedPath, selectedItem, selection, onSelect, canEdit, catalog, yaml, baseYaml, selectedType, onYamlChange, assets, contentAccess, onAddStage, onAddInteraction, onRefreshItems, onOpenPath, onChecks }: {
+export function VisualWorkspace({ doc, sourceJump, selectedPath, selectedItem, selection, onSelect, canEdit, catalog, yaml, baseYaml, selectedType, onYamlChange, assets, contentAccess, onAddStage, onAddInteraction, onRefreshItems, onOpenPath, onChecks }: {
   doc: QxlDocument;
+  sourceJump?: { line: number; column?: number };
   selectedPath: string;
   selectedItem?: ContentItem;
   selection: Selection;
@@ -38,6 +39,9 @@ export function VisualWorkspace({ doc, selectedPath, selectedItem, selection, on
   onOpenPath: (path: string) => void | Promise<void>;
   onChecks: (checks: Array<{ title?: string; message: string; location?: string; hint?: string; stacktrace?: string; stackPreview?: string }>) => void;
 }) {
+  const [view, setView] = useState<string | null>('editor');
+  useEffect(() => { setView('editor'); }, [selectedPath]);
+  useEffect(() => { if (sourceJump) setView('yaml'); }, [sourceJump]);
   if (selectedType === 'dialogues') {
     return <DialogueWorkspace key={selectedPath} selectedPath={selectedPath} yaml={yaml} catalog={catalog} assets={assets} disabled={!canEdit} onYamlChange={onYamlChange} />;
   }
@@ -75,7 +79,7 @@ export function VisualWorkspace({ doc, selectedPath, selectedItem, selection, on
           {canEdit && doc.type === 'interactions' && <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} onClick={onAddInteraction}>Interaction</Button>}
         </Group>
       </Group>
-      <Tabs defaultValue="editor" className="centerTabs" keepMounted={false}>
+      <Tabs value={view} onChange={setView} className="centerTabs" keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="editor">Editor</Tabs.Tab>
           <Tabs.Tab value="yaml">Raw YAML</Tabs.Tab>
@@ -128,7 +132,7 @@ export function VisualWorkspace({ doc, selectedPath, selectedItem, selection, on
         </Tabs.Panel>
         <Tabs.Panel value="yaml" pt="md">
           <ScrollArea h="calc(100vh - 150px)">
-            <RawYamlEditor value={yaml} onChange={onYamlChange} minRows={32} disabled={!canEdit} />
+            <RawYamlEditor value={yaml} focusPosition={sourceJump} onChange={onYamlChange} minRows={32} disabled={!canEdit} />
           </ScrollArea>
         </Tabs.Panel>
         {isEvent && <Tabs.Panel value="preview" pt="md">

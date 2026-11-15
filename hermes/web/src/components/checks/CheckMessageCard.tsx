@@ -5,6 +5,8 @@ export type CheckMessage = {
   title?: string;
   message: string;
   source?: string;
+  relatedTo?: string;
+  path?: string;
   location?: string;
   hint?: string;
   severity?: 'error' | 'warning' | 'info';
@@ -17,7 +19,7 @@ export type CheckMessage = {
   stackPreview?: string;
 };
 
-export function CheckMessageCard({ message }: { message: CheckMessage }) {
+export function CheckMessageCard({ message, onNavigate }: { message: CheckMessage; onNavigate?: () => void }) {
   const [open, setOpen] = useState(false);
   const stacktrace = (message.stacktrace || message.stackPreview || '').trim();
   const passed = /passed|completed/i.test(message.title || '');
@@ -43,6 +45,7 @@ export function CheckMessageCard({ message }: { message: CheckMessage }) {
           )}
         </Group>
         {message.message && <Text size="sm">{message.message}</Text>}
+        {onNavigate && <Button variant="subtle" size="compact-xs" onClick={onNavigate}>Open location</Button>}
         {(message.componentType || message.referenceTarget) && (
           <Group gap="xs">
             {message.componentType && <Badge size="sm" variant="light">Component: {message.componentType}</Badge>}

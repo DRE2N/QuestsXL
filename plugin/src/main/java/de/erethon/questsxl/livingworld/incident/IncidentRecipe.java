@@ -1,6 +1,8 @@
 package de.erethon.questsxl.livingworld.incident;
 
 import de.erethon.questsxl.location.NamedLocation;
+import de.erethon.questsxl.language.ComponentSyntax;
+import de.erethon.questsxl.content.QxlDocuments;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 
@@ -42,11 +44,11 @@ record IncidentRecipe(String id, boolean automatic, int activationRange, int dur
         if (!parsed.containsKey(CENTER) || parsed.size() > 6) {
             throw new IllegalArgumentException("An incident needs a center slot and at most six slots total.");
         }
-        if (event.getConfigurationSection("stages") == null || event.getConfigurationSection("stages").getKeys(false).isEmpty()) {
+        Map<String, Object> template = copySection(event);
+        Object stages = ComponentSyntax.normalize(template).get("stages");
+        if (!(stages instanceof Map<?, ?> map) || map.isEmpty()) {
             throw new IllegalArgumentException("An incident needs at least one event stage.");
         }
-
-        Map<String, Object> template = copySection(event);
         validateSites(template, parsed.keySet());
         return new IncidentRecipe(id, config.getBoolean("automatic", false),
                 bounded(config, "activationRange", range, 1, range),
@@ -59,13 +61,7 @@ record IncidentRecipe(String id, boolean automatic, int activationRange, int dur
         YamlConfiguration result = new YamlConfiguration();
         Map<String, Object> bound = bindSection(event, sites);
         bound.put("startLocation", coordinates(sites.get(CENTER)));
-        bound.forEach((key, value) -> {
-            if (value instanceof Map<?, ?> section) {
-                result.createSection(key, section);
-            } else {
-                result.set(key, value);
-            }
-        });
+        QxlDocuments.populate(result, bound);
         return result;
     }
 

@@ -89,7 +89,32 @@ public final class IncidentManager {
 
     /** An administrative start still checks the layout, reservations, and normal event conditions. */
     public String start(String recipeId, long seed, String centerId) {
-        return start(requireRecipe(catalog, recipeId), seed, centerId, false, System.currentTimeMillis());
+        return start(requireRecipe(catalog, recipeId), seed, centerId, false, false, System.currentTimeMillis());
+    }
+
+    public String playtest(String recipeId, long seed, String centerId) {
+        return start(requireRecipe(catalog, recipeId), seed, centerId, false, true, System.currentTimeMillis());
+    }
+
+    public NamedLocation capture(Player player, String tag, String name) {
+        IncidentRecipe.tags(List.of(tag, name));
+        String id = "incident." + tag.toLowerCase(java.util.Locale.ROOT) + "." + name;
+        if (runUses(id)) throw new IllegalStateException("An active incident is using " + id + ".");
+        return plugin.getNamedLocationRegistry().save(NamedLocation.fromBukkit(
+                id, player.getLocation(), "Incident site for " + tag, player.getName()));
+    }
+
+    private boolean runUses(String id) {
+        String key = NamedLocation.lookupKey(id);
+        return active.values().stream().anyMatch(run -> run.siteIds.contains(key));
+    }
+
+    public record RunSite(String recipe, String center) {}
+
+    public RunSite runSite(QEvent event) {
+        Run run = active.get(event);
+        if (run == null) return null;
+        return new RunSite(run.recipe.id(), run.sites.get(IncidentRecipe.CENTER).id());
     }
 
     public void update() {
@@ -104,10 +129,12 @@ public final class IncidentManager {
             }
             if (event.getState() != EventState.ACTIVE || now >= run.expiresAt
                     || now - run.lastOccupied >= ABANDONED_MILLIS) {
-                // Timeouts and abandoned runs retire without granting completion rewards.
+                if (event.getState() == EventState.ACTIVE) {
+                    events.recordRun(event, now >= run.expiresAt ? "timed_out" : "abandoned");
+                }
                 events.removeIncident(event);
                 active.remove(event);
-                run.sites.values().forEach(site ->
+                if (!event.isPlaytest()) run.sites.values().forEach(site ->
                         refillAt.put(site.lookupKey(), now + run.recipe.cooldownSeconds() * 1000L));
             }
         }
@@ -121,11 +148,12 @@ public final class IncidentManager {
         }
         IncidentRecipe recipe = automatic.get(Math.floorMod(nextRecipe++, automatic.size()));
         if (!retryRecipeAt.containsKey(recipe.id())) {
-            start(recipe, ThreadLocalRandom.current().nextLong(), null, true, now);
+            start(recipe, ThreadLocalRandom.current().nextLong(), null, true, false, now);
         }
     }
 
-    private String start(IncidentRecipe recipe, long seed, String centerId, boolean requireNearbyPlayer, long now) {
+    private String start(IncidentRecipe recipe, long seed, String centerId,
+                         boolean requireNearbyPlayer, boolean playtest, long now) {
         if (active.size() >= MAX_ACTIVE) {
             return null;
         }
@@ -146,6 +174,7 @@ public final class IncidentManager {
             if (!event.isValid()) {
                 throw new IllegalArgumentException("The bound event is invalid.");
             }
+            event.setPlaytest(playtest);
             events.addEvent(event);
             active.put(event, new Run(recipe, selection.sites(), now));
             started = event.startFromAction(false);
@@ -171,6 +200,21 @@ public final class IncidentManager {
         }
     }
 
+    public boolean permitsFixedStart(QEvent event) {
+        if (event.isIncident()) return true;
+        Location center = event.getLocation();
+        for (Run run : active.values()) {
+            NamedLocation site = run.sites.get(IncidentRecipe.CENTER);
+            if (!center.getWorld().getName().equals(site.world())) continue;
+            double gap = event.getRange() + run.recipe.eventRange();
+            double dx = center.getX() - site.x();
+            double dy = center.getY() - site.y();
+            double dz = center.getZ() - site.z();
+            if (dx * dx + dy * dy + dz * dz < gap * gap) return false;
+        }
+        return true;
+    }
+
     private boolean centerAvailable(NamedLocation site, IncidentRecipe recipe, boolean requireNearbyPlayer) {
         World world = Bukkit.getWorld(site.world());
         if (world == null) {
@@ -183,6 +227,12 @@ public final class IncidentManager {
             }
         }
         Location center = new Location(world, site.x(), site.y(), site.z());
+        for (QEvent event : events.getActiveEvents()) {
+            if (event.isIncident()) continue;
+            Location other = event.getLocation();
+            double gap = recipe.eventRange() + event.getRange();
+            if (world.equals(other.getWorld()) && center.distanceSquared(other) < gap * gap) return false;
+        }
         return !requireNearbyPlayer || !center.getNearbyPlayers(recipe.activationRange(), this::eligiblePlayer).isEmpty();
     }
 

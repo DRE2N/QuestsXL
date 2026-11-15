@@ -34,7 +34,8 @@ public class StageAction extends QBaseAction {
     public void playInternal(Quester quester) {
         if (!conditions(quester)) return;
         if (quester instanceof QPlayer player) {
-            QQuest quest = plugin.getQuestManager().getByName(questID);
+            QQuest quest = questID == null && findTopParent() instanceof QQuest owner
+                    ? owner : plugin.getQuestManager().getByName(questID);
             if (quest == null) {
                 throw new RuntimeException("Quest " + questID + " does not exist. (StageAction in " + id() + ")");
             }

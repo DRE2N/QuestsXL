@@ -32,7 +32,7 @@ public class RepeatAction extends QBaseAction {
 
     private transient final QuestsXL plugin = QuestsXL.get();
 
-    @QParamDoc(name = "delay", description = "The delay between each repetition in ticks — supports %variables%", def="0")
+    @QParamDoc(name = "delay", unit = "ticks", description = "The delay between each repetition in ticks — supports %variables%", def="0")
     String rawDelay;
     @QParamDoc(name = "repetitions", description = "The amount of repetitions — supports %variables%", def = "1")
     String rawRepetitions;

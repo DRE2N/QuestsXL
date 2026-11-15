@@ -1,6 +1,7 @@
 package de.erethon.questsxl.livingworld.interaction;
 
 import de.erethon.questsxl.QuestsXL;
+import de.erethon.questsxl.content.QxlDocuments;
 import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.Location;
 import org.bukkit.configuration.ConfigurationSection;
@@ -47,7 +48,7 @@ public class InteractionManager {
             return;
         }
 
-        File[] files = directory.listFiles((dir, name) -> name.endsWith(".yml"));
+        File[] files = directory.listFiles((dir, name) -> QxlDocuments.isYaml(name));
         if (files == null || files.length == 0) {
             QuestsXL.log("No interaction files found in " + directory.getAbsolutePath());
             return;
@@ -73,6 +74,7 @@ public class InteractionManager {
      */
     private void loadInteractionFile(File file) {
         YamlConfiguration config = YamlConfiguration.loadConfiguration(file);
+        QxlDocuments.prepare(config, plugin.getMacroRegistry().getTemplates());
 
         for (String key : config.getKeys(false)) {
             ConfigurationSection section = config.getConfigurationSection(key);

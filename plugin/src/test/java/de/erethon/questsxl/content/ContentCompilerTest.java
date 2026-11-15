@@ -11,6 +11,131 @@ import static org.junit.jupiter.api.Assertions.*;
 class ContentCompilerTest {
 
     @Test
+    void normalizesCanonicalOrderAndExpandsTypedTemplates() {
+        var compiler = new ContentCompiler(new ContentValidatorRegistry());
+        var result = compiler.compile(List.of(source(ContentKind.EVENT, "defense", "events/defense.yml", """
+                templates:
+                  minimum:
+                    kind: condition
+                    steps:
+                      - key: bound
+                        type: stage
+                        stage: 10
+                  wrapped:
+                    kind: condition
+                    steps:
+                      - key: inner
+                        type: use_template
+                        template: minimum
+                  announce:
+                    kind: action
+                    parameters:
+                      amount: number
+                    steps:
+                      - key: credit
+                        type: event_participation
+                        amount: "${amount}"
+                startConditions:
+                  - key: outer
+                    type: use_template
+                    template: wrapped
+                stages:
+                  - id: 10
+                    onStart:
+                      - key: setup
+                        type: use_template
+                        template: announce
+                        arguments:
+                          amount: 3
+                      - key: warning
+                        type: message
+                        message: Hello
+                  - id: 2
+                    objectives:
+                      - 'message: message=en=Hello; de=Hallo'
+                """)));
+
+        assertTrue(result.valid(), () -> result.diagnostics().toString());
+        var yaml = result.snapshot().orElseThrow().documents().getFirst().document();
+        assertEquals(List.of("10", "2"), List.copyOf(yaml.getConfigurationSection("stages").getKeys(false)));
+        assertEquals(List.of("setup--credit", "warning"), List.copyOf(
+                yaml.getConfigurationSection("stages.10.onStart").getKeys(false)));
+        assertEquals(3, yaml.getInt("stages.10.onStart.setup--credit.amount"));
+        assertEquals(10, yaml.getInt("startConditions.outer--inner--bound.stage"));
+        assertEquals("en=Hello; de=Hallo", yaml.getString("stages.2.objectives.@0.message"));
+    }
+
+    @Test
+    void validatesUnusedDeclarationsAtTheDefinition() {
+        var compiler = new ContentCompiler(new ContentValidatorRegistry());
+        var result = compiler.compile(List.of(source(ContentKind.MACRO, "common", "macros/common.yml", """
+                templates:
+                  typo:
+                    steps:
+                      - key: report
+                        type: message
+                        message: "${missing}"
+                  invalid_default:
+                    parameters:
+                      enabled: {type: boolean, default: "true"}
+                    steps: []
+                """)));
+
+        assertFalse(result.valid());
+        assertEquals(List.of("templates.typo.steps.report.message", "templates.invalid_default.parameters.enabled.default"),
+                result.diagnostics().stream().map(ContentDiagnostic::path).toList());
+        assertEquals(List.of(6, 9), result.diagnostics().stream().map(ContentDiagnostic::line).toList());
+    }
+
+    @Test
+    void preservesStructuredArgumentsUntilTheyAreUsedInAComponentSlot() {
+        var compiler = new ContentCompiler(new ContentValidatorRegistry());
+        var result = compiler.compile(List.of(source(ContentKind.EVENT, "defense", "events/defense.yml", """
+                templates:
+                  wrapper:
+                    parameters:
+                      actions: list
+                    steps:
+                      - key: wait
+                        type: delay
+                        duration: 3
+                        actions: "${actions}"
+                stages:
+                  - id: 0
+                    onStart:
+                      - key: begin
+                        type: use_template
+                        template: wrapper
+                        arguments:
+                          actions:
+                            - key: announce
+                              type: message
+                              message: "001"
+                """)));
+
+        assertTrue(result.valid(), () -> result.diagnostics().toString());
+        var document = result.snapshot().orElseThrow().documents().getFirst().document();
+        assertEquals("001", document.get("stages.0.onStart.begin--wait.actions.announce.message"));
+    }
+
+    @Test
+    void diagnosesUnknownStageTargetsAtTheirSourceLine() {
+        var compiler = new ContentCompiler(new ContentValidatorRegistry());
+        var result = compiler.compile(List.of(source(ContentKind.EVENT, "defense", "events/defense.yml", """
+                stages:
+                  - id: 10
+                    onStart:
+                      - key: jump
+                        type: stage
+                        stage: 99
+                """)));
+        var diagnostic = result.diagnostics().stream()
+                .filter(value -> value.code().equals("QXL-UNKNOWN-STAGE-TARGET")).findFirst().orElseThrow();
+        assertEquals("stages.10.onStart.jump.stage", diagnostic.path());
+        assertEquals(6, diagnostic.line());
+    }
+
+    @Test
     void linksReferencesIndependentlyOfSourceOrder() {
         var compiler = new ContentCompiler(new ContentValidatorRegistry());
         ContentSource quest = source(ContentKind.QUEST, "quest", "quests/quest.yml", """

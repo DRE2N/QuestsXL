@@ -39,7 +39,12 @@ public class QRegistry<T extends QComponent> {
             if (contributor != null) {
                 validators.addAll(contributor.contentValidators());
             }
-            ComponentDescriptor descriptor = new ComponentDescriptor(id, validators);
+            String category = sample instanceof de.erethon.questsxl.component.action.QAction ? "action"
+                    : sample instanceof de.erethon.questsxl.component.condition.QCondition ? "condition"
+                    : sample instanceof de.erethon.questsxl.component.objective.QObjective<?> ? "objective" : "";
+            var documentation = sample.getClass().getAnnotation(de.erethon.questsxl.common.doc.QLoadableDoc.class);
+            ComponentDescriptor descriptor = new ComponentDescriptor(id, category,
+                    documentation == null ? java.util.List.of() : java.util.List.of(documentation.contexts()), validators);
             ContentValidatorRegistry.global().registerComponent(descriptor);
 
             Supplier<T> previousFactory = entries.put(id, entry);

@@ -17,7 +17,7 @@ export function CatalogPanel({ doc, selection, catalog, onAdd, disabled, editabl
     if (!editableVisual || targetsByCategory[next].length > 0) setCategory(next);
   }, [doc, selection, catalog, editableVisual, targetsByCategory]);
   const sections: Array<[string, EntryCategory, ComponentEntry[]]> = [['Actions', 'action', catalog.actions], ['Objectives', 'objective', catalog.objectives], ['Conditions', 'condition', catalog.conditions]];
-  const entries = catalogFor(catalog, category).filter((entry) => `${entry.id} ${entry.description || ''}`.toLowerCase().includes(query.toLowerCase()));
+  const entries = catalogFor(catalog, category).filter((entry) => !entry.contexts?.length || entry.contexts.includes(doc.type)).filter((entry) => `${entry.id} ${entry.description || ''}`.toLowerCase().includes(query.toLowerCase()));
   const targets = targetsByCategory[category];
   const canAddCategory = !editableVisual || targets.length > 0;
   return (

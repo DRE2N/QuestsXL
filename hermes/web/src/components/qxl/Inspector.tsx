@@ -5,30 +5,38 @@ import { IconArrowDown, IconArrowUp, IconCopy, IconTrash } from '@tabler/icons-r
 import type { AssetCatalog, Catalog, ComponentParam, EditorKind, EntryCategory, QxlDocument, QxlEntry, QxlInteraction, QxlStage, Selection, VariableOption } from '../../api/types';
 import { variablesForQxlSelection } from '../../catalog/variables';
 import { ValueField } from '../fields/ValueField';
-import { addEntryToEntrySlot, addEntryToInteraction, addEntryToRewardSlot, addEntryToRootSlot, addEntryToStage, addRewardSlot, asRecord, catalogFor, changeEntryType, defaultValue, deleteEntry, deleteInteraction, deleteStage, duplicateEntry, findEntry, mergeParams, moveEntry, parseLooseValue, renameInteraction, renameRewardSlot, renameStage, rootFieldKind, rootFields, rootSlotsForInspector, slotNamesFor } from '../../model/qxlDocument';
-export function Inspector({ doc, selection, catalog, disabled, onMutate, assets }: { doc: QxlDocument; selection: Selection; catalog: Catalog; disabled: boolean; onMutate: (mutator: (draft: QxlDocument) => Selection | void) => void; assets: AssetCatalog }) {
+import { StructuredValueField } from '../fields/StructuredValueField';
+import { NamedTemplateEditor } from './NamedTemplateEditor';
+import { TemplateArguments } from './TemplateArguments';
+import { addEntryToEntrySlot, addEntryToInteraction, addEntryToRewardSlot, addEntryToRootSlot, addEntryToStage, addRewardSlot, asRecord, catalogFor, changeEntryType, defaultValue, deleteEntry, deleteInteraction, deleteStage, duplicateEntry, findEntry, mergeParams, moveEntry, moveStage, parseLooseValue, renameInteraction, renameRewardSlot, renameStage, rootFieldKind, rootFields, rootSlotsForInspector, slotNamesFor } from '../../model/qxlDocument';
+export function Inspector({ doc, ownerId, selection, catalog, disabled, onMutate, assets }: { doc: QxlDocument; ownerId: string; selection: Selection; catalog: Catalog; disabled: boolean; onMutate: (mutator: (draft: QxlDocument) => Selection | void) => void; assets: AssetCatalog }) {
   const selectedEntry = selection.kind === 'entry' ? findEntry(doc, selection.id)?.entry : null;
   const selectedStage = selection.kind === 'stage' ? doc.stages.find((stage) => stage.id === selection.id) : null;
   const selectedInteraction = selection.kind === 'interaction' ? doc.interactions.find((interaction) => interaction.id === selection.id) : null;
   const variables = variablesForQxlSelection(doc, selection, catalog);
+  const scopedCatalog = Object.fromEntries(Object.entries(catalog).map(([key, value]) => [key, Array.isArray(value)
+    ? value.filter((entry) => !entry.contexts?.length || entry.contexts.includes(doc.type)) : value])) as Catalog;
+  const templates = { ...assets.templates, ...asRecord(doc.metadata.templates) };
   return (
     <ScrollArea h="calc(100vh - 98px)">
       <Stack p="sm">
-        {selection.kind === 'root' && <RootInspector doc={doc} catalog={catalog} disabled={disabled} onMutate={onMutate} assets={assets} variables={variables} />}
-        {selectedStage && <StageInspector stage={selectedStage} disabled={disabled} onMutate={onMutate} catalog={catalog} />}
-        {selectedInteraction && <InteractionInspector interaction={selectedInteraction} disabled={disabled} onMutate={onMutate} catalog={catalog} assets={assets} variables={variables} />}
-        {selectedEntry && <EntryInspector entry={selectedEntry} catalog={catalog} disabled={disabled} onMutate={onMutate} assets={assets} variables={variables} />}
+        {selection.kind === 'root' && <RootInspector doc={doc} catalog={scopedCatalog} disabled={disabled} onMutate={onMutate} assets={assets} variables={variables} />}
+        {selectedStage && <StageInspector key={selectedStage.id} stage={selectedStage} ownerId={ownerId} disabled={disabled} onMutate={onMutate} catalog={scopedCatalog} />}
+        {selectedInteraction && <InteractionInspector interaction={selectedInteraction} disabled={disabled} onMutate={onMutate} catalog={scopedCatalog} assets={assets} variables={variables} />}
+        {selectedEntry && <EntryInspector entry={selectedEntry} templates={templates} catalog={scopedCatalog} disabled={disabled} onMutate={onMutate} assets={assets} variables={variables} />}
       </Stack>
     </ScrollArea>
   );
 }
 
 function RootInspector({ doc, catalog, disabled, onMutate, assets, variables }: { doc: QxlDocument; catalog: Catalog; disabled: boolean; onMutate: (mutator: (draft: QxlDocument) => Selection | void) => void; assets: AssetCatalog; variables: VariableOption[] }) {
-  const fields = rootFields(doc.type, doc.metadata);
+  const fields = rootFields(doc.type, doc.metadata).filter((field) => field !== 'templates');
   const slots = rootSlotsForInspector(doc);
   return (
     <>
       <Text fw={700}>Root metadata</Text>
+      {['events', 'quests', 'interactions', 'macros', 'periodicQuests', 'globalObjectives'].includes(doc.type) && <NamedTemplateEditor value={doc.metadata.templates} assets={assets}
+        catalog={catalog} disabled={disabled} onChange={(next) => onMutate((draft) => { draft.metadata.templates = next; })} />}
       {fields.map((field) => <ValueField key={field} label={field} value={field === 'giveAllRewards' ? doc.metadata[field] ?? true : doc.metadata[field]} description={field === 'giveAllRewards' ? 'Give every reward tier up to the participation score. Disable this to give only the highest matching tier.' : undefined} kind={rootFieldKind(field)} disabled={disabled} assets={assets} variables={variables} onChange={(value) => onMutate((draft) => { draft.metadata[field] = value; })} />)}
       {slots.map((slot) => (
         <SlotEditor key={slot.name} title={slot.name} category={slot.category} entries={doc.rootSlots[slot.name] || []} catalog={catalog} disabled={disabled} onAdd={(type) => onMutate((draft) => addEntryToRootSlot(draft, slot.name, slot.category, type, catalog))} />
@@ -54,18 +62,25 @@ function RootInspector({ doc, catalog, disabled, onMutate, assets, variables }: 
   );
 }
 
-function StageInspector({ stage, disabled, onMutate, catalog }: { stage: QxlStage; disabled: boolean; onMutate: (mutator: (draft: QxlDocument) => Selection | void) => void; catalog: Catalog }) {
+function StageInspector({ stage, ownerId, disabled, onMutate, catalog }: { stage: QxlStage; ownerId: string; disabled: boolean; onMutate: (mutator: (draft: QxlDocument) => Selection | void) => void; catalog: Catalog }) {
+  const [nextId, setNextId] = useState(stage.id);
   return (
     <>
       <Group justify="space-between">
         <Text fw={700}>Stage {stage.id}</Text>
         <ActionIcon color="red" variant="subtle" disabled={disabled} onClick={() => onMutate((draft) => deleteStage(draft, stage.id))}><IconTrash size={16} /></ActionIcon>
       </Group>
-      <TextInput label="Stage id" value={stage.id} disabled={disabled} onChange={(event) => onMutate((draft) => {
-        const nextId = event.currentTarget.value;
-        renameStage(draft, stage.id, nextId);
-        return { kind: 'stage', id: nextId.trim() || stage.id };
-      })} />
+      <Group align="end">
+        <TextInput label="Stage id" value={nextId} disabled={disabled} onChange={(event) => setNextId(event.currentTarget.value)} />
+        <Button size="xs" disabled={disabled || nextId === stage.id} onClick={() => onMutate((draft) => {
+          if (!renameStage(draft, stage.id, nextId, ownerId)) return;
+          return { kind: 'stage', id: String(Number(nextId)) };
+        })}>Rename</Button>
+      </Group>
+      <Group gap="xs">
+        <Button size="xs" variant="light" disabled={disabled} onClick={() => onMutate((draft) => moveStage(draft, stage.id, -1))}>Move earlier</Button>
+        <Button size="xs" variant="light" disabled={disabled} onClick={() => onMutate((draft) => moveStage(draft, stage.id, 1))}>Move later</Button>
+      </Group>
       <SlotEditor title="Conditions" category="condition" entries={stage.conditions} catalog={catalog} disabled={disabled} onAdd={(type) => onMutate((draft) => addEntryToStage(draft, stage.id, 'conditions', type, catalog))} />
       <SlotEditor title="On start" category="action" entries={stage.onStart} catalog={catalog} disabled={disabled} onAdd={(type) => onMutate((draft) => addEntryToStage(draft, stage.id, 'onStart', type, catalog))} />
       <SlotEditor title="Objectives" category="objective" entries={stage.objectives} catalog={catalog} disabled={disabled} onAdd={(type) => onMutate((draft) => addEntryToStage(draft, stage.id, 'objectives', type, catalog))} />
@@ -94,7 +109,7 @@ function InteractionInspector({ interaction, disabled, onMutate, catalog, assets
   );
 }
 
-function EntryInspector({ entry, catalog, disabled, onMutate, assets, variables }: { entry: QxlEntry; catalog: Catalog; disabled: boolean; onMutate: (mutator: (draft: QxlDocument) => Selection | void) => void; assets: AssetCatalog; variables: VariableOption[] }) {
+function EntryInspector({ entry, templates, catalog, disabled, onMutate, assets, variables }: { entry: QxlEntry; templates: Record<string, unknown>; catalog: Catalog; disabled: boolean; onMutate: (mutator: (draft: QxlDocument) => Selection | void) => void; assets: AssetCatalog; variables: VariableOption[] }) {
   const catalogEntry = catalogFor(catalog, entry.category).find((item) => item.id === entry.type);
   const params = mergeParams(entry, catalogEntry);
   return (
@@ -114,11 +129,24 @@ function EntryInspector({ entry, catalog, disabled, onMutate, assets, variables 
       <TextInput label="Entry key" value={entry.key} disabled={disabled} onChange={(event) => onMutate((draft) => { const target = findEntry(draft, entry.id)?.entry; if (target) target.key = event.currentTarget.value; })} />
       <Select label="Type" value={entry.type} disabled={disabled} data={catalogFor(catalog, entry.category).map((item) => ({ value: item.id, label: item.id }))} searchable onChange={(value) => value && onMutate((draft) => changeEntryType(draft, entry.id, value, catalog))} />
       {catalogEntry?.description && <Text size="sm" c="dimmed">{catalogEntry.description}</Text>}
-      {params.map((param) => <ParamField key={param.name} entry={entry} param={param} disabled={disabled} onMutate={onMutate} assets={assets} variables={variables} />)}
+      {entry.type === 'use_template' && <>
+        <Select label="Template" searchable value={String(entry.params.template ?? '')}
+          data={Object.entries(templates).filter(([, template]) => (asRecord(template).kind ?? 'action') === entry.category).map(([id]) => id)}
+          disabled={disabled} onChange={(value) => onMutate((draft) => {
+            const target = findEntry(draft, entry.id)?.entry;
+            if (target) { target.params.template = value ?? ''; target.params.arguments = {}; }
+          })} />
+        <TemplateArguments definitions={templates} name={String(entry.params.template ?? '')} value={entry.params.arguments}
+          assets={assets} disabled={disabled} onChange={(value) => onMutate((draft) => {
+            const target = findEntry(draft, entry.id)?.entry;
+            if (target) target.params.arguments = value;
+          })} />
+      </>}
+      {params.filter((param) => entry.type !== 'use_template' || !['template', 'arguments'].includes(param.name)).map((param) => <ParamField key={param.name} entry={entry} param={param} disabled={disabled} onMutate={onMutate} assets={assets} variables={variables} />)}
       {slotNamesFor(entry, catalog).map((slot) => (
         <SlotEditor key={slot.name} title={slot.name} category={slot.category} entries={entry.slots[slot.name] || []} catalog={catalog} disabled={disabled} onAdd={(type) => onMutate((draft) => addEntryToEntrySlot(draft, entry.id, slot.name, slot.category, type, catalog))} />
       ))}
-      <ExtrasEditor value={entry.extras} disabled={disabled} onChange={(value) => onMutate((draft) => { const target = findEntry(draft, entry.id)?.entry; if (target) target.extras = value; })} />
+      <ExtrasEditor allowEmpty value={entry.extras} disabled={disabled} onChange={(value) => onMutate((draft) => { const target = findEntry(draft, entry.id)?.entry; if (target) target.extras = value; })} />
     </>
   );
 }
@@ -142,21 +170,13 @@ function SlotEditor({ title, category, entries, catalog, disabled, onAdd }: { ti
   );
 }
 
-function ExtrasEditor({ value, disabled, onChange }: { value: Record<string, unknown>; disabled: boolean; onChange: (value: Record<string, unknown>) => void }) {
-  const [text, setText] = useState(stringify(value || {}).trim());
-  useEffect(() => { setText(stringify(value || {}).trim()); }, [value]);
-  if (!value || Object.keys(value).length === 0) return null;
-  return (
-    <Textarea
-      label="Raw extras"
-      description="Unsupported or custom fields preserved by the visual editor."
-      value={text}
-      disabled={disabled}
-      autosize
-      minRows={4}
-      onChange={(event) => setText(event.currentTarget.value)}
-      onBlur={() => onChange(asRecord(parseLooseValue(text)))}
-    />
-  );
+function ExtrasEditor({ value, disabled, allowEmpty = false, onChange }: {
+  value: Record<string, unknown>; disabled: boolean; allowEmpty?: boolean; onChange: (value: Record<string, unknown>) => void;
+}) {
+  if (!allowEmpty && Object.keys(value).length === 0) return null;
+  return <details>
+    <summary>Additional fields</summary>
+    <StructuredValueField label="Custom parameters" value={value} disabled={disabled} onChange={(next) => onChange(asRecord(next))} />
+  </details>;
 }
 

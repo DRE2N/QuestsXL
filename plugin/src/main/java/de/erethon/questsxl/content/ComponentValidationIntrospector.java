@@ -41,6 +41,7 @@ public final class ComponentValidationIntrospector {
                                 "QXL-UNRESOLVED-COMPONENT-REFERENCE"));
                     }
                 }
+                if (!parameter.catalog().isBlank()) validators.add(registeredAsset(name, parameter.catalog()));
                 if (isNumeric(field.getType())) {
                     validators.add(literalNumber(name, field.getType()));
                     if (name.equalsIgnoreCase("duration")) validators.add(minimum(name, 0, true));
@@ -55,6 +56,26 @@ public final class ComponentValidationIntrospector {
             }
         }
         return List.copyOf(validators);
+    }
+
+    private static ContentValidator<ComponentNode> registeredAsset(String parameter, String source) {
+        return (node, context, diagnostics) -> {
+            var provider = de.erethon.questsxl.common.doc.AuthoringAssets.sources().get(source);
+            if (provider == null || !node.hasMeaningfulParameter(parameter)) return;
+            Set<String> ids;
+            try {
+                ids = provider.get().stream().map(option -> option.id().toLowerCase(java.util.Locale.ROOT))
+                        .collect(java.util.stream.Collectors.toSet());
+            } catch (RuntimeException exception) {
+                return;
+            }
+            for (String value : node.parameterValues(parameter)) {
+                if (!value.contains("%") && !ids.contains(value.toLowerCase(java.util.Locale.ROOT))) {
+                    diagnostics.accept(ContentDiagnostic.error("QXL-UNKNOWN-ASSET",
+                            "Unknown " + source + " asset '" + value + "'.", node.source(), node.path() + "." + parameter));
+                }
+            }
+        };
     }
 
     private static ContentValidator<ComponentNode> requiredParameter(String parameter) {

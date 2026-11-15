@@ -14,6 +14,7 @@ plugins {
 val papyrusVersion = "26.3-SNAPSHOT"
 
 dependencies {
+    api(project(":language"))
     paperweight.devBundle("de.erethon.papyrus", papyrusVersion) { isChanging = true }
     compileOnly("de.erethon.aergia:Aergia:1.0.1") { isTransitive = false }
     compileOnly("de.erethon.hephaestus:Hephaestus:26.3-SNAPSHOT")
@@ -102,6 +103,7 @@ tasks {
     shadowJar {
         archiveBaseName.set("QuestsXL")
         dependencies {
+            include(project(":language"))
             include(dependency("com.google.code.gson:gson:2.11.0"))
         }
     }

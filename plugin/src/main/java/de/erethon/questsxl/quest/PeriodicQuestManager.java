@@ -1,6 +1,7 @@
 package de.erethon.questsxl.quest;
 
 import de.erethon.questsxl.QuestsXL;
+import de.erethon.questsxl.content.QxlDocuments;
 import de.erethon.questsxl.component.action.QAction;
 import de.erethon.questsxl.common.script.QConfigLoader;
 import de.erethon.questsxl.common.QRegistries;
@@ -73,6 +74,7 @@ public class PeriodicQuestManager {
         config = YamlConfiguration.loadConfiguration(configFile);
 
         try {
+            QxlDocuments.prepare(config, plugin.getMacroRegistry().getTemplates());
             dailyCompletionRewards.clear();
             weeklyCompletionRewards.clear();
             loadDailyConfig();

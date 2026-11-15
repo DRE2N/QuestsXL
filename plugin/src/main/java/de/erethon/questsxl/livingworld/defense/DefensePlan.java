@@ -1,6 +1,7 @@
 package de.erethon.questsxl.livingworld.defense;
 
 import de.erethon.questsxl.location.NamedLocation;
+import de.erethon.questsxl.common.doc.QParamDoc;
 import org.bukkit.configuration.ConfigurationSection;
 
 import java.util.ArrayList;
@@ -14,10 +15,23 @@ public record DefensePlan(int seed, int deadlineSeconds, int lossLimit, int kill
     public record Spawn(String mob, String point, int level) {}
     public record Wave(int atSeconds, List<Spawn> attackers) {}
 
-    public record Definition(List<String> attackers, List<String> approaches, List<String> defenders,
-                             List<String> defensePoints, String rallyPoint, int defenderCount, int lossLimit,
-                             int waves, int firstWaveSeconds, int intervalSeconds, int deadlineSeconds,
-                             int minPerWave, int maxPerWave, int minLevel, int maxLevel, Integer seed) {
+    public record Definition(
+            @QParamDoc(catalog = "aether.mobs", multiple = true, required = true) List<String> attackers,
+            @QParamDoc(catalog = "qxl.locations", multiple = true, required = true) List<String> approaches,
+            @QParamDoc(catalog = "aether.mobs", multiple = true, required = true) List<String> defenders,
+            @QParamDoc(catalog = "qxl.locations", multiple = true, required = true) List<String> defensePoints,
+            @QParamDoc(catalog = "qxl.locations") String rallyPoint,
+            @QParamDoc(def = "3") int defenderCount,
+            @QParamDoc(def = "2") int lossLimit,
+            @QParamDoc(def = "4") int waves,
+            @QParamDoc(def = "5", unit = "seconds") int firstWaveSeconds,
+            @QParamDoc(def = "15", unit = "seconds") int intervalSeconds,
+            @QParamDoc(def = "90", unit = "seconds") int deadlineSeconds,
+            @QParamDoc(def = "3") int minPerWave,
+            @QParamDoc(def = "5") int maxPerWave,
+            @QParamDoc(def = "5") int minLevel,
+            @QParamDoc(def = "6") int maxLevel,
+            @QParamDoc(description = "Optional fixed seed. Leave empty for a new seed each run.") Integer seed) {
         public int minimumKills() {
             return waves * minPerWave;
         }

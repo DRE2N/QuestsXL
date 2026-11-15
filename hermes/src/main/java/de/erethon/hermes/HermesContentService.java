@@ -156,11 +156,23 @@ public class HermesContentService {
             return Map.of("valid", false, "errors", syntax.errors());
         }
         if (isQxlScriptContent(type)) {
-            ContentCompilation compilation = validateQxlOverlay(type, itemPath, yaml);
+            QxlOverlay overlay = validateQxlOverlay(type, itemPath, yaml);
+            ContentCompilation compilation = overlay.compilation();
             String source = qxlSourcePath(type, itemPath);
-            List<Map<String, Object>> errors = qxlDiagnostics(compilation, DiagnosticSeverity.ERROR, source);
+            List<Map<String, Object>> errors = qxlOverlayErrors(overlay, type, itemPath);
             List<Map<String, Object>> warnings = qxlDiagnostics(compilation, DiagnosticSeverity.WARNING, source);
-            return Map.of("valid", errors.isEmpty(), "errors", errors, "warnings", warnings);
+            List<Map<String, String>> usedBy = new ArrayList<>();
+            List<Map<String, String>> references = new ArrayList<>();
+            compilation.snapshot().ifPresent(snapshot -> {
+                for (var ref : snapshot.symbolGraph().references()) {
+                    var entry = Map.of("source", ref.source(), "path", ref.path(), "target", ref.targetId(),
+                            "kind", ref.targetKind().name().toLowerCase(java.util.Locale.ROOT));
+                    if (ref.source().equals(source)) references.add(entry);
+                    if (ref.targetKind() == qxlKind(type) && ref.targetId().equalsIgnoreCase(idFromPath(itemPath))) usedBy.add(entry);
+                }
+            });
+            return Map.of("valid", errors.isEmpty(), "errors", errors, "warnings", warnings,
+                    "references", references, "usedBy", usedBy);
         }
         List<Map<String, Object>> warnings = new ArrayList<>();
         if (type == HermesContentType.AETHER_MOBS) {
@@ -316,8 +328,7 @@ public class HermesContentService {
             return CompletableFuture.completedFuture(Map.of("success", false, "errors", validation.errors()));
         }
         if (isQxlScriptContent(type)) {
-            List<Map<String, Object>> errors = qxlDiagnostics(validateQxlOverlay(type, itemPath, yaml),
-                    DiagnosticSeverity.ERROR, qxlSourcePath(type, itemPath));
+            List<Map<String, Object>> errors = qxlOverlayErrors(validateQxlOverlay(type, itemPath, yaml), type, itemPath);
             if (!errors.isEmpty()) {
                 return CompletableFuture.completedFuture(Map.of("success", false, "errors", errors));
             }
@@ -419,8 +430,8 @@ public class HermesContentService {
         do {
             rejectedQxlItem = false;
             if (qxlItems.isEmpty()) break;
-            ContentCompilation compilation = validateQxlOverlays(qxlItems);
-            List<Map<String, Object>> globalErrors = qxlDiagnostics(compilation, DiagnosticSeverity.ERROR, "batch");
+            QxlOverlay overlay = validateQxlOverlays(qxlItems);
+            List<Map<String, Object>> globalErrors = qxlDiagnostics(overlay.compilation(), DiagnosticSeverity.ERROR, "batch");
             if (!globalErrors.isEmpty()) {
                 for (BatchItem item : qxlItems) {
                     fileResults.add(fileResult(item.type().id(), displayPathSafe(item.type(), item.path()),
@@ -431,8 +442,7 @@ public class HermesContentService {
                 break;
             }
             for (BatchItem item : List.copyOf(qxlItems)) {
-                List<Map<String, Object>> itemErrors = qxlDiagnostics(compilation, DiagnosticSeverity.ERROR,
-                        qxlSourcePath(item.type(), item.path()));
+                List<Map<String, Object>> itemErrors = qxlOverlayErrors(overlay, item.type(), item.path());
                 if (itemErrors.isEmpty()) continue;
                 fileResults.add(fileResult(item.type().id(), displayPathSafe(item.type(), item.path()),
                         false, itemErrors));
@@ -539,15 +549,15 @@ public class HermesContentService {
         }
 
         if (!qxlItems.isEmpty()) {
-            ContentCompilation compilation = validateQxlOverlays(qxlItems);
+            QxlOverlay overlay = validateQxlOverlays(qxlItems);
+            ContentCompilation compilation = overlay.compilation();
             List<Map<String, Object>> globalErrors =
                     qxlDiagnostics(compilation, DiagnosticSeverity.ERROR, "batch");
             List<Map<String, Object>> globalWarnings =
                     qxlDiagnostics(compilation, DiagnosticSeverity.WARNING, "batch");
             for (BatchItem item : qxlItems) {
                 List<Map<String, Object>> errors = new ArrayList<>(globalErrors);
-                errors.addAll(qxlDiagnostics(compilation, DiagnosticSeverity.ERROR,
-                        qxlSourcePath(item.type(), item.path())));
+                errors.addAll(qxlOverlayErrors(overlay, item.type(), item.path()));
                 List<Map<String, Object>> warnings = new ArrayList<>(globalWarnings);
                 warnings.addAll(qxlDiagnostics(compilation, DiagnosticSeverity.WARNING,
                         qxlSourcePath(item.type(), item.path())));
@@ -576,8 +586,7 @@ public class HermesContentService {
             return validation.errors();
         }
         if (isQxlScriptContent(type)) {
-            return qxlDiagnostics(validateQxlOverlay(type, itemPath, yaml), DiagnosticSeverity.ERROR,
-                    qxlSourcePath(type, itemPath));
+            return qxlOverlayErrors(validateQxlOverlay(type, itemPath, yaml), type, itemPath);
         }
         if (type == HermesContentType.TRANSLATIONS) {
             TranslationValidation translationValidation = validateTranslations(itemPath, yaml);
@@ -610,48 +619,76 @@ public class HermesContentService {
         return List.of();
     }
 
-    private ContentCompilation validateQxlOverlay(HermesContentType editedType, String itemPath, String yaml) {
+    private QxlOverlay validateQxlOverlay(HermesContentType editedType, String itemPath, String yaml) {
         try {
-            List<ContentSource> sources = qxlSources();
-            String editedPath = editedType.id() + "/" + normalizeItemPath(itemPath);
-            return qxlCompiler.compileOverlay(sources,
-                    new ContentSource(qxlKind(editedType), idFromPath(itemPath), editedPath, yaml));
+            return compileQxlOverlays(List.of(new BatchItem(editedType, itemPath, yaml)));
         } catch (Exception exception) {
-            ContentSource source = new ContentSource(qxlKind(editedType), idFromPath(itemPath), itemPath, yaml);
+            ContentSource source = new ContentSource(qxlKind(editedType), idFromPath(itemPath),
+                    qxlSourcePath(editedType, itemPath), yaml);
             ContentDiagnostic diagnostic = new ContentDiagnostic("QXL-VALIDATION-IO", DiagnosticSeverity.ERROR,
                     exception.getMessage() == null ? exception.toString() : exception.getMessage(),
                     "Check that the content roots are readable.", source.kind(), source.id(), source.path(), "",
                     null, null, null, null);
-            return new ContentCompilation(java.util.Optional.empty(), List.of(diagnostic));
+            return new QxlOverlay(new ContentCompilation(java.util.Optional.empty(), List.of(diagnostic)), List.of());
         }
     }
 
-    private ContentCompilation validateQxlOverlays(List<BatchItem> overlays) {
+    private QxlOverlay validateQxlOverlays(List<BatchItem> overlays) {
         try {
-            List<ContentSource> sources = qxlSources();
-            Set<String> replaced = overlays.stream()
-                    .map(item -> item.type().id() + "/" + normalizeItemPath(item.path()))
-                    .collect(java.util.stream.Collectors.toSet());
-            sources.removeIf(source -> replaced.contains(source.path()));
-            for (BatchItem item : overlays) {
-                String path = item.type().id() + "/" + normalizeItemPath(item.path());
-                sources.add(new ContentSource(qxlKind(item.type()), idFromPath(item.path()), path, item.yaml()));
-            }
-            return qxlCompiler.compile(sources);
+            return compileQxlOverlays(overlays);
         } catch (Exception exception) {
             ContentDiagnostic diagnostic = new ContentDiagnostic("QXL-VALIDATION-IO", DiagnosticSeverity.ERROR,
                     exception.getMessage() == null ? exception.toString() : exception.getMessage(),
                     "Check that the content roots are readable.", ContentKind.OTHER, "batch", "batch", "",
                     null, null, null, null);
-            return new ContentCompilation(java.util.Optional.empty(), List.of(diagnostic));
+            return new QxlOverlay(new ContentCompilation(java.util.Optional.empty(), List.of(diagnostic)), List.of());
         }
+    }
+
+    private QxlOverlay compileQxlOverlays(List<BatchItem> overlays) throws IOException {
+        List<ContentSource> sources = qxlSources();
+        Set<String> replaced = overlays.stream().map(item -> qxlSourcePath(item.type(), item.path()))
+                .collect(java.util.stream.Collectors.toSet());
+        ContentCompilation baseline = overlays.stream().anyMatch(item -> item.type() == HermesContentType.MACROS)
+                ? qxlCompiler.compile(sources) : null;
+        sources.removeIf(source -> replaced.contains(source.path()));
+        for (BatchItem item : overlays) {
+            sources.add(new ContentSource(qxlKind(item.type()), idFromPath(item.path()),
+                    qxlSourcePath(item.type(), item.path()), item.yaml()));
+        }
+        ContentCompilation candidate = qxlCompiler.compile(sources);
+        return new QxlOverlay(candidate, baseline == null ? List.of()
+                : QxlOverlay.newDependentErrors(baseline, candidate, replaced));
+    }
+
+    private static List<Map<String, Object>> qxlOverlayErrors(QxlOverlay overlay, HermesContentType type, String itemPath) {
+        String source = qxlSourcePath(type, itemPath);
+        var errors = qxlDiagnostics(overlay.compilation(), DiagnosticSeverity.ERROR, source);
+        if (type != HermesContentType.MACROS || overlay.dependentErrors().isEmpty()) return errors;
+        List<Map<String, Object>> combined = new ArrayList<>(errors);
+        for (ContentDiagnostic diagnostic : overlay.dependentErrors()) {
+            Map<String, Object> message = qxlDiagnostic(diagnostic);
+            message.put("relatedTo", source);
+            combined.add(message);
+        }
+        return combined;
     }
 
     private List<ContentSource> qxlSources() throws IOException {
         List<ContentSource> sources = new ArrayList<>();
+        Path qxlRoot = QuestsXL.get().getDataFolder().toPath();
+        for (String filename : List.of("incidents.yml", "eventChains.yml", "participationProfiles.yml")) {
+            Path file = qxlRoot.resolve(filename);
+            if (Files.isRegularFile(file)) sources.add(new ContentSource(ContentCompiler.worldConfigKind(filename),
+                    idFromPath(filename), filename, Files.readString(file, StandardCharsets.UTF_8)));
+        }
+        var locationFile = QuestsXL.LOCATIONS.toPath();
+        if (Files.isRegularFile(locationFile)) sources.add(new ContentSource(ContentKind.NAMED_LOCATION,
+                "locations", "locations.yml", Files.readString(locationFile, StandardCharsets.UTF_8)));
         for (HermesContentType type : List.of(HermesContentType.QUESTS, HermesContentType.EVENTS,
                 HermesContentType.DIALOGUES, HermesContentType.INTERACTIONS, HermesContentType.MACROS,
-                HermesContentType.BLOCKS, HermesContentType.EXPLORABLES, HermesContentType.EXPLORATION_SETS)) {
+                HermesContentType.BLOCKS, HermesContentType.EXPLORABLES, HermesContentType.EXPLORATION_SETS,
+                HermesContentType.GLOBAL_OBJECTIVES, HermesContentType.PERIODIC_QUESTS)) {
             File rootFile = type.root();
             if (rootFile == null) {
                 continue;
@@ -666,7 +703,7 @@ public class HermesContentService {
             if (!Files.isDirectory(root)) continue;
             try (var paths = Files.walk(root)) {
                 for (Path file : paths.filter(Files::isRegularFile)
-                        .filter(path -> path.getFileName().toString().endsWith(".yml")).sorted().toList()) {
+                        .filter(path -> de.erethon.questsxl.content.QxlDocuments.isYaml(path.getFileName().toString())).sorted().toList()) {
                     String relative = normalize(root.relativize(file));
                     sources.add(new ContentSource(qxlKind(type), idFromPath(relative), type.id() + "/" + relative,
                             Files.readString(file, StandardCharsets.UTF_8)));
@@ -681,7 +718,8 @@ public class HermesContentService {
                 || type == HermesContentType.DIALOGUES || type == HermesContentType.INTERACTIONS
                 || type == HermesContentType.MACROS || type == HermesContentType.BLOCKS
                 || type == HermesContentType.EXPLORABLES
-                || type == HermesContentType.EXPLORATION_SETS;
+                || type == HermesContentType.EXPLORATION_SETS || type == HermesContentType.GLOBAL_OBJECTIVES
+                || type == HermesContentType.PERIODIC_QUESTS;
     }
 
     private static ContentKind qxlKind(HermesContentType type) {
@@ -716,6 +754,7 @@ public class HermesContentService {
         result.put("title", diagnostic.code());
         result.put("message", diagnostic.message());
         result.put("source", diagnostic.source());
+        result.put("path", diagnostic.path());
         result.put("location", diagnostic.source() + (diagnostic.path().isBlank() ? "" : " - " + diagnostic.path()));
         result.put("severity", diagnostic.severity().name().toLowerCase(java.util.Locale.ROOT));
         result.put("code", diagnostic.code());
@@ -818,6 +857,18 @@ public class HermesContentService {
         }
     }
 
+    public List<Map<String, String>> locationUses(String id) throws IOException {
+        return incomingReferences(ContentKind.NAMED_LOCATION, id).stream()
+                .map(reference -> Map.of("source", reference.source(), "path", reference.path())).toList();
+    }
+
+    private List<de.erethon.questsxl.content.ContentReference> incomingReferences(ContentKind kind, String id) throws IOException {
+        return qxlCompiler.compile(qxlSources()).snapshot().stream()
+                .flatMap(snapshot -> snapshot.symbolGraph().references().stream())
+                .filter(reference -> reference.targetKind() == kind && reference.targetId().equalsIgnoreCase(id))
+                .toList();
+    }
+
     public CompletableFuture<Map<String, Object>> delete(HermesContentType type, String itemPath) {
         CompletableFuture<Map<String, Object>> future = new CompletableFuture<>();
         Bukkit.getScheduler().runTask(plugin, () -> {
@@ -882,6 +933,13 @@ public class HermesContentService {
                     return;
                 }
                 requireDirectoryType(type, "Move");
+                if ((type == HermesContentType.EVENTS || type == HermesContentType.QUESTS)
+                        && !idFromPath(itemPath).equalsIgnoreCase(idFromPath(nextPath))) {
+                    var references = incomingReferences(qxlKind(type), idFromPath(itemPath));
+                    if (!references.isEmpty()) throw new IllegalArgumentException("This ID is used by "
+                            + references.stream().map(reference -> reference.source()).distinct().limit(5).toList()
+                            + ". Update those references in Hermes before renaming the ID.");
+                }
                 Path source = resolveContentPath(type, itemPath, false);
                 Path target = resolveContentPath(type, nextPath, true);
                 String normalizedNextPath = displayPath(type, nextPath);

@@ -1,7 +1,7 @@
 package de.erethon.questsxl.content;
 
 public enum ContentKind {
-    QUEST, EVENT, DIALOGUE, INTERACTION, MACRO, BLOCK_COLLECTION, EXPLORABLE, EXPLORATION_SET, OTHER;
+    QUEST, EVENT, DIALOGUE, INTERACTION, MACRO, BLOCK_COLLECTION, EXPLORABLE, EXPLORATION_SET, NAMED_LOCATION, INCIDENTS, EVENT_CHAINS, PARTICIPATION_PROFILES, OTHER;
 
     public static ContentKind fromDirectory(String directory) {
         return switch (directory.toLowerCase(java.util.Locale.ROOT)) {

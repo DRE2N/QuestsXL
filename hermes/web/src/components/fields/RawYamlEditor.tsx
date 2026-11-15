@@ -1,5 +1,5 @@
 import type { UIEvent } from 'react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Alert, Box, Group, Text, Textarea } from '@mantine/core';
 import { parseDocument } from 'yaml';
 
@@ -9,7 +9,19 @@ type YamlIssue = {
   col?: number;
 };
 
-export function RawYamlEditor({ value, disabled, minRows = 32, onChange }: { value: string; disabled: boolean; minRows?: number; onChange: (value: string) => void }) {
+export function RawYamlEditor({ value, disabled, minRows = 32, focusPosition, onChange }: { value: string; focusPosition?: { line: number; column?: number }; disabled: boolean; minRows?: number; onChange: (value: string) => void }) {
+  const input = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => {
+    if (!focusPosition || !input.current) return;
+    const field = input.current;
+    const lines = field.value.split('\n');
+    const line = Math.min(lines.length, Math.max(1, focusPosition.line));
+    const start = lines.slice(0, line - 1).reduce((total, text) => total + text.length + 1, 0);
+    const position = start + Math.max(0, Math.min(lines[line - 1].length, (focusPosition.column ?? 1) - 1));
+    field.focus();
+    field.setSelectionRange(position, start + lines[line - 1].length);
+    field.scrollTop = Math.max(0, line - 3) * (parseFloat(getComputedStyle(field).lineHeight) || 20);
+  }, [focusPosition]);
   const highlightRef = useRef<HTMLPreElement>(null);
   const lineRef = useRef<HTMLDivElement>(null);
   const [focused, setFocused] = useState(false);
@@ -45,6 +57,8 @@ export function RawYamlEditor({ value, disabled, minRows = 32, onChange }: { val
         </div>
         <pre ref={highlightRef} className="rawYamlHighlight" aria-hidden="true" dangerouslySetInnerHTML={{ __html: highlighted }} />
         <Textarea
+          ref={input}
+          aria-label="YAML source"
           value={value}
           readOnly={disabled}
           autosize={false}

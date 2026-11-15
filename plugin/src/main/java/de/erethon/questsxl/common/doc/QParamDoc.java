@@ -12,4 +12,8 @@ public @interface QParamDoc {
     String description() default "";
     String def() default "";
     boolean required() default false;
+    String catalog() default "";
+    boolean multiple() default false;
+    String editor() default "";
+    String unit() default "";
 }

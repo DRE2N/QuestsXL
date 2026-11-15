@@ -55,7 +55,7 @@ function reward(currency: number, xp: number) {
   return [
     ...(currency > 0 ? [{ type: 'give_currency', currency: 'herone', amount: currency }] : []),
     ...(xp > 0 ? [{ type: 'give_currency', currency: 'xp_character', amount: xp }] : [])
-  ].map((action, index) => [`reward_${index + 1}`, action] as const);
+  ].map((action, index) => ({ key: `reward_${index + 1}`, ...action }));
 }
 
 export function TimedDefenseWizard({ path, assets, pathError, onCreate }: {
@@ -104,10 +104,10 @@ export function TimedDefenseWizard({ path, assets, pathError, onCreate }: {
   const ready = Boolean(!error && !pathError && path && name.trim() && center && attackers.length && approaches.length
     && defenders.length && defensePoints.length);
   const rewards = profile === 'none' ? {} : {
-    1: Object.fromEntries(reward(n.baseCurrency, n.baseXp)),
-    ...(profile === 'tiered' ? { [n.bonusThreshold]: Object.fromEntries(reward(n.bonusCurrency, n.bonusXp)) } : {})
+    1: reward(n.baseCurrency, n.baseXp),
+    ...(profile === 'tiered' ? { [n.bonusThreshold]: reward(n.bonusCurrency, n.bonusXp) } : {})
   };
-  const followup = (event: string) => ({ next: { type: 'start_event', event } });
+  const followup = (event: string) => [{ key: 'next', type: 'start_event', event }];
   const yaml = ready ? stringify({
     displayName: name.trim(),
     startLocation: { ref: center },
@@ -117,10 +117,10 @@ export function TimedDefenseWizard({ path, assets, pathError, onCreate }: {
     ...(profile === 'none' ? {} : { giveAllRewards: false, rewards }),
     ...(success ? { onFinish: followup(success) } : {}),
     ...(failure ? { onFail: followup(failure) } : {}),
-    stages: {
-      0: {
-        objectives: {
-          defense: {
+    stages: [{
+      id: 0,
+      objectives: [{
+            key: 'defense',
             type: 'timed_defense',
             attackers, approaches, defenders, defensePoints,
             ...(rally ? { rallyPoint: rally } : {}),
@@ -129,10 +129,8 @@ export function TimedDefenseWizard({ path, assets, pathError, onCreate }: {
             minLevel: n.minLevel, maxLevel: n.maxLevel,
             defenderCount: n.defenderCount, lossLimit: n.lossLimit,
             ...(seed === '' ? {} : { seed: Number(seed) })
-          }
-        }
-      }
-    }
+      }]
+    }]
   }) : '';
 
   return <Stack gap="md">

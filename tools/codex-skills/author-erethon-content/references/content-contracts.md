@@ -29,6 +29,9 @@ Use `C:\Dev\Erethon\.codex\erethon-dev` as the production-backed source checkout
 | Interactions | `QuestsXL\interactions` |
 | Macros | `QuestsXL\macros` |
 | Named locations | `QuestsXL\locations.yml` |
+| Incident recipes and site tags | `QuestsXL\incidents.yml` |
+| Event chains | `QuestsXL\eventChains.yml` |
+| Participation profiles | `QuestsXL\participationProfiles.yml` |
 | Aether mobs | `Aether\creatures` |
 | Hephaestus items | `Hephaestus\items` |
 
@@ -49,6 +52,15 @@ Named locations are stored in `QuestsXL\locations.yml` and exposed by local Herm
 - Do not invent final coordinates. Create the reference and let an in-game editor capture it with `/q event <event-id> location set <name>` or `/q location set <id>`.
 - Keep `locations.yml` in the same authored Git change as its consuming events or quests. In-game and Hermes edits save the file immediately and queue it for Hermes Git export.
 - Legacy inline locations remain valid.
+
+## Regional events
+
+- Declare every chain step's success and failure targets in `eventChains.yml`. Use `reset` for terminal outcomes. Remove old `start_event` actions and event-state conditions that existed only to advance the chain.
+- Point `participationProfile` at a shared profile. Supported signals include qualifying mob kills and block interactions. Remove matching scripted participation awards to avoid double credit.
+- Use `incidentSite` for recipe location slots. Populate tags using existing named locations or `/qxl incident capture <tag> <name>`. Include both the recipe and its locations in a validation bundle.
+- Mark a stage `validateSpawnBudget: true` when its required kills are supplied by direct, fixed `spawn_mob` actions in that stage's `onStart`.
+- Use `/qxl incident preview <recipe> <seed> [center]` and `/qxl incident test <recipe> <seed> [center]` to verify placement. Use `/qxl event <id> trace`, `complete`, `fail`, or `stage <number>` for progress and outcome checks.
+- Keep generated `event-chain-state.yml` and `event-runs.tsv` out of authoring bundles. Validate root configuration files through the standalone compiler.
 
 ## Standalone QXL validation
 

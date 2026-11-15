@@ -32,6 +32,10 @@ record IncidentCatalog(Map<String, IncidentRecipe> recipes, Map<String, Set<Stri
             return new IncidentCatalog(Map.of(), Map.of(), List.of(), List.of(exception.getMessage()));
         }
 
+        return read(yaml);
+    }
+
+    static IncidentCatalog read(YamlConfiguration yaml) {
         List<String> errors = new ArrayList<>();
         Map<String, IncidentRecipe> recipes = new LinkedHashMap<>();
         ConfigurationSection definitions = yaml.getConfigurationSection("recipes");
@@ -65,6 +69,8 @@ record IncidentCatalog(Map<String, IncidentRecipe> recipes, Map<String, Set<Stri
         for (NamedLocation location : locations) {
             String key = location.lookupKey();
             Set<String> tags = new LinkedHashSet<>(siteTags.getOrDefault(key, Set.of()));
+            String[] captured = key.split("\\.", 3);
+            if (captured.length == 3 && captured[0].equals("incident")) tags.add(captured[1]);
             for (SiteGroup group : groups) {
                 if (key.startsWith(group.prefix())) {
                     tags.addAll(group.tags());

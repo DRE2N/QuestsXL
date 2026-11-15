@@ -74,6 +74,26 @@ public class QxlAssetCatalogService {
         result.put("factionsBuildingTags", safeAssets("factions.buildingTags", this::factionsBuildingTags, catalogWarnings));
         result.put("factionsMinecraftTags", safeAssets("factions.minecraftTags", this::factionsMinecraftTags, catalogWarnings));
         result.put("factionsAttributes", safeAssets("factions.attributes", this::factionsAttributes, catalogWarnings));
+        Map<String, Object> sources = new LinkedHashMap<>();
+        Map.ofEntries(Map.entry("qxl.quests", "quests"), Map.entry("qxl.events", "events"),
+                Map.entry("qxl.dialogues", "dialogues"), Map.entry("qxl.locations", "namedLocations"),
+                Map.entry("qxl.blocks", "blocks"), Map.entry("aether.mobs", "mobs"),
+                Map.entry("hephaestus.items", "items"), Map.entry("hephaestus.shops", "hephaestusShops"),
+                Map.entry("spellbook.spells", "spellbookSpells"), Map.entry("spellbook.traits", "spellbookTraits"),
+                Map.entry("spellbook.effects", "spellbookEffects"), Map.entry("hecate.classes", "hecateClasses"),
+                Map.entry("hecate.traitlines", "hecateTraitlines"), Map.entry("bukkit.worlds", "worlds"),
+                Map.entry("bukkit.materials", "materials"), Map.entry("bukkit.entityTypes", "entityTypes"))
+                .forEach((name, key) -> sources.put(name, result.get(key)));
+        de.erethon.questsxl.common.doc.AuthoringAssets.sources().forEach((name, provider) -> {
+            try {
+                sources.put(name, List.copyOf(provider.get()));
+            } catch (RuntimeException exception) {
+                catalogWarnings.add(Map.of("source", name, "message", "Could not read the authoring catalog."));
+            }
+        });
+        result.put("sources", sources);
+        var macros = de.erethon.questsxl.QuestsXL.get().getMacroRegistry();
+        result.put("templates", macros == null ? Map.of() : macros.getTemplates());
         result.put("warnings", catalogWarnings);
         return result;
     }

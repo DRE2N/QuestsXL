@@ -79,7 +79,23 @@ public class EventCommand extends ECommand {
             MessageUtil.sendMessage(commandSender, "&7Du wurdest zum Event &a" + event.getName() + " &7teleportiert.");
             return;
         }
+        if (args.length > 2 && args[2].equalsIgnoreCase("stage")) {
+            if (args.length != 4) {
+                commandSender.sendMessage(Component.text("Usage: /qxl event <id> stage <number>"));
+                return;
+            }
+            try {
+                boolean changed = event.setCurrentStage(Integer.parseInt(args[3]));
+                commandSender.sendMessage(Component.text(changed ? "Entered stage " + args[3] + "."
+                        : "Stage change rejected. Check the event and stage conditions."));
+            } catch (IllegalArgumentException exception) {
+                commandSender.sendMessage(Component.text(exception.getMessage()));
+            }
+            return;
+        }
         if (args.length > 2 && args[2].equalsIgnoreCase("trace")) {
+            String chain = plugin.getEventManager().chains().describe(event);
+            if (!chain.isEmpty()) commandSender.sendMessage(Component.text(chain));
             showTrace(commandSender, event.inspectRun());
             return;
         }
@@ -237,7 +253,7 @@ public class EventCommand extends ECommand {
             return ids;
         }
         if (args.length == 3) {
-            List<String> completes = new java.util.ArrayList<>(List.of("active", "complete", "disable", "inactive", "info", "trace", "teleport", "location"));
+            List<String> completes = new java.util.ArrayList<>(List.of("active", "complete", "fail", "disable", "inactive", "info", "stage", "trace", "teleport", "location"));
             completes.removeIf(id -> !id.startsWith(args[2]));
             return completes;
         }

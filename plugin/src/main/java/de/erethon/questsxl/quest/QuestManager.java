@@ -40,7 +40,7 @@ public class QuestManager {
                 loadSub(file);
                 continue;
             }
-            if (file.isFile() && file.getName().endsWith(".yml")) loadQuest(file);
+            if (file.isFile() && de.erethon.questsxl.content.QxlDocuments.isYaml(file.getName())) loadQuest(file);
         }
         QuestsXL.log("Loaded " + quests.size() + " quests.");
     }
@@ -56,7 +56,7 @@ public class QuestManager {
                     loadSub(f);
                     continue;
                 }
-                if (f.getName().endsWith(".yml")) loadQuest(f);
+                if (de.erethon.questsxl.content.QxlDocuments.isYaml(f.getName())) loadQuest(f);
             }
         }
 

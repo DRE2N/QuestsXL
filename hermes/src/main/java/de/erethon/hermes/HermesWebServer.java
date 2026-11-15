@@ -272,6 +272,13 @@ public class HermesWebServer {
             }));
             return;
         }
+        if (path.equals("/api/locations/references")) {
+            requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.VIEWER, user -> {
+                String id = NamedLocation.requireValidId(query(exchange).getOrDefault("id", ""));
+                sendJson(exchange, 200, contentService.locationUses(id));
+            }));
+            return;
+        }
         if (path.equals("/api/locations")) {
             handleNamedLocations(exchange);
             return;
@@ -289,8 +296,10 @@ public class HermesWebServer {
                         throw new IllegalArgumentException("The seed must be a signed 32-bit integer.");
                     }
                 }
+                var registry = QuestsXL.get().getMacroRegistry();
                 sendJson(exchange, 200, EventAuthoringPreview.preview(yaml, seed,
-                        contentService.validate(HermesContentType.EVENTS, itemPath, yaml)));
+                        contentService.validate(HermesContentType.EVENTS, itemPath, yaml),
+                        registry == null ? Map.of() : registry.getTemplates()));
             }));
             return;
         }

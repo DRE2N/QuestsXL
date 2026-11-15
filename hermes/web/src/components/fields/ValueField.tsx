@@ -1,3 +1,5 @@
+import { assetBinding } from '../../catalog/assetSources';
+import { StructuredValueField } from './StructuredValueField';
 import { useEffect, useMemo, useState } from 'react';
 import { Box, Button, Checkbox, ColorInput, ColorPicker, Group, MultiSelect, NumberInput, Paper, Popover, SegmentedControl, Select, Stack, Text, TextInput, Textarea } from '@mantine/core';
 import { RichTextEditor } from '@mantine/tiptap';
@@ -17,35 +19,20 @@ export function ValueField({ label, value, description, error, kind, param, disa
   const currentValue = value ?? defaultDisplayValue(param);
   const inferred = kind || (typeof currentValue === 'boolean' ? 'boolean' : typeof currentValue === 'number' || ['x', 'y', 'z', 'range', 'radius', 'cooldown', 'goal', 'amount', 'duration'].includes(lower) ? 'number' : 'string');
   if (inferred === 'location') return <LocationField label={label} value={currentValue} description={description} error={error} disabled={disabled} assets={assets} onChange={onChange} />;
-  if (inferred === 'item') return <PickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.items} fallbackPlaceholder="Hephaestus item key" onChange={onChange} />;
-  if (inferred === 'itemList') return <ListPickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.items} fallbackPlaceholder="Hephaestus item keys" onChange={onChange} />;
-  if (inferred === 'blockList') return <CommaSeparatedListPickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.blocks || []} fallbackPlaceholder="minecraft:stone, erethon:custom_block" onChange={onChange} />;
-  if (inferred === 'mob') return <PickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.mobs} fallbackPlaceholder="Aether mob id" onChange={onChange} />;
-  if (inferred === 'mobList') return <ListPickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.mobs} fallbackPlaceholder="Aether mob ids" onChange={onChange} />;
-  if (inferred === 'quest') return <PickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.quests || []} fallbackPlaceholder="Quest id" onChange={onChange} />;
-  if (inferred === 'event') return <PickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.events || []} fallbackPlaceholder="Event id" onChange={onChange} />;
-  if (inferred === 'questOrEvent') return <PickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={[...(assets.quests || []), ...(assets.events || [])]} fallbackPlaceholder="Quest or event id" onChange={onChange} />;
-  if (inferred === 'dialogue') return <PickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.dialogues || []} fallbackPlaceholder="Dialogue id" onChange={onChange} />;
-  if (inferred === 'shop') return <PickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.hephaestusShops || []} fallbackPlaceholder="Shop id" onChange={onChange} />;
-  if (inferred === 'spell') return <PickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.spellbookSpells || []} fallbackPlaceholder="Spell id" onChange={onChange} />;
-  if (inferred === 'spellList') return <ListPickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.spellbookSpells || []} fallbackPlaceholder="Spell ids" onChange={onChange} />;
-  if (inferred === 'trait') return <PickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.spellbookTraits || []} fallbackPlaceholder="Trait id" onChange={onChange} />;
-  if (inferred === 'traitList') return <ListPickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.spellbookTraits || []} fallbackPlaceholder="Trait ids" onChange={onChange} />;
-  if (inferred === 'effect') return <PickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.spellbookEffects || []} fallbackPlaceholder="Effect id" onChange={onChange} />;
-  if (inferred === 'effectList') return <ListPickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.spellbookEffects || []} fallbackPlaceholder="Effect ids" onChange={onChange} />;
-  if (inferred === 'hecateClass') return <PickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.hecateClasses || []} fallbackPlaceholder="Class id" onChange={onChange} />;
-  if (inferred === 'traitline') return <PickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.hecateTraitlines || []} fallbackPlaceholder="Traitline id" onChange={onChange} />;
-  if (inferred === 'traitlineList') return <ListPickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.hecateTraitlines || []} fallbackPlaceholder="Traitline ids" onChange={onChange} />;
-  if (inferred === 'world') return <PickerField label={label} value={currentValue ?? 'Erethon'} description={description} error={error} disabled={disabled} options={assets.worlds} fallbackPlaceholder="Erethon" onChange={onChange} />;
-  if (inferred === 'material') return <PickerField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={assets.materials} fallbackPlaceholder="minecraft:stone" onChange={onChange} />;
+  const binding = assetBinding(assets, inferred, param?.optionsSource, param?.multiple);
+  if (binding) {
+    const Field = binding.multiple ? (inferred === 'blockList' ? CommaSeparatedListPickerField : ListPickerField) : PickerField;
+    return <Field label={label} value={currentValue} description={description} error={error} disabled={disabled}
+      options={binding.options} fallbackPlaceholder={label} onChange={onChange} />;
+  }
   if (inferred === 'enum') return <EnumField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={param?.options || []} onChange={onChange} />;
   if (inferred === 'duration' || inferred === 'ticksDuration') return <DurationField label={label} value={currentValue} description={description} error={error} disabled={disabled} baseUnit={inferred === 'ticksDuration' ? 'ticks' : 'seconds'} variables={param?.supportsVariables ? variables : []} onChange={onChange} />;
   if (inferred === 'translatable') return <TranslatableField label={label} value={currentValue} description={description} error={error} disabled={disabled} variables={variables} onChange={onChange} />;
   if (inferred === 'minimessage') return <MiniMessageField label={label} value={currentValue} description={description} error={error} disabled={disabled} compact={isCompactMiniMessageLabel(label)} variables={variables} onChange={onChange} />;
   if (inferred === 'json') return <JsonTextField label={label} value={currentValue} description={description} error={error} disabled={disabled} onChange={onChange} />;
   if (inferred === 'boolean') return param?.supportsVariables ? <BooleanExpressionField label={label} description={description} error={error} value={currentValue} disabled={disabled} variables={variables} onChange={onChange} /> : <Checkbox label={label} description={description} error={error} checked={Boolean(currentValue)} disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />;
-  if (inferred === 'number') return param?.supportsVariables ? <NumberExpressionField label={label} description={description} error={error} value={currentValue} disabled={disabled} variables={variables} onChange={onChange} /> : <NumberInput label={label} description={description} error={error} value={Number(currentValue ?? 0)} disabled={disabled} onChange={(next) => onChange(next === '' ? 0 : Number(next))} />;
-  if (isPlainObject(currentValue) || Array.isArray(currentValue)) return <Textarea label={label} description={description} error={error} value={stringify(currentValue).trim()} disabled={disabled} autosize minRows={3} onChange={(event) => onChange(parseLooseValue(event.currentTarget.value))} />;
+  if (inferred === 'number') return param?.supportsVariables ? <NumberExpressionField label={label} description={description} error={error} value={currentValue} disabled={disabled} variables={variables} onChange={onChange} /> : <NumberInput label={label} description={description} error={error} value={currentValue == null || currentValue === '' ? '' : Number(currentValue)} disabled={disabled} onChange={(next) => onChange(next === '' ? undefined : Number(next))} />;
+  if (inferred === 'raw' || isPlainObject(currentValue) || Array.isArray(currentValue)) return <StructuredValueField label={label} value={currentValue} disabled={disabled} onChange={onChange} />;
   if (param?.supportsVariables) return <StringExpressionField label={label} description={description} error={error} value={currentValue} disabled={disabled} variables={variables} onChange={onChange} />;
   return <TextInput label={label} description={description} error={error} value={currentValue == null ? '' : String(currentValue)} disabled={disabled} onChange={(event) => onChange(parseScalar(event.currentTarget.value))} />;
 }

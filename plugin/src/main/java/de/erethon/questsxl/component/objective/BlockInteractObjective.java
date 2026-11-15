@@ -14,9 +14,13 @@ import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.title.Title;
 import net.kyori.adventure.translation.GlobalTranslator;
+import de.erethon.questsxl.livingworld.EventParticipationProfile.Signal;
+import de.erethon.questsxl.livingworld.QEvent;
 import org.bukkit.Location;
+import org.bukkit.Particle;
 import org.bukkit.block.Block;
 import org.bukkit.entity.Player;
+import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
 import org.bukkit.inventory.EquipmentSlot;
 import org.bukkit.scheduler.BukkitTask;
@@ -49,6 +53,9 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
 
     @QParamDoc(name = "holdTime", description = "Seconds the player must continuously look at the block. Progress drains when they look away. 0 = instant (default).")
     private int holdTime = 0;
+
+    @QParamDoc(name = "highlight", description = "Show a particle above the target block while the event objective is active.")
+    private boolean highlight;
 
     @QParamDoc(name = "holdTitle", description = "Title shown above the progress bar subtitle while holding. Supports QTranslatable format.")
     private QTranslatable holdTitle;
@@ -89,6 +96,9 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
         if (!conditions(e.getPlayer())) return;
         if (e.getClickedBlock() == null) return;
         if (e.getHand() != EquipmentSlot.HAND) return;
+        if (active.getHolder() instanceof QEvent event
+                && (e.getAction() != Action.RIGHT_CLICK_BLOCK
+                    || !event.acceptsSignalFrom(plugin.getDatabaseManager().getCurrentPlayer(e.getPlayer())))) return;
         Location blockLoc = location.get(e.getClickedBlock().getLocation());
         if (!sameBlock(blockLoc, e.getClickedBlock().getLocation())) return;
 
@@ -100,7 +110,7 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
         state.lastBlockZ = blockLoc.getBlockZ();
 
         if (holdTime <= 0) {
-            checkCompletion(active, this, plugin.getDatabaseManager().getCurrentPlayer(e.getPlayer()));
+            checkCompletion(active, this, plugin.getDatabaseManager().getCurrentPlayer(e.getPlayer()), Signal.INTERACTION, null);
             return;
         }
 
@@ -147,7 +157,7 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
                     holds.remove(player.getUniqueId());
                     player.resetTitle();
                     hold.cancel();
-                    checkCompletion(active, BlockInteractObjective.this, qPlayer);
+                    checkCompletion(active, BlockInteractObjective.this, qPlayer, Signal.INTERACTION, null);
                 }
         }, 1L, 1L);
         holds.put(player.getUniqueId(), hold);
@@ -158,6 +168,19 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
                 && expected.getBlockX() == actual.getBlockX()
                 && expected.getBlockY() == actual.getBlockY()
                 && expected.getBlockZ() == actual.getBlockZ();
+    }
+
+    @Override
+    public void onStart(ActiveObjective active) {
+        if (!highlight || !(active.getHolder() instanceof QEvent event)) return;
+        active.getRuntimeScope().repeating(() -> {
+            Location marker = location.get(event.getLocation()).toBlockLocation().add(0.5, 1.15, 0.5);
+            for (var participant : event.getPlayersInRange()) {
+                if (event.acceptsSignalFrom(participant)) {
+                    participant.getPlayer().spawnParticle(Particle.END_ROD, marker, 3, 0.2, 0.27, 0.2, 0.01);
+                }
+            }
+        }, 1L, 20L);
     }
 
     @Override
@@ -182,6 +205,7 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
         super.load(cfg);
         location = cfg.getQLocation("location");
         holdTime = cfg.getInt("holdTime", 0);
+        highlight = cfg.getBoolean("highlight");
         if (cfg.contains("holdTitle")) {
             holdTitle = QTranslatable.fromString(cfg.getString("holdTitle"));
         }

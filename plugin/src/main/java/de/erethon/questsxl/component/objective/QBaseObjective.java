@@ -14,6 +14,7 @@ import de.erethon.questsxl.common.script.VariableProvider;
 import de.erethon.questsxl.component.condition.QCondition;
 import de.erethon.questsxl.error.FriendlyError;
 import de.erethon.questsxl.livingworld.QEvent;
+import de.erethon.questsxl.livingworld.EventParticipationProfile.Signal;
 import de.erethon.questsxl.livingworld.interaction.WorldInteraction;
 import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.entity.Player;
@@ -139,6 +140,11 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
      * @param instigator the ObjectiveHolder that instigated the completion, e.g., the player that completed the objective
      */
     protected void checkCompletion(ActiveObjective active, QObjective<T> objective, ObjectiveHolder instigator) {
+        checkCompletion(active, objective, instigator, null, null);
+    }
+
+    protected void checkCompletion(ActiveObjective active, QObjective<T> objective, ObjectiveHolder instigator,
+                                   Signal signal, java.util.UUID entity) {
         if (!active.isRunning() || (active.isCompleted() && !persistent)) return;
         if (active.getHolder() instanceof QPlayer owner && instigator instanceof QPlayer player && owner != player) return;
         if (active.getHolder() instanceof QEvent event && event.isIncident()
@@ -163,6 +169,10 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
             return;
         }
         if (active.getHolder() instanceof QEvent event) {
+            if (signal != null) {
+                if (instigator != event && (!(instigator instanceof QPlayer player) || !event.acceptsSignalFrom(player))) return;
+                if (!event.acceptSignal(active, signal, entity, instigator)) return;
+            }
             event.setLastInstigator(instigator instanceof QPlayer player ? player : null);
         }
         active.addProgress(1);

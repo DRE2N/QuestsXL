@@ -2,11 +2,14 @@ import { useMemo, useState } from 'react';
 import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, Stack, Tabs, Text, Textarea, TextInput, Tooltip } from '@mantine/core';
 import { IconArrowDown, IconArrowUp, IconPlus, IconTrash } from '@tabler/icons-react';
 import { parseDocument, stringify } from 'yaml';
-import type { AssetCatalog, Catalog, ComponentEntry, EntryCategory, QxlEntry, VariableOption } from '../../api/types';
+import type { AssetCatalog, Catalog, EntryCategory, QxlEntry, VariableOption } from '../../api/types';
 import { allVariableOptions } from '../../catalog/variables';
 import { ValueField } from '../fields/ValueField';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 import { QxlSlotEditor } from '../qxl/QxlSlotEditor';
+import { NamedTemplateEditor } from '../qxl/NamedTemplateEditor';
+import { parseEntryCollection as parseComponentCollection, serializeEntries as serializeComponentCollection } from '../../model/qxlDocument';
+import { patchYaml } from '../../model/yamlPatch';
 
 type DialogueSelection =
   | { kind: 'root' }
@@ -58,7 +61,7 @@ export function DialogueWorkspace({ selectedPath, yaml, catalog, assets, disable
   const variables = useMemo(() => allVariableOptions(catalog), [catalog]);
 
   const commit = (next: DialogueDocument, nextSelection = selected) => {
-    onYamlChange(serializeDialogueDocument(next, catalog));
+    onYamlChange(patchYaml(yaml, serializeDialogueDocument(doc, catalog), serializeDialogueDocument(next, catalog)));
     setSelection(nextSelection);
   };
   const mutate = (mutator: (draft: DialogueDocument) => DialogueSelection | void) => {
@@ -187,7 +190,9 @@ function DialogueInspector({ doc, selection, catalog, assets, variables, disable
         <ValueField label="sender" description="Speaker name shown above the dialogue." value={translatableFrom(doc.sender)} kind="translatable" disabled={disabled} variables={variables} onChange={(value) => onMutate((draft) => { draft.sender = translatableMap(value); })} />
         <DialogueNpcIdField value={doc.npcId} assets={assets} disabled={disabled} onChange={(value) => onMutate((draft) => { draft.npcId = value; })} />
         <ValueField label="canStartFromNPC" description="If false, only actions/scripts can start this dialogue." value={doc.canStartFromNPC} kind="boolean" disabled={disabled} onChange={(value) => onMutate((draft) => { draft.canStartFromNPC = Boolean(value); })} />
-        <QxlSlotEditor title="Root conditions" slot="conditions" category="condition" entries={doc.conditions} catalog={catalog} assets={assets} variableOptions={variables} disabled={disabled} onChange={(entries) => onMutate((draft) => { draft.conditions = entries; })} />
+        <NamedTemplateEditor value={doc.extras.templates} assets={assets} catalog={catalog} disabled={disabled}
+          onChange={(next) => onMutate((draft) => { draft.extras.templates = next; })} />
+        <QxlSlotEditor templates={{ ...assets.templates, ...asRecord(doc.extras.templates) }} title="Root conditions" slot="conditions" category="condition" entries={doc.conditions} catalog={catalog} assets={assets} variableOptions={variables} disabled={disabled} onChange={(entries) => onMutate((draft) => { draft.conditions = entries; })} />
         <ValueField label="Raw extras" value={doc.extras} kind="raw" disabled={disabled} onChange={(value) => onMutate((draft) => { draft.extras = asRecord(value); })} />
       </Stack>
     );
@@ -218,8 +223,8 @@ function StageInspector({ stage, doc, catalog, assets, variables, disabled, onMu
       <NumberInput label="Index" description="Numeric stage key referenced by option next=..." value={Number(stage.key)} disabled={disabled} onChange={(value) => onMutate((draft) => renameStage(draft, stage.key, String(value ?? stage.key)))} />
       <TextInput label="id" description="Human-readable stage id used for debugging." value={stage.id} disabled={disabled} onChange={(event) => onMutate((draft) => { findStage(draft, stage.key).id = event.currentTarget.value; })} />
       <ValueField label="autoNext" description="Automatically continue after all messages finish." value={stage.autoNext} kind="boolean" disabled={disabled} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).autoNext = Boolean(value); })} />
-      <QxlSlotEditor title="Conditions" slot="conditions" category="condition" entries={stage.conditions} catalog={catalog} assets={assets} variableOptions={variables} disabled={disabled} onChange={(entries) => onMutate((draft) => { findStage(draft, stage.key).conditions = entries; })} />
-      <QxlSlotEditor title="Actions" slot="actions" category="action" entries={stage.actions} catalog={catalog} assets={assets} variableOptions={variables} disabled={disabled} onChange={(entries) => onMutate((draft) => { findStage(draft, stage.key).actions = entries; })} />
+      <QxlSlotEditor templates={{ ...assets.templates, ...asRecord(doc.extras.templates) }} title="Conditions" slot="conditions" category="condition" entries={stage.conditions} catalog={catalog} assets={assets} variableOptions={variables} disabled={disabled} onChange={(entries) => onMutate((draft) => { findStage(draft, stage.key).conditions = entries; })} />
+      <QxlSlotEditor templates={{ ...assets.templates, ...asRecord(doc.extras.templates) }} title="Actions" slot="actions" category="action" entries={stage.actions} catalog={catalog} assets={assets} variableOptions={variables} disabled={disabled} onChange={(entries) => onMutate((draft) => { findStage(draft, stage.key).actions = entries; })} />
       <ValueField label="Raw extras" value={stage.extras} kind="raw" disabled={disabled} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).extras = asRecord(value); })} />
       <Text size="xs" c="dimmed">{stage.options.length} branches from this stage. Targets: {stage.options.map((option) => option.next ? stageLabel(doc, option.next) : 'End').join(', ') || 'none'}</Text>
     </Stack>
@@ -418,58 +423,6 @@ function inlineScalar(value: unknown): string {
   if (Array.isArray(value)) return value.map(String).join(',');
   if (isPlainObject(value)) return stringify(value, { lineWidth: 0 }).trim();
   return String(value ?? '');
-}
-
-function parseComponentCollection(raw: unknown, category: EntryCategory, path: string, catalog: Catalog): QxlEntry[] {
-  if (raw == null) return [];
-  if (Array.isArray(raw)) return raw.map((item, index) => parseListEntry(item, category, `${path}.${index}`, catalog)).filter(Boolean) as QxlEntry[];
-  if (isPlainObject(raw)) return Object.entries(raw).map(([key, value]) => parseMapEntry(key, value, category, `${path}.${key}`, catalog));
-  return [];
-}
-
-function parseListEntry(item: unknown, category: EntryCategory, path: string, catalog: Catalog): QxlEntry | null {
-  if (typeof item === 'string') {
-    const [type, rest = ''] = item.split(/:(.*)/s);
-    const cleanType = type.trim();
-    return makeEntry(path, cleanType, cleanType, category, parseInlineParams(cleanType, category, rest.trim(), catalog), {}, {});
-  }
-  if (isPlainObject(item)) {
-    const [key, value] = Object.entries(item)[0] || [];
-    if (!key) return null;
-    return parseMapEntry(key, value, category, path, catalog);
-  }
-  return null;
-}
-
-function parseMapEntry(key: string, value: unknown, category: EntryCategory, path: string, catalog: Catalog): QxlEntry {
-  if (!isPlainObject(value)) {
-    const params = typeof value === 'string' ? parseInlineParams(key, category, value, catalog) : value == null ? {} : { value };
-    return makeEntry(path, key, key, category, params, {}, {});
-  }
-  const type = typeof value.type === 'string' ? value.type : key;
-  const catalogEntry = catalogFor(catalog, category).find((entry) => entry.id === type);
-  const params: Record<string, unknown> = {};
-  const extras: Record<string, unknown> = {};
-  const slots: Record<string, QxlEntry[]> = {};
-  const slotNames = new Map(slotDefinitions(category, catalogEntry).map((slot) => [slot.name, slot.category]));
-  for (const [field, fieldValue] of Object.entries(value)) {
-    if (field === 'type') continue;
-    const slotCategory = slotNames.get(field);
-    if (slotCategory) slots[field] = parseComponentCollection(fieldValue, slotCategory, `${path}.${field}`, catalog);
-    else if (catalogEntry?.params.some((param) => param.name === field) || isCommonParam(field)) params[field] = fieldValue;
-    else extras[field] = fieldValue;
-  }
-  return makeEntry(path, key, type, category, params, slots, extras);
-}
-
-function serializeComponentCollection(entries: QxlEntry[], catalog: Catalog) {
-  return Object.fromEntries(entries.map((entry) => {
-    const body: Record<string, unknown> = { type: entry.type, ...entry.params, ...entry.extras };
-    for (const [slot, nested] of Object.entries(entry.slots)) {
-      if (nested.length > 0) body[slot] = serializeComponentCollection(nested, catalog);
-    }
-    return [entry.key || entry.type, body];
-  }));
 }
 
 function parseInlineParams(type: string, category: EntryCategory, source: string, catalog: Catalog): Record<string, unknown> {
@@ -685,24 +638,10 @@ function uniqueAssetOptions(options: Array<{ id: string }>) {
   return Array.from(byId.values());
 }
 
-function slotDefinitions(category: EntryCategory, catalogEntry?: ComponentEntry): Array<{ name: string; category: EntryCategory }> {
-  const slots: Array<{ name: string; category: EntryCategory }> = [];
-  if (category === 'action') slots.push({ name: 'conditions', category: 'condition' }, { name: 'runAfter', category: 'action' });
-  if (category === 'condition') slots.push({ name: 'onSuccess', category: 'action' }, { name: 'onFail', category: 'action' });
-  for (const param of catalogEntry?.params || []) {
-    if (param.slotCategory && !slots.some((slot) => slot.name === param.name)) slots.push({ name: param.name, category: param.slotCategory });
-  }
-  return slots;
-}
-
 function catalogFor(catalog: Catalog, category: EntryCategory) {
   if (category === 'action') return catalog.actions;
   if (category === 'condition') return catalog.conditions;
   return catalog.objectives;
-}
-
-function isCommonParam(field: string) {
-  return ['conditions', 'runAfter', 'onSuccess', 'onFail', 'display', 'displayText'].includes(field);
 }
 
 function listValue(value: unknown): string[] {

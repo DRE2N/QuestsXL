@@ -46,6 +46,7 @@ import {
   addInteraction,
   addStage,
   cloneDoc,
+  findEntry,
   parseQxlDocument,
   serializeQxlDocument,
   snippetFor,
@@ -63,6 +64,7 @@ import { BalanceWorkspace } from './components/balance/BalanceWorkspace';
 import { UsedFeaturesPanel } from './components/qxl/UsedFeaturesPanel';
 import { VisualWorkspace } from './components/qxl/VisualWorkspace';
 import { TimedDefenseWizard } from './components/events/TimedDefenseWizard';
+import { patchYaml } from './model/yamlPatch';
 
 const EMPTY_ASSETS: AssetCatalog = { quests: [], events: [], items: [], blocks: [], mobs: [], dialogues: [], hecateClasses: [], hecateTraitlines: [], spellbookSpells: [], spellbookTraits: [], spellbookEffects: [], entityTypes: [], worlds: [], namedLocations: [], materials: [], attributes: [] };
 
@@ -113,6 +115,7 @@ const messagesForFile = (messages: CheckMessage[], type: string, path: string) =
   const relativePath = normalizedPath(path);
   const typedPath = normalizedPath(`${type}/${path}`);
   return messages.filter((message) => {
+    if (message.relatedTo && normalizedPath(message.relatedTo) === typedPath) return true;
     const source = normalizedPath(message.source || (message.location || '').split(/\s+-\s+/, 1)[0]);
     if (!source) return false;
     return source === relativePath || source === typedPath || source.endsWith(`/${typedPath}`);
@@ -140,6 +143,7 @@ export default function App() {
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<ContentStatus>('clean');
   const [messages, setMessages] = useState<CheckMessage[]>([]);
+  const [sourceJump, setSourceJump] = useState<{ line: number; column?: number }>();
   const [newOpen, setNewOpen] = useState(false);
   const [users, setUsers] = useState<WebUser[]>([]);
   const [selection, setSelection] = useState<Selection>({ kind: 'root' });
@@ -319,6 +323,7 @@ export default function App() {
   const openItem = async (type: string, path: string, replaceUrl = false, skipUrl = false, navigationRequest?: number) => {
     const request = navigationRequest ?? ++contentNavigation.current;
     if (request !== contentNavigation.current) return;
+    setSourceJump(undefined);
     if (type === 'daedalusModels') {
       setSelectedType(type);
       setSelectedPath(path);
@@ -418,7 +423,7 @@ export default function App() {
   const baseYaml = currentBuffer?.baseYaml ?? yaml;
 
   const commitDoc = (next: QxlDocument, nextSelection = selection) => {
-    updateCurrentYaml(serializeQxlDocument(next, catalog));
+    updateCurrentYaml(patchYaml(yaml, serializeQxlDocument(doc, catalog), serializeQxlDocument(next, catalog)));
     setSelection(nextSelection);
   };
 
@@ -477,6 +482,36 @@ export default function App() {
       : [{ title: 'Drafts saved', message: `${targets.length} changed file${targets.length === 1 ? '' : 's'} saved as drafts.`, location: selectedPath }]);
   };
 
+  const goToCheck = async (message: CheckMessage) => {
+    if (message.source && message.source !== `${selectedType}/${selectedPath}`) {
+      const slash = message.source.indexOf('/');
+      if (slash > 0) {
+        const type = message.source.slice(0, slash);
+        if (types.some((candidate) => candidate.id === type)) {
+          const request = ++contentNavigation.current;
+          await openItem(type, message.source.slice(slash + 1), false, false, request);
+          if (request === contentNavigation.current && message.line) {
+            setSourceJump({ line: message.line, column: message.column });
+          }
+          return;
+        }
+      }
+    }
+    let path = message.path?.replace(/\[(\d+)\]/g, '.@$1') ?? '';
+    while (path) {
+      const entry = findEntry(doc, 'entry:' + path);
+      if (entry) {
+        setSelection({ kind: 'entry', id: entry.entry.id });
+        setAsideTab('inspect');
+        return;
+      }
+      const dot = path.lastIndexOf('.');
+      if (dot < 0) break;
+      path = path.slice(0, dot);
+    }
+    if (message.line) setSourceJump({ line: message.line, column: message.column });
+  };
+
   const validate = async () => {
     if (isDaedalus) {
       const result = await api<{ valid: boolean; errors: CheckMessage[] }>(`/api/files/daedalusModels/validate?path=${encodeURIComponent(selectedPath)}`, { method: 'POST', body: '' });
@@ -485,14 +520,18 @@ export default function App() {
       setStatus(result.valid ? 'clean' : 'invalid');
       return;
     }
-    const result = await api<{ valid: boolean; errors: CheckMessage[]; warnings?: CheckMessage[] }>(`/api/content/${selectedType}/validate`, {
+    const result = await api<{ valid: boolean; errors: CheckMessage[]; warnings?: CheckMessage[]; usedBy?: Array<{ source: string; path: string }> }>(`/api/content/${selectedType}/validate`, {
       method: 'POST',
       body: JSON.stringify({ path: selectedPath, yaml })
     });
     const checks = messagesForFile(scopedMessages(
       [...(result.errors || []), ...(result.warnings || [])], selectedType, selectedPath
     ), selectedType, selectedPath);
-    setMessages(checks.length > 0 ? checks : [{ title: 'Validation passed', message: 'No YAML or content validation issues were reported.', location: selectedPath }]);
+    const uses: CheckMessage[] = (result.usedBy ?? []).map((use) => ({
+      title: 'Used by', message: use.source, source: use.source, relatedTo: `${selectedType}/${selectedPath}`,
+      path: use.path, location: use.path, severity: 'info'
+    }));
+    setMessages([...(checks.length > 0 ? checks : [{ title: 'Validation passed', message: 'No YAML or content validation issues were reported.', location: selectedPath }]), ...uses]);
     const nextStatus: ContentStatus = result.valid ? 'staged' : 'invalid';
     setStatus(nextStatus);
     if (selectedPath) {
@@ -865,7 +904,7 @@ export default function App() {
                     </Paper>
                   </Box>
                 )}
-                <VisualWorkspace doc={doc} selectedPath={selectedPath} selectedItem={selectedItem} selection={selection} onSelect={setSelection} canEdit={canEdit} catalog={catalog} yaml={yaml} baseYaml={baseYaml} selectedType={selectedType} onYamlChange={(next) => updateCurrentYaml(next)} assets={assets} contentAccess={{ load: loadSecondaryContent, update: updateSecondaryContent }} onAddStage={() => mutateDoc((draft) => addStage(draft))} onAddInteraction={() => mutateDoc((draft) => addInteraction(draft))} onRefreshItems={() => refreshItems(selectedType)} onOpenPath={(path) => openItem(selectedType, path)} onChecks={(checks) => { setMessages(checks.length > 0 ? checks : [{ title: 'Operation completed', message: 'No validation messages were reported.', location: selectedPath }]); if (checks.length > 0) setAsideTab('errors'); }} />
+                <VisualWorkspace doc={doc} sourceJump={sourceJump} selectedPath={selectedPath} selectedItem={selectedItem} selection={selection} onSelect={setSelection} canEdit={canEdit} catalog={catalog} yaml={yaml} baseYaml={baseYaml} selectedType={selectedType} onYamlChange={(next) => updateCurrentYaml(next)} assets={assets} contentAccess={{ load: loadSecondaryContent, update: updateSecondaryContent }} onAddStage={() => mutateDoc((draft) => addStage(draft))} onAddInteraction={() => mutateDoc((draft) => addInteraction(draft))} onRefreshItems={() => refreshItems(selectedType)} onOpenPath={(path) => openItem(selectedType, path)} onChecks={(checks) => { setMessages(checks.length > 0 ? checks : [{ title: 'Operation completed', message: 'No validation messages were reported.', location: selectedPath }]); if (checks.length > 0) setAsideTab('errors'); }} />
               </>}
         </AppShell.Main>
 
@@ -879,7 +918,7 @@ export default function App() {
             </Tabs.List>
             {editableVisual && (
               <Tabs.Panel value="inspect" className="tabPanel">
-                <Inspector doc={doc} selection={selection} catalog={catalog} disabled={!canEdit} onMutate={mutateDoc} assets={assets} />
+                <Inspector doc={doc} ownerId={eventIdFromPath(selectedPath)} selection={selection} catalog={catalog} disabled={!canEdit} onMutate={mutateDoc} assets={assets} />
               </Tabs.Panel>
             )}
             <Tabs.Panel value="catalog" className="tabPanel">
@@ -893,7 +932,7 @@ export default function App() {
                 {doc.parseError && <Paper p="sm" withBorder><Text fw={600} c="red">YAML parse error</Text><Text size="sm">{doc.parseError}</Text></Paper>}
                 {currentMessages.length === 0 && !doc.parseError && <Text c="dimmed">No validation messages for this file.</Text>}
                 {currentMessages.map((message, index) => (
-                  <CheckMessageCard key={index} message={message} />
+                  <CheckMessageCard key={index} message={message} onNavigate={message.path || message.line ? () => { void goToCheck(message); } : undefined} />
                 ))}
               </Stack>
             </Tabs.Panel>

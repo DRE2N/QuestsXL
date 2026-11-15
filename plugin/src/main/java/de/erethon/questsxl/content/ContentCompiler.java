@@ -1,5 +1,8 @@
 package de.erethon.questsxl.content;
 
+import de.erethon.questsxl.language.ComponentSyntax;
+import de.erethon.questsxl.language.LanguageException;
+import de.erethon.questsxl.language.NamedTemplates;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.yaml.snakeyaml.LoaderOptions;
@@ -13,6 +16,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
+import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
@@ -22,14 +26,11 @@ import java.util.Set;
 
 /** Side-effect-free compiler front-end. It never activates content or touches Bukkit runtime state. */
 public final class ContentCompiler {
-    private static final Set<String> COMPONENT_SLOTS = Set.of(
-            "actions", "conditions", "objectives", "onStart", "onFinish", "onComplete", "onFail",
-            "onConditionFail", "onProgress", "onExpire", "onUpdate", "startConditions", "runAfter");
     private static final Map<String, ContentKind> REFERENCE_KEYS = Map.of(
             "quest", ContentKind.QUEST,
             "event", ContentKind.EVENT,
             "dialogue", ContentKind.DIALOGUE,
-            "macro", ContentKind.MACRO);
+            "macro", ContentKind.MACRO, "ref", ContentKind.NAMED_LOCATION);
 
     private final ContentValidatorRegistry validators;
 
@@ -66,16 +67,56 @@ public final class ContentCompiler {
             }
         }
 
+        Map<String, Object> templates = new LinkedHashMap<>();
+        for (CompiledContent document : documents) {
+            for (LanguageException problem : NamedTemplates.validateDefinitions(QxlDocuments.raw(document.document(), "templates"))) {
+                diagnostics.add(ContentDiagnostic.error("QXL-TEMPLATE-DEFINITION", problem.getMessage(),
+                        document.source(), problem.path()));
+            }
+            if (document.source().kind() == ContentKind.MACRO) {
+                QxlDocuments.tree(document.document().getConfigurationSection("templates")).forEach((id, definition) -> {
+                    if (templates.putIfAbsent(id, definition) != null) diagnostics.add(ContentDiagnostic.error(
+                            "QXL-DUPLICATE-TEMPLATE", "Duplicate template '" + id + "'.", document.source(), "templates." + id));
+                });
+            }
+        }
+        Set<ContentSource> languageFailures = new HashSet<>();
+        for (CompiledContent document : documents) {
+            if (document.source().kind() == ContentKind.MACRO) continue;
+            Map<String, Object> normalized = null;
+            try {
+                normalized = ComponentSyntax.normalize(QxlDocuments.tree(document.document()));
+                QxlDocuments.replaceTree(document.document(), NamedTemplates.expand(normalized, templates));
+            } catch (LanguageException exception) {
+                languageFailures.add(document.source());
+                if (normalized != null) QxlDocuments.replaceTree(document.document(), normalized);
+                diagnostics.add(ContentDiagnostic.error("QXL-LANGUAGE", exception.getMessage(), document.source(), exception.path()));
+            }
+        }
         validateExploration(documents, symbols, diagnostics);
+        for (CompiledContent document : documents) {
+            if (document.source().kind() != ContentKind.NAMED_LOCATION) continue;
+            Map<String, ContentSymbol> named = symbols.computeIfAbsent(ContentKind.NAMED_LOCATION, ignored -> new LinkedHashMap<>());
+            for (Map<?, ?> location : document.document().getMapList("locations")) {
+                Object id = location.get("id");
+                if (id instanceof String name && !name.isBlank()) named.putIfAbsent(normalize(name),
+                        new ContentSymbol(ContentKind.NAMED_LOCATION, name, document.source().path()));
+            }
+        }
 
         List<ContentReference> references = new ArrayList<>();
         for (CompiledContent document : documents) {
-            collectReferences(document.document(), "", document.source(), references);
+            if (document.source().kind() != ContentKind.MACRO && !languageFailures.contains(document.source())) {
+                collectReferences(document.document(), "", document.source(), references);
+            }
         }
+        WorldContentChecks.validate(documents, diagnostics, references);
+        validateStageLinks(documents, languageFailures, diagnostics);
         SymbolGraph graph = new SymbolGraph(symbols, references);
         ValidationContext context = new ValidationContext(graph);
 
         for (CompiledContent document : documents) {
+            if (languageFailures.contains(document.source())) continue;
             validateShape(document, diagnostics);
             validateComponents(document.document(), "", document.source(), context, diagnostics);
             for (ContentValidator<CompiledContent> validator : validators.validators(document.source().kind())) {
@@ -83,7 +124,8 @@ public final class ContentCompiler {
             }
         }
         for (ContentReference reference : references) {
-            if (reference.required() && !graph.contains(reference.targetKind(), reference.targetId())) {
+            if (reference.required() && !graph.contains(reference.targetKind(), reference.targetId())
+                    && (reference.targetKind() != ContentKind.NAMED_LOCATION || symbols.containsKey(ContentKind.NAMED_LOCATION))) {
                 ContentSource source = sources.stream().filter(candidate -> candidate.path().equals(reference.source()))
                         .findFirst().orElse(new ContentSource(ContentKind.OTHER, "unknown", reference.source(), ""));
                 diagnostics.add(new ContentDiagnostic("QXL-UNRESOLVED-REFERENCE", DiagnosticSeverity.ERROR,
@@ -93,6 +135,17 @@ public final class ContentCompiler {
             }
         }
 
+        Map<String, SourceMarks> marks = new LinkedHashMap<>();
+        for (CompiledContent document : documents) {
+            if (diagnostics.stream().anyMatch(diagnostic -> diagnostic.line() == null
+                    && document.source().path().equals(diagnostic.source()))) {
+                marks.put(document.source().path(), new SourceMarks(document.source().yaml()));
+            }
+        }
+        diagnostics.replaceAll(diagnostic -> {
+            SourceMarks locator = marks.get(diagnostic.source());
+            return locator == null ? diagnostic : locator.locate(diagnostic);
+        });
         boolean valid = diagnostics.stream().noneMatch(diagnostic -> diagnostic.severity() == DiagnosticSeverity.ERROR);
         // Semantic diagnostics must not discard the parsed candidate. Hermes can
         // still reject publication via valid(), while the server may deliberately
@@ -108,7 +161,7 @@ public final class ContentCompiler {
         if (!Files.isDirectory(root)) return compile(sources);
         try (var paths = Files.walk(root)) {
             for (Path file : paths.filter(Files::isRegularFile)
-                    .filter(path -> path.getFileName().toString().endsWith(".yml")).sorted().toList()) {
+                    .filter(path -> QxlDocuments.isYaml(path.getFileName().toString())).sorted().toList()) {
                 Path relative = root.relativize(file);
                 String first = relative.getNameCount() > 1 ? relative.getName(0).toString() : "other";
                 ContentKind kind = ContentKind.fromDirectory(first);
@@ -116,15 +169,31 @@ public final class ContentCompiler {
                     String rootName = file.getFileName().toString().toLowerCase(Locale.ROOT);
                     if (rootName.equals("explorables.yml")) kind = ContentKind.EXPLORABLE;
                     if (rootName.equals("explorationsets.yml")) kind = ContentKind.EXPLORATION_SET;
+                    if (rootName.equals("locations.yml")) kind = ContentKind.NAMED_LOCATION;
+                    ContentKind worldKind = worldConfigKind(rootName);
+                    if (worldKind != ContentKind.OTHER) kind = worldKind;
+                    if (rootName.equals("periodicquests.yml") || rootName.equals("globalobjectives.yml")) {
+                        sources.add(new ContentSource(ContentKind.OTHER, file.getFileName().toString(), relative.toString(),
+                                Files.readString(file, StandardCharsets.UTF_8)));
+                    }
                 }
                 if (kind == ContentKind.OTHER) continue;
                 String fileName = file.getFileName().toString();
                 sources.add(new ContentSource(kind,
-                        fileName.substring(0, fileName.length() - 4), relative.toString().replace('\\', '/'),
+                        fileName.substring(0, fileName.lastIndexOf('.')), relative.toString().replace('\\', '/'),
                         Files.readString(file, StandardCharsets.UTF_8)));
             }
         }
         return compile(sources);
+    }
+
+    public static ContentKind worldConfigKind(String filename) {
+        return switch (filename.toLowerCase(Locale.ROOT)) {
+            case "incidents.yml" -> ContentKind.INCIDENTS;
+            case "eventchains.yml" -> ContentKind.EVENT_CHAINS;
+            case "participationprofiles.yml" -> ContentKind.PARTICIPATION_PROFILES;
+            default -> ContentKind.OTHER;
+        };
     }
 
     public ContentCompilation compileOverlay(List<ContentSource> current, ContentSource overlay) {
@@ -145,12 +214,14 @@ public final class ContentCompiler {
                     content.source(), "stages"));
             return;
         }
+        validateRewardThresholds(content, diagnostics);
         ConfigurationSection stages = content.document().getConfigurationSection("stages");
         if (stages != null) {
             if (stages.getKeys(false).isEmpty()) {
                 diagnostics.add(ContentDiagnostic.error("QXL-EMPTY-STAGES",
                         "Quest/event requires at least one stage", content.source(), "stages"));
             }
+            Set<Integer> stageIds = new java.util.HashSet<>();
             for (String key : stages.getKeys(false)) {
                 ConfigurationSection stage = stages.getConfigurationSection(key);
                 if (stage == null) {
@@ -159,7 +230,8 @@ public final class ContentCompiler {
                     continue;
                 }
                 try {
-                    Integer.parseInt(key);
+                    if (!stageIds.add(Integer.parseInt(key))) diagnostics.add(ContentDiagnostic.error(
+                            "QXL-DUPLICATE-STAGE", "Duplicate numeric stage ID " + key, content.source(), "stages." + key));
                 } catch (NumberFormatException exception) {
                     diagnostics.add(ContentDiagnostic.error("QXL-INVALID-STAGE-ID",
                             "Stage id must be an integer: '" + key + "'", content.source(), "stages." + key));
@@ -168,6 +240,60 @@ public final class ContentCompiler {
                     validateDialogueStage(content.source(), stages, stage, key, diagnostics);
                 }
             }
+        }
+    }
+
+    private void validateStageLinks(List<CompiledContent> documents, Set<ContentSource> languageFailures,
+                                    List<ContentDiagnostic> diagnostics) {
+        Map<ContentKind, Map<String, ConfigurationSection>> stages = new EnumMap<>(ContentKind.class);
+        for (CompiledContent content : documents) {
+            var section = content.document().getConfigurationSection("stages");
+            if (section != null) stages.computeIfAbsent(content.source().kind(), ignored -> new LinkedHashMap<>())
+                    .putIfAbsent(normalize(content.source().id()), section);
+        }
+        for (CompiledContent content : documents) {
+            if (!languageFailures.contains(content.source())) {
+                validateStageLinks(content, content.document(), "", stages, diagnostics);
+            }
+        }
+    }
+
+    private void validateStageLinks(CompiledContent content, ConfigurationSection section, String path,
+                                    Map<ContentKind, Map<String, ConfigurationSection>> stages,
+                                    List<ContentDiagnostic> diagnostics) {
+        String parent = section.getParent() == null ? "" : section.getParent().getName();
+        if ("stage".equals(section.getString("type")) && section.contains("stage")) {
+            boolean condition = parent.equals("conditions") || parent.equals("startConditions");
+            ContentKind kind = condition || content.source().kind() != ContentKind.EVENT ? ContentKind.QUEST : ContentKind.EVENT;
+            String target = section.getString(condition ? "quest" : "id");
+            if (!condition && (target == null || target.isBlank()) && content.source().kind() == kind) target = content.source().id();
+            String id = section.getString("stage");
+            if (target != null && !target.isBlank() && !target.contains("%") && id != null && id.matches("-?\\d+")) {
+                ConfigurationSection destination = stages.getOrDefault(kind, Map.of()).get(normalize(target));
+                if (destination == null || !destination.isConfigurationSection(id)) {
+                    diagnostics.add(ContentDiagnostic.error("QXL-UNKNOWN-STAGE-TARGET",
+                            "No stage " + id + " in " + target + ".", content.source(), path + ".stage"));
+                }
+            }
+        }
+        for (String key : section.getKeys(false)) {
+            ConfigurationSection nested = section.getConfigurationSection(key);
+            if (nested != null) validateStageLinks(content, nested, path.isEmpty() ? key : path + "." + key, stages, diagnostics);
+        }
+    }
+
+    private void validateRewardThresholds(CompiledContent content, List<ContentDiagnostic> diagnostics) {
+        if (content.source().kind() != ContentKind.EVENT) return;
+        ConfigurationSection rewards = content.document().getConfigurationSection("rewards");
+        if (rewards == null) return;
+        Set<Integer> thresholds = new java.util.HashSet<>();
+        for (String key : rewards.getKeys(false)) {
+            try {
+                int threshold = Integer.parseInt(key);
+                if (threshold >= 0 && thresholds.add(threshold)) continue;
+            } catch (NumberFormatException ignored) { }
+            diagnostics.add(ContentDiagnostic.error("QXL-REWARD-THRESHOLD",
+                    "Reward tiers require distinct non-negative integer thresholds.", content.source(), "rewards." + key));
         }
     }
 
@@ -317,7 +443,11 @@ public final class ContentCompiler {
                                     ValidationContext context, List<ContentDiagnostic> diagnostics) {
         for (String key : section.getKeys(false)) {
             String childPath = path.isEmpty() ? key : path + "." + key;
-            if (COMPONENT_SLOTS.contains(key)) {
+            if (source.kind() == ContentKind.MACRO && key.equals("templates") && path.isEmpty()) continue;
+            if (key.equals("rewards") && section.getConfigurationSection(key) instanceof ConfigurationSection tiers) {
+                for (String tier : tiers.getKeys(false)) validateComponentSlot(tiers.get(tier), childPath + "." + tier, source, context, diagnostics);
+            }
+            if (de.erethon.questsxl.language.ComponentSyntax.SLOTS.contains(key)) {
                 validateComponentSlot(section.get(key), childPath, source, context, diagnostics);
             }
             ConfigurationSection child = section.getConfigurationSection(key);
@@ -335,10 +465,12 @@ public final class ContentCompiler {
                     validateComponentSlot(value, path + "." + key, source, context, diagnostics);
                     continue;
                 }
+                if (key.startsWith("call_") && config == null) continue;
                 String type = config == null ? key : config.getString("type", key);
                 Map<String, String> parameters = config == null && value instanceof String text
                         ? parseComponentParameters(type, text) : Map.of();
-                validateComponent(type, path + "." + key, source, config, parameters, context, diagnostics);
+                String componentPath = (path + (key.startsWith("@") ? key : "." + key)).replaceAll("@(\\d+)", "[$1]");
+                validateComponent(type, path, componentPath, source, config, parameters, context, diagnostics);
             }
         } else if (raw instanceof List<?> list) {
             for (int index = 0; index < list.size(); index++) {
@@ -354,16 +486,25 @@ public final class ContentCompiler {
                 if (entry instanceof Map<?, ?> map && !map.isEmpty()) {
                     parameters = mapParameters(map.values().iterator().next());
                 }
-                if (type != null) validateComponent(type, path + "[" + index + "]", source, null, parameters,
+                if (type != null) validateComponent(type, path, path + "[" + index + "]", source, null, parameters,
                         context, diagnostics);
             }
+        } else if (raw != null) {
+            diagnostics.add(ContentDiagnostic.error("QXL-COMPONENT-SLOT",
+                    "Expected a component list or mapping.", source, path));
         }
     }
 
-    private void validateComponent(String type, String path, ContentSource source, ConfigurationSection config,
+    private void validateComponent(String type, String slotPath, String path, ContentSource source, ConfigurationSection config,
                                    Map<String, String> parameters, ValidationContext context,
                                    List<ContentDiagnostic> diagnostics) {
-        ComponentDescriptor descriptor = validators.component(type);
+        String slot = slotPath.substring(slotPath.lastIndexOf('.') + 1);
+        String category = switch (slot) {
+            case "conditions", "startConditions" -> "condition";
+            case "objectives" -> "objective";
+            default -> "action";
+        };
+        ComponentDescriptor descriptor = validators.component(type, category);
         if (descriptor == null) {
             if (validators.hasComponents()) {
                 diagnostics.add(new ContentDiagnostic("QXL-UNKNOWN-COMPONENT", DiagnosticSeverity.ERROR,
@@ -371,6 +512,17 @@ public final class ContentCompiler {
                         source.kind(), source.id(), source.path(), path, null, null, type, null));
             }
             return;
+        }
+        String scope = switch (source.kind()) {
+            case EVENT -> "events";
+            case QUEST -> "quests";
+            case DIALOGUE -> "dialogues";
+            case INTERACTION -> "interactions";
+            default -> "";
+        };
+        if (!scope.isEmpty() && !descriptor.contexts().isEmpty() && !descriptor.contexts().contains(scope)) {
+            diagnostics.add(ContentDiagnostic.error("QXL-COMPONENT-SCOPE",
+                    "Component '" + type + "' is unavailable in " + scope + ".", source, path));
         }
         ComponentNode node = new ComponentNode(type, path, source, config, parameters);
         descriptor.validators().forEach(validator -> validator.validate(node, context, diagnostics::add));
@@ -405,9 +557,18 @@ public final class ContentCompiler {
             String childPath = path.isEmpty() ? key : path + "." + key;
             Object value = section.get(key);
             ContentKind kind = REFERENCE_KEYS.get(key);
+            if (key.equals("id") && "event_participation".equals(section.getString("type"))) kind = ContentKind.EVENT;
+            if ("timed_defense".equals(section.getString("type"))) {
+                if (key.equals("rallyPoint")) kind = ContentKind.NAMED_LOCATION;
+                if (key.equals("approaches") || key.equals("defensePoints")) {
+                    for (String name : section.getStringList(key)) {
+                        references.add(new ContentReference(ContentKind.NAMED_LOCATION, name, source.path(), childPath, true));
+                    }
+                }
+            }
             if (kind != null && value instanceof String text) {
                 String target = text.trim();
-                if (!target.isEmpty() && !target.equalsIgnoreCase("clear") && !target.equalsIgnoreCase("current")) {
+                if (!target.isEmpty() && !target.contains("%") && !target.equalsIgnoreCase("clear") && !target.equalsIgnoreCase("current")) {
                     references.add(new ContentReference(kind, target, source.path(), childPath, true));
                 }
             }
@@ -426,7 +587,7 @@ public final class ContentCompiler {
                 ContentKind kind = REFERENCE_KEYS.get(key);
                 if (kind != null && entry.getValue() instanceof String text) {
                     String target = text.trim();
-                    if (!target.isEmpty() && !target.equalsIgnoreCase("clear") && !target.equalsIgnoreCase("current")) {
+                    if (!target.isEmpty() && !target.contains("%") && !target.equalsIgnoreCase("clear") && !target.equalsIgnoreCase("current")) {
                         references.add(new ContentReference(kind, target, source.path(), childPath, true));
                     }
                 }

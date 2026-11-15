@@ -15,7 +15,7 @@ public final class ContentValidatorRegistry {
     }
 
     public void registerComponent(ComponentDescriptor descriptor) {
-        components.put(descriptor.type().toLowerCase(java.util.Locale.ROOT), descriptor);
+        components.put(descriptor.category() + ':' + descriptor.type().toLowerCase(java.util.Locale.ROOT), descriptor);
     }
 
     public void registerContent(ContentKind kind, ContentValidator<CompiledContent> validator) {
@@ -23,7 +23,13 @@ public final class ContentValidatorRegistry {
     }
 
     public ComponentDescriptor component(String type) {
-        return components.get(type.toLowerCase(java.util.Locale.ROOT));
+        String normalized = type.toLowerCase(java.util.Locale.ROOT);
+        return components.values().stream().filter(value -> value.type().equalsIgnoreCase(normalized)).findFirst().orElse(null);
+    }
+
+    public ComponentDescriptor component(String type, String category) {
+        String key = type.toLowerCase(java.util.Locale.ROOT);
+        return components.getOrDefault(category + ':' + key, components.get(":" + key));
     }
 
     public List<ContentValidator<CompiledContent>> validators(ContentKind kind) {

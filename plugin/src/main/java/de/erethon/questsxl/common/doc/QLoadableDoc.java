@@ -12,4 +12,5 @@ public @interface QLoadableDoc {
     String description() default "";
     String shortExample() default "";
     String[] longExample() default {};
+    String[] contexts() default {};
 }

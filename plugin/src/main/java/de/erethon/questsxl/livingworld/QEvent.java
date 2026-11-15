@@ -14,7 +14,6 @@ import de.erethon.questsxl.common.Scorable;
 import de.erethon.questsxl.common.data.QDatabaseManager;
 import de.erethon.questsxl.component.condition.QCondition;
 import de.erethon.questsxl.error.FriendlyError;
-import de.erethon.questsxl.event.QEventCompleteEvent;
 import de.erethon.questsxl.component.objective.ActiveObjective;
 import de.erethon.questsxl.common.ObjectiveHolder;
 import de.erethon.questsxl.component.objective.QObjective;
@@ -56,14 +55,15 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     private final List<QAction> failActions = new ArrayList<>();
     private final Set<QCondition> startConditions = new LinkedHashSet<>();
 
-    private final Map<Integer, Set<QAction>> rewards = new LinkedHashMap<>();
-    private boolean giveAllRewards = true;
+    private final EventRewards rewards = new EventRewards();
 
     private final Set<ActiveObjective> currentObjectives = new HashSet<>();
 
     private String objectiveDisplayText;
 
     private int cooldown;
+    private int timeoutSeconds;
+    private long runStartedAt;
 
     private int range;
     private int canActivateRange;
@@ -85,6 +85,9 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     private final Map<UUID, Integer> eventParticipation = new HashMap<>();
     private final Map<UUID, Runnable> ownedMobs = new LinkedHashMap<>();
     private RuntimeScope stageTasks;
+    private EventParticipationProfile participationProfile = EventParticipationProfile.NONE;
+    private final EventSignals signals = new EventSignals();
+    private boolean playtest;
     private final EventRunTrace trace = new EventRunTrace();
     private UUID runId;
     private QStage completedStage;
@@ -120,6 +123,14 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         }
     }
 
+    public void setPlaytest(boolean playtest) {
+        this.playtest = playtest;
+    }
+
+    public boolean isPlaytest() {
+        return playtest;
+    }
+
     public boolean isIncident() {
         return incidentCenter != null;
     }
@@ -151,39 +162,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     }
 
     public void reward() {
-        for (Map.Entry<QPlayer, Integer> playerEntry : getParticipants().entrySet()) {
-            new QEventCompleteEvent(playerEntry.getKey().getPlayer(), playerEntry.getKey(), this, playerEntry.getValue()).callEvent();
-            if (giveAllRewards) {
-                for (Map.Entry<Integer, Set<QAction>> reward : rewards.entrySet()) {
-                    if (reward.getKey() <= playerEntry.getValue()) {
-                        for (QAction action : reward.getValue()) {
-                            runRewardAction(playerEntry, action);
-                        }
-                    }
-                }
-                continue;
-            }
-            int highestRewardKey = rewards.keySet().stream()
-                    .filter(key -> key <= playerEntry.getValue())
-                    .max(Integer::compareTo)
-                    .orElse(-1);
-            if (highestRewardKey != -1) {
-                for (QAction action : rewards.get(highestRewardKey)) {
-                    runRewardAction(playerEntry, action);
-                }
-            }
-        }
-    }
-
-    private void runRewardAction(Map.Entry<QPlayer, Integer> playerEntry, QAction action) {
-        try {
-            action.play(playerEntry.getKey());
-        } catch (Exception e) {
-            FriendlyError error = new FriendlyError("Event: " + id, "Failed to execute reward action", e.getMessage(), "Action: " + action.getClass().getSimpleName());
-            error.addPlayer(playerEntry.getKey());
-            error.addStacktrace(e.getStackTrace());
-            QuestsXL.get().getErrors().add(error);
-        }
+        rewards.dispatch(this);
     }
 
     @Override
@@ -202,6 +181,10 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
             case FAILED -> stop(true);
             case DISABLED, NOT_STARTED -> {
                 if (!ready || retired || ending) return;
+                if (this.state == EventState.ACTIVE) {
+                    plugin.getEventManager().chains().interrupted(this);
+                    plugin.getEventManager().recordRun(this, "interrupted");
+                }
                 this.state = state;
                 timeLastCompleted = 0;
                 resetRun();
@@ -227,6 +210,10 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     public void update() {
         if (!ready || retired || ending || state == EventState.DISABLED) return;
         if (state == EventState.ACTIVE) {
+            if (timeoutSeconds > 0 && System.currentTimeMillis() - runStartedAt >= timeoutSeconds * 1000L) {
+                stop(true);
+                return;
+            }
             refreshPlayersInRange();
             playActions(updateActions, stageTasks);
             if (state == EventState.ACTIVE && completedStage == currentStage) progress();
@@ -237,15 +224,22 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
             state = EventState.NOT_STARTED;
             saveState();
         }
-        Location center = getCenterLocation();
-        if (autoStart && !center.getNearbyPlayers(canActivateRange,
-                player -> inRange(player, center, canActivateRange)).isEmpty()) {
+        if (autoStart && plugin.getEventManager().chains().permitsAutoStart(this) && hasNearbyParticipants()) {
             startFromAction(false);
         }
     }
 
     public boolean startFromAction(boolean skipConditions) {
         return startEvent(skipConditions, false);
+    }
+
+    public boolean hasNearbyParticipants() {
+        Location center = getCenterLocation();
+        return !center.getNearbyPlayers(canActivateRange, player -> inRange(player, center, canActivateRange)).isEmpty();
+    }
+
+    public boolean startFromChain() {
+        return state != EventState.DISABLED && startEvent(false, true);
     }
 
     public boolean forceStart() {
@@ -255,6 +249,8 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     private boolean startEvent(boolean skipConditions, boolean force) {
         if (!ready || retired || starting || ending || state == EventState.ACTIVE
                 || (!force && (state == EventState.DISABLED || !cooldownElapsed()))) return false;
+        if (!plugin.getEventManager().chains().permitsStart(this)
+                || !plugin.getEventManager().getIncidentManager().permitsFixedStart(this)) return false;
         starting = true;
         try {
             return beginRun(skipConditions, force);
@@ -276,7 +272,10 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         if (!force && !first.canStart(this)) return false;
         state = EventState.ACTIVE;
         runId = UUID.randomUUID();
+        runStartedAt = System.currentTimeMillis();
         trace.begin(runId);
+        rewards.resetDispatches();
+        plugin.getEventManager().chains().started(this);
         timeLastCompleted = 0;
         currentStage = first;
         stageTasks = new RuntimeScope();
@@ -331,8 +330,10 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
             playActions(failed ? failActions : finishActions, null);
             if (!failed) reward();
         } finally {
+            plugin.getEventManager().recordRun(this, failed ? "failed" : "completed");
             resetRun();
             ending = false;
+            plugin.getEventManager().chains().finished(this, failed);
         }
         return true;
     }
@@ -437,6 +438,15 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         ownedMobs.remove(mobId);
     }
 
+    public boolean acceptSignal(ActiveObjective objective, EventParticipationProfile.Signal kind, UUID entity,
+                                ObjectiveHolder instigator) {
+        return signals.award(this, participationProfile, objective, kind, entity, instigator);
+    }
+
+    public int getRewardTiersPaid() {
+        return rewards.dispatches();
+    }
+
     public Set<QPlayer> getActionContributors() {
         return objectiveContributors == null ? Set.copyOf(playersInRange) : objectiveContributors;
     }
@@ -464,6 +474,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         stageTasks = null;
         clearObjectives();
         runId = null;
+        signals.clear();
         List<Runnable> cleanupActions = List.copyOf(ownedMobs.values());
         ownedMobs.clear();
         for (Runnable cleanup : cleanupActions) {
@@ -539,12 +550,15 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         this.centerLocation = centerLocation;
     }
 
-    public boolean acceptsParticipant(QPlayer player) {
-        if (!isIncident()) return true;
+    public boolean acceptsSignalFrom(QPlayer player) {
         Location center = getCenterLocation();
         return player != null && player.isDataLoaded() && !player.isClosed()
                 && center.getWorld().equals(player.getPlayer().getWorld())
                 && inRange(player.getPlayer(), center, range);
+    }
+
+    public boolean acceptsParticipant(QPlayer player) {
+        return !isIncident() || acceptsSignalFrom(player);
     }
 
     public void participate(@NotNull QPlayer player, int amount) {
@@ -595,7 +609,10 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
 
     @Override
     public void load() {
-        MacroProcessor.process(cfg, QuestsXL.get().getMacroRegistry());
+        var macros = QuestsXL.get().getMacroRegistry();
+        MacroProcessor.process(cfg, macros);
+        de.erethon.questsxl.content.QxlDocuments.prepare(cfg, macros.getTemplates());
+        participationProfile = plugin.getEventManager().participationProfile(cfg.getString("participationProfile"));
         ConfigurationSection locationSection = cfg.getConfigurationSection("startLocation");
 
         // Load displayName
@@ -604,6 +621,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         }
 
         cooldown = cfg.getInt("cooldown", 0);
+        timeoutSeconds = cfg.getInt("timeoutSeconds", 0);
         range = cfg.getInt("range", 32);
         canActivateRange = cfg.getInt("canActivateRange", range);
         autoStart = cfg.getBoolean("autoStart", true);
@@ -639,28 +657,9 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
             }
         }
 
-        if (cfg.contains("rewards")) {
-            ConfigurationSection rewardSection = cfg.getConfigurationSection("rewards");
-            for (String key : rewardSection.getKeys(false)) {
-                ConfigurationSection rewardEntry = rewardSection.getConfigurationSection(key);
-                int id = Integer.parseInt(key);
-                Set<QComponent> rewardSet = (Set<QComponent>) QConfigLoader.load(this, key, rewardSection, QRegistries.ACTIONS, source);
-                if (rewardSet == null) {
-                    continue;
-                }
-                Set<QAction> actionSet = new LinkedHashSet<>();
-                for (QComponent loadable : rewardSet) {
-                    if (loadable instanceof QAction action) {
-                        actionSet.add(action);
-                        action.setParent(this);
-                    }
-                }
-                rewards.put(id, actionSet);
-            }
-        }
+        rewards.load(this, cfg, source);
         if (cfg.contains("onFinish")) finishActions.addAll((Collection<? extends QAction>) QConfigLoader.load(this, "onFinish", cfg, QRegistries.ACTIONS, source));
         if (cfg.contains("onFail")) failActions.addAll((Collection<? extends QAction>) QConfigLoader.load(this, "onFail", cfg, QRegistries.ACTIONS, source));
-        giveAllRewards = cfg.getBoolean("giveAllRewards", true);
 
         ConfigurationSection stageSection = cfg.getConfigurationSection("stages");
         if (stageSection == null) {

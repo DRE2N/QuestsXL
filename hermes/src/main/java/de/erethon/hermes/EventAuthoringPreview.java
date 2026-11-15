@@ -14,6 +14,10 @@ final class EventAuthoringPreview {
     private EventAuthoringPreview() {}
 
     static Result preview(String yaml, Integer requestedSeed, Map<String, Object> validation) {
+        return preview(yaml, requestedSeed, validation, Map.of());
+    }
+
+    static Result preview(String yaml, Integer requestedSeed, Map<String, Object> validation, Map<String, Object> templates) {
         YamlConfiguration event = new YamlConfiguration();
         try {
             event.loadFromString(yaml);
@@ -21,6 +25,11 @@ final class EventAuthoringPreview {
             return new Result(validation, List.of(), List.of(), List.of(), List.of(), List.of(), List.of());
         }
 
+        try {
+            de.erethon.questsxl.content.QxlDocuments.prepare(event, templates);
+        } catch (IllegalArgumentException ignored) {
+            // Show the compiler diagnostics even if the preview cannot expand the draft.
+        }
         List<Defense> defenses = new ArrayList<>();
         List<Transition> transitions = new ArrayList<>();
         List<String> notes = new ArrayList<>();

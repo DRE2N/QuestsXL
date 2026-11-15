@@ -3,6 +3,8 @@ package de.erethon.questsxl.livingworld;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.error.FriendlyError;
 import de.erethon.questsxl.livingworld.incident.IncidentManager;
+import de.erethon.questsxl.livingworld.chain.EventChainManager;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.scheduler.BukkitRunnable;
 
 import java.io.File;
@@ -10,12 +12,18 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 
 public class QEventManager {
 
     Set<QEvent> events = new LinkedHashSet<>();
     private EventUpdater updater;
+    private final EventRunMetrics metrics = new EventRunMetrics(
+            QuestsXL.get().getDataFolder().toPath().resolve("event-runs.tsv"), QuestsXL.get().getLogger());
+    private final EventChainManager chains = new EventChainManager(QuestsXL.get(), this);
+    private final Map<String, EventParticipationProfile> profiles = new HashMap<>();
     private final IncidentManager incidents = new IncidentManager(QuestsXL.get(), this);
 
     public QEventManager() {
@@ -43,7 +51,10 @@ public class QEventManager {
         incidents.shutdown();
         events.forEach(QEvent::retire);
         events.clear();
+        File root = QuestsXL.get().getDataFolder();
+        loadProfiles(new File(root, "participationProfiles.yml"));
         loadDirectory(file);
+        chains.load(root);
         events.forEach(event -> QuestsXL.get().getDatabaseManager().loadEventState(event));
         QuestsXL.log("Loaded " + events.size() + " events.");
         incidents.load(new File(QuestsXL.get().getDataFolder(), "incidents.yml"));
@@ -98,6 +109,38 @@ public class QEventManager {
         events.add(event);
     }
 
+    private void loadProfiles(File file) {
+        profiles.clear();
+        var yaml = YamlConfiguration.loadConfiguration(file);
+        for (String id : yaml.getKeys(false)) {
+            try {
+                var section = yaml.getConfigurationSection(id);
+                if (section == null) throw new IllegalArgumentException("Expected a profile mapping.");
+                profiles.put(id, EventParticipationProfile.read(section));
+            } catch (IllegalArgumentException exception) {
+                QuestsXL.get().getLogger().warning("Participation profile " + id + " — " + exception.getMessage());
+            }
+        }
+    }
+
+    public EventParticipationProfile participationProfile(String id) {
+        if (id == null) return EventParticipationProfile.NONE;
+        EventParticipationProfile profile = profiles.get(id);
+        if (profile == null) throw new IllegalArgumentException("Unknown participation profile '" + id + "'.");
+        return profile;
+    }
+
+    public void recordRun(QEvent event, String outcome) {
+        if (event.getRunId() == null || event.isPlaytest()) return;
+        IncidentManager.RunSite site = incidents.runSite(event);
+        metrics.record(site == null ? event.getId() : site.recipe(), site == null ? "" : site.center(),
+                event.getRunId(), outcome, event.getRewardTiersPaid());
+    }
+
+    public EventChainManager chains() {
+        return chains;
+    }
+
     public IncidentManager getIncidentManager() {
         return incidents;
     }
@@ -129,6 +172,7 @@ public class QEventManager {
                             "Failed to update event", exception.getMessage(), "").addStacktrace(exception.getStackTrace()));
                 }
             }
+            chains.update();
             incidents.update();
         }
     }

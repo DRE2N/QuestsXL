@@ -43,7 +43,7 @@ public class QQuest implements Completable, QComponent {
     public QQuest(File file) {
         String fileName = file.getName();
         source = fileName;
-        name = fileName.replace(".yml", "");
+        name = fileName.substring(0, fileName.lastIndexOf('.'));
         cfg = YamlConfiguration.loadConfiguration(file);
         if (cfg.getKeys(false).size() == 0) {
             QuestsXL.get().getErrors().add(new FriendlyError("Quest: " + this.getName(), "Datei ungültig.", "Datei " + file.getName() + " ist ungültig.", "Wahrscheinlich falsche Einrückung."));
@@ -152,7 +152,9 @@ public class QQuest implements Completable, QComponent {
 
     @Override
     public void load() {
-        MacroProcessor.process(cfg, QuestsXL.get().getMacroRegistry());
+        var macros = QuestsXL.get().getMacroRegistry();
+        MacroProcessor.process(cfg, macros);
+        de.erethon.questsxl.content.QxlDocuments.prepare(cfg, macros.getTemplates());
         // General
         if (cfg.contains("displayName")) {
             displayName = QTranslatable.fromString(cfg.getString("displayName"));

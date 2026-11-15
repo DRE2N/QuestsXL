@@ -4,6 +4,7 @@ import de.erethon.questsxl.common.QRegistries;
 import de.erethon.questsxl.common.QRegistry;
 import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
+import de.erethon.questsxl.common.doc.QParamGroup;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.script.VariableProvider;
 
@@ -64,12 +65,9 @@ public class QxlComponentCatalogService {
             Map<String, Map<String, Object>> paramsByName = new LinkedHashMap<>();
             for (Class<?> current = type; current != null && current != Object.class; current = current.getSuperclass()) {
                 for (Field field : current.getDeclaredFields()) {
-                    QParamDoc param = field.getAnnotation(QParamDoc.class);
-                    if (param == null) {
-                        continue;
-                    }
-                    String name = param.name().isBlank() ? field.getName() : param.name();
-                    paramsByName.putIfAbsent(name, paramData(entry.getKey(), name, param.description(), param.def(), param.required(), field.getType().getSimpleName(), field));
+                    if (field.isAnnotationPresent(QParamGroup.class)) {
+                        for (Field member : field.getType().getDeclaredFields()) addParameter(paramsByName, entry.getKey(), member);
+                    } else addParameter(paramsByName, entry.getKey(), field);
                 }
             }
             addSyntheticParams(paramsByName, entry.getKey(), category);
@@ -81,11 +79,30 @@ public class QxlComponentCatalogService {
             component.put("shortExample", doc == null ? "" : doc.shortExample());
             component.put("longExample", doc == null ? List.of() : List.of(doc.longExample()));
             component.put("params", params);
+            component.put("contexts", doc == null ? List.of() : List.of(doc.contexts()));
             component.put("providedVariables", providedVariables(instance));
             result.add(component);
         }
         result.sort(Comparator.comparing(e -> String.valueOf(e.get("id"))));
         return result;
+    }
+
+    private void addParameter(Map<String, Map<String, Object>> params, String componentId, Field field) {
+        QParamDoc param = field.getAnnotation(QParamDoc.class);
+        if (param == null) return;
+        String name = param.name().isBlank() ? field.getName() : param.name();
+        var data = paramData(componentId, name, param.description(), param.def(), param.required(),
+                field.getType().getSimpleName(), field);
+        if (!param.catalog().isBlank()) {
+            data.put("optionsSource", param.catalog());
+            data.put("multiple", param.multiple());
+        }
+        if (!param.editor().isBlank()) data.put("editorKind", param.editor());
+        if (!param.unit().isBlank()) {
+            data.put("baseUnit", param.unit());
+            data.put("editorKind", param.unit().equals("ticks") ? "ticksDuration" : "duration");
+        }
+        params.putIfAbsent(name, data);
     }
 
     private Map<String, Object> paramData(String componentId, String name, String description, String defaultValue, boolean required, String javaType, Field field) {

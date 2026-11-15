@@ -33,7 +33,7 @@ Run `scripts/Get-ErethonAuthoringContext.ps1` to locate content and search for r
 6. Use current component and asset metadata when local Hermes is available. See `references/hermes-local-api.md`. Use the file-backed `QuestsXL\locations.yml` registry for coordinates that still need in-game placement; do not invent placeholder coordinates.
 7. If live metadata or bundle validation is needed and local Papyrus is stopped, use `references/papyrus-local-server.md` to prepare and start it automatically. Reuse a pre-existing server; stop only a server started for this task.
 8. Apply source-checkout changes to the local plugin runtime with `Sync-ErethonProductionContent.ps1 -Action Apply` only when live validation needs them.
-9. Validate the complete bundle, not each QXL file in isolation. Repair every error and assess warnings before handing off.
+9. Validate the complete bundle, not each QXL file in isolation. Include chains, incidents, participation profiles, and named locations when authoring regional events. Repair every error and assess warnings before handing off.
 10. Save or present drafts only by default. Require explicit user approval before publication, reload, deployment, Git push, or other live activation.
 
 ## Authoring rules

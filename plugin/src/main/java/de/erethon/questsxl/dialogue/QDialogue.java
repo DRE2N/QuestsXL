@@ -39,9 +39,10 @@ public class QDialogue implements QComponent {
     private boolean canStartFromNPC = true;
 
     public QDialogue(File file) {
-        this.name = file.getName().replace(".yml", "");
+        this.name = file.getName().replaceFirst("\\.ya?ml$", "");
         this.file = file;
         this.cfg = YamlConfiguration.loadConfiguration(file);
+        de.erethon.questsxl.content.QxlDocuments.prepare(cfg, QuestsXL.get().getMacroRegistry().getTemplates());
         if (cfg.getKeys(false).size() == 0) {
             QuestsXL.get().getErrors().add(new FriendlyError("Dialog: " + name, "Datei ungültig.", "Datei " + file.getName() + " ist ungültig.", "Wahrscheinlich falsche Einrückung."));
             return;
