@@ -1,0 +1,28 @@
+{
+  "namespace": "questsxl_ui",
+  "fontId": "quests",
+  "html": "prompt.html",
+  "width": 480,
+  "height": 306,
+  "dialogScale": "two-thirds",
+  "renderScale": 6,
+  "bodyFontSize": 15,
+  "bodyFontOversample": 4,
+  "bodyFont": "assets/AlegreyaSans-Medium.ttf",
+  "bodyFontLicense": "assets/OFL-AlegreyaSans.txt",
+  "packVersion": [97, 1],
+  "pages": [
+    {"id":"prompt-message","selected":"prompt-message","html":"prompt.html","width":480,"height":306},
+    {"id":"prompt-confirm","selected":"prompt-confirm","html":"prompt.html","width":480,"height":252},
+    {"id":"prompt-input","selected":"prompt-input","html":"prompt.html","width":480,"height":162},
+    {"id":"prompt-1","selected":"prompt-1","html":"prompt.html","width":620,"height":306},
+    {"id":"prompt-2","selected":"prompt-2","html":"prompt.html","width":620,"height":306},
+    {"id":"prompt-3","selected":"prompt-3","html":"prompt.html","width":620,"height":306},
+    {"id":"prompt-4","selected":"prompt-4","html":"prompt.html","width":620,"height":306},
+    {"id":"prompt-5","selected":"prompt-5","html":"prompt.html","width":620,"height":306},
+    {"id":"prompt-6","selected":"prompt-6","html":"prompt.html","width":620,"height":306},
+    {"id":"explorer-0","selected":"0","html":"explorer.html","width":680,"height":378},
+    {"id":"explorer-1","selected":"1","html":"explorer.html","width":680,"height":378},
+    {"id":"explorer-2","selected":"2","html":"explorer.html","width":680,"height":378}
+  ]
+}

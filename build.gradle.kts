@@ -64,7 +64,7 @@ project(":plugin") {
         group = "Erethon"
         description = "Used for deploying the plugin to the shared server. runServer will do this automatically." +
                 "This task is only for manual deployment when running runServer from another plugin."
-        dependsOn(":plugin:shadowJar", ":plugin:deploySidebarPackFragment")
+        dependsOn(":plugin:shadowJar", ":plugin:deploySidebarPackFragment", ":plugin:deployRheaPackFragment")
         from(project(":plugin").layout.buildDirectory.file("libs/QuestsXL-$version-all.jar"))
         into("C:\\Dev\\Erethon\\plugins")
     }

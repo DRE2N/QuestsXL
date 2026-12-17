@@ -518,7 +518,7 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
         }
         if (cfg.contains("conditions")) {
             conditions.addAll(cfg.getConditions(this, "conditions"));
-            QuestsXL.log("Loaded conditions for " + this.getClass().getSimpleName() + ": " + conditions.size());
+            QuestsXL.get().getLogger().fine("Loaded conditions for " + this.getClass().getSimpleName() + ": " + conditions.size());
         }
         if (cfg.contains("scopeSuccess")) {
             completeScope = ActionScope.valueOf(cfg.getString("scopeSuccess").toUpperCase());
@@ -541,7 +541,7 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
         }
         if (cfg.contains("onProgress")) {
             progressActions.addAll(cfg.getActions(this, "onProgress"));
-            QuestsXL.log("Loaded progress actions for " + this.getClass().getSimpleName() + ": " + progressActions.size());
+            QuestsXL.get().getLogger().fine("Loaded progress actions for " + this.getClass().getSimpleName() + ": " + progressActions.size());
         }
         if (cfg.contains("scopeConditionFail")) {
             conditionFailScope = ActionScope.valueOf(cfg.getString("scopeConditionFail").toUpperCase());

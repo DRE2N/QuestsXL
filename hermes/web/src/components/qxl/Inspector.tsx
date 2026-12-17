@@ -1,13 +1,15 @@
 import { useEffect, useState } from 'react';
 import { stringify } from 'yaml';
-import { ActionIcon, Badge, Box, Button, Code, Group, Paper, ScrollArea, Select, Stack, Text, TextInput, Textarea } from '@mantine/core';
+import { ActionIcon, Badge, Box, Button, Code, Group, NumberInput, Paper, ScrollArea, Select, Stack, Text, TextInput, Textarea } from '@mantine/core';
 import { IconArrowDown, IconArrowUp, IconCopy, IconTrash } from '@tabler/icons-react';
 import type { AssetCatalog, Catalog, ComponentParam, EditorKind, EntryCategory, QxlDocument, QxlEntry, QxlInteraction, QxlStage, Selection, VariableOption } from '../../api/types';
 import { variablesForQxlSelection } from '../../catalog/variables';
 import { ValueField } from '../fields/ValueField';
 import { StructuredValueField } from '../fields/StructuredValueField';
 import { NamedTemplateEditor } from './NamedTemplateEditor';
+import { EventVariantsEditor } from './EventVariantsEditor';
 import { TemplateArguments } from './TemplateArguments';
+import { addChronicleOffer } from '../../model/qxlDocument';
 import { addEntryToEntrySlot, addEntryToInteraction, addEntryToRewardSlot, addEntryToRootSlot, addEntryToStage, addRewardSlot, asRecord, catalogFor, changeEntryType, defaultValue, deleteEntry, deleteInteraction, deleteStage, duplicateEntry, findEntry, mergeParams, moveEntry, moveStage, parseLooseValue, renameInteraction, renameRewardSlot, renameStage, rootFieldKind, rootFields, rootSlotsForInspector, slotNamesFor } from '../../model/qxlDocument';
 export function Inspector({ doc, ownerId, selection, catalog, disabled, onMutate, assets }: { doc: QxlDocument; ownerId: string; selection: Selection; catalog: Catalog; disabled: boolean; onMutate: (mutator: (draft: QxlDocument) => Selection | void) => void; assets: AssetCatalog }) {
   const selectedEntry = selection.kind === 'entry' ? findEntry(doc, selection.id)?.entry : null;
@@ -29,8 +31,46 @@ export function Inspector({ doc, ownerId, selection, catalog, disabled, onMutate
   );
 }
 
+const CHRONICLE_DEFAULTS: Record<string, unknown> = {
+  'chronicle.enabled': true,
+  'chronicle.markScore': 'chronicle_marks',
+  'chronicle.marks.perDaily': 1,
+  'chronicle.marks.perWeekly': 3,
+  'chronicle.marks.dailyBonus': 2,
+  'chronicle.marks.weeklyBonus': 5,
+  'chronicle.marks.perMasteryPoint': 1,
+  'chronicle.rerolls.daily': 1,
+  'chronicle.rerolls.weekly': 1,
+  'chronicle.rerolls.cost': 0,
+  'chronicle.shop.offersPerWeek': 3
+};
+
+function ChronicleTools({ doc, disabled, onMutate }: { doc: QxlDocument; disabled: boolean; onMutate: (mutator: (draft: QxlDocument) => Selection | void) => void }) {
+  const [offerId, setOfferId] = useState('');
+  const hasChronicle = Object.keys(doc.metadata).some((key) => key.startsWith('chronicle.'));
+  return (
+    <Paper p="sm" withBorder className="slotBox">
+      <Text fw={600}>Chronicle</Text>
+      <Text size="xs" c="dimmed" mb="xs">Players earn chronicle marks from daily and weekly quests, can reroll unfinished quests and spend marks on a weekly rotating selection of offers (/chronik).</Text>
+      {!hasChronicle && <Button size="xs" variant="light" disabled={disabled} onClick={() => onMutate((draft) => { Object.assign(draft.metadata, CHRONICLE_DEFAULTS); })}>Enable chronicle</Button>}
+      {hasChronicle && (
+        <NumberInput size="xs" mb="xs" min={0} allowDecimal={false} disabled={disabled} label="Marks per surplus mastery point"
+          description="Paid when a player with every mastery unlocked earns another point through XP."
+          value={Number(doc.metadata['chronicle.marks.perMasteryPoint'] ?? 1)}
+          onChange={(value) => onMutate((draft) => { draft.metadata['chronicle.marks.perMasteryPoint'] = Math.max(0, Number(value) || 0); })} />
+      )}
+      {hasChronicle && (
+        <Group align="end" gap="xs">
+          <TextInput size="xs" label="New offer id" placeholder="coin_purse" value={offerId} disabled={disabled} onChange={(event) => setOfferId(event.currentTarget.value)} />
+          <Button size="xs" variant="light" disabled={disabled || !offerId.trim()} onClick={() => { onMutate((draft) => { addChronicleOffer(draft, offerId); }); setOfferId(''); }}>Add offer</Button>
+        </Group>
+      )}
+    </Paper>
+  );
+}
+
 function RootInspector({ doc, catalog, disabled, onMutate, assets, variables }: { doc: QxlDocument; catalog: Catalog; disabled: boolean; onMutate: (mutator: (draft: QxlDocument) => Selection | void) => void; assets: AssetCatalog; variables: VariableOption[] }) {
-  const fields = rootFields(doc.type, doc.metadata).filter((field) => field !== 'templates');
+  const fields = rootFields(doc.type, doc.metadata).filter((field) => field !== 'templates' && !(doc.type === 'events' && (field === 'variants' || field === 'variables')));
   const slots = rootSlotsForInspector(doc);
   return (
     <>
@@ -38,6 +78,8 @@ function RootInspector({ doc, catalog, disabled, onMutate, assets, variables }: 
       {['events', 'quests', 'interactions', 'macros', 'periodicQuests', 'globalObjectives'].includes(doc.type) && <NamedTemplateEditor value={doc.metadata.templates} assets={assets}
         catalog={catalog} disabled={disabled} onChange={(next) => onMutate((draft) => { draft.metadata.templates = next; })} />}
       {fields.map((field) => <ValueField key={field} label={field} value={field === 'giveAllRewards' ? doc.metadata[field] ?? true : doc.metadata[field]} description={field === 'giveAllRewards' ? 'Give every reward tier up to the participation score. Disable this to give only the highest matching tier.' : undefined} kind={rootFieldKind(field)} disabled={disabled} assets={assets} variables={variables} onChange={(value) => onMutate((draft) => { draft.metadata[field] = value; })} />)}
+      {doc.type === 'periodicQuests' && <ChronicleTools doc={doc} disabled={disabled} onMutate={onMutate} />}
+      {doc.type === 'events' && <EventVariantsEditor doc={doc} disabled={disabled} onMutate={onMutate} assets={assets} />}
       {slots.map((slot) => (
         <SlotEditor key={slot.name} title={slot.name} category={slot.category} entries={doc.rootSlots[slot.name] || []} catalog={catalog} disabled={disabled} onAdd={(type) => onMutate((draft) => addEntryToRootSlot(draft, slot.name, slot.category, type, catalog))} />
       ))}

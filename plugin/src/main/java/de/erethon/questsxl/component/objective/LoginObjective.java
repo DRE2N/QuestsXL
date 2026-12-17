@@ -3,7 +3,8 @@ package de.erethon.questsxl.component.objective;
 import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.script.QTranslatable;
 import org.bukkit.entity.Player;
-import org.bukkit.event.player.PlayerJoinEvent;
+import de.erethon.questsxl.event.QCharacterLoginEvent;
+import de.erethon.questsxl.player.QPlayer;
 
 @QLoadableDoc(
         value = "login",
@@ -13,12 +14,13 @@ import org.bukkit.event.player.PlayerJoinEvent;
                 "login:",
         }
 )
-public class LoginObjective extends QBaseObjective<PlayerJoinEvent> {
+public class LoginObjective extends QBaseObjective<QCharacterLoginEvent> {
 
     @Override
-    public void check(ActiveObjective active, PlayerJoinEvent event) {
-        if (!conditions(event.getPlayer())) return;
-        checkCompletion(active, this, plugin.getDatabaseManager().getCurrentPlayer(event.getPlayer()));
+    public void check(ActiveObjective active, QCharacterLoginEvent event) {
+        if (!(active.getHolder() instanceof QPlayer player) || player.getPlayer() != event.getPlayer()
+                || !conditions(event.getPlayer())) return;
+        checkCompletion(active, this, player);
     }
 
     @Override
@@ -27,7 +29,7 @@ public class LoginObjective extends QBaseObjective<PlayerJoinEvent> {
     }
 
     @Override
-    public Class<PlayerJoinEvent> getEventType() {
-        return PlayerJoinEvent.class;
+    public Class<QCharacterLoginEvent> getEventType() {
+        return QCharacterLoginEvent.class;
     }
 }

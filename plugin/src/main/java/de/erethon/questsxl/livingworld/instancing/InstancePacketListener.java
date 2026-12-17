@@ -57,7 +57,7 @@ public class InstancePacketListener extends ChannelDuplexHandler {
             return;
         }
 
-        QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(player.getBukkitEntity());
+        QPlayer qPlayer = plugin.getDatabaseManager().getCachedCurrentPlayer(player.getBukkitEntity());
         if (qPlayer == null) {
             super.write(ctx, msg, promise);
             return;
@@ -92,7 +92,7 @@ public class InstancePacketListener extends ChannelDuplexHandler {
             return;
         }
 
-        QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(player.getBukkitEntity());
+        QPlayer qPlayer = plugin.getDatabaseManager().getCachedCurrentPlayer(player.getBukkitEntity());
         if (qPlayer == null) {
             super.channelRead(ctx, msg);
             return;

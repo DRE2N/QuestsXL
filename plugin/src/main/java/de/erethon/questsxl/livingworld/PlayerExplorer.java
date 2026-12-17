@@ -1,5 +1,8 @@
 package de.erethon.questsxl.livingworld;
 
+import de.erethon.hecate.hint.Hint;
+import de.erethon.hecate.hint.Hints;
+import com.google.gson.JsonArray;
 import com.google.gson.JsonObject;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.livingworld.respawn.RespawnPointUnlockMode;
@@ -22,6 +25,8 @@ import java.util.Set;
  */
 public class PlayerExplorer {
 
+    private static final String WORLD_POINTS_KEY = "worldPoints";
+
     private final QuestsXL plugin = QuestsXL.get();
     private final Exploration exploration = plugin.getExploration();
 
@@ -34,6 +39,12 @@ public class PlayerExplorer {
 
     // Track standalone explorables completion
     private final Set<CompletedExplorable> completedStandaloneExplorables = new HashSet<>();
+
+    private final Set<String> climbedWatchtowers = new HashSet<>();
+    /** Places seen from a watchtower but not visited yet. */
+    private final Set<String> revealedPlaces = new HashSet<>();
+    /** Best time per finished course in milliseconds. */
+    private final Map<String, Long> courseTimes = new HashMap<>();
 
     public PlayerExplorer(QPlayer qPlayer) {
         this.qPlayer = qPlayer;
@@ -65,6 +76,7 @@ public class PlayerExplorer {
         qPlayer.sendMessage(MiniMessage.miniMessage().deserialize("<gray><strikethrough>                    </strikethrough> <dark_gray>[<#edcc4b>❄<dark_gray>]<#edcc4b> <gray><strikethrough>                    </strikethrough>"));
         qPlayer.sendMessage(Component.text(" "));
         // Send unlock message based on explorable type
+        Hints.show(qPlayer.getPlayer(), explorable instanceof RespawnPoint ? Hint.RESPAWN_POINT : Hint.DISCOVERY);
         if (explorable instanceof RespawnPoint respawnPoint) {
             qPlayer.sendMessage(Component.translatable("qxl.explorable.respawn.unlocked",
                 respawnPoint.displayName().get()));
@@ -75,10 +87,44 @@ public class PlayerExplorer {
             qPlayer.sendMessage(Component.translatable("qxl.explorable.discovered",
                 explorable.displayName().get()));
         }
-        qPlayer.sendMessage(explorable.description().get());
+        if (explorable.description() != null) {
+            qPlayer.sendMessage(explorable.description().get());
+        }
 
         set.checkCompletion(qPlayer);
         qPlayer.saveToDatabase(); // Always save to database to ensure persistence
+        return true;
+    }
+
+    /** @return false if the player climbed it before */
+    public boolean completeWatchtower(String id) {
+        return climbedWatchtowers.add(id);
+    }
+
+    public boolean hasClimbed(String id) {
+        return climbedWatchtowers.contains(id);
+    }
+
+    public void reveal(String explorableId) {
+        revealedPlaces.add(explorableId);
+    }
+
+    public boolean isRevealed(Explorable explorable) {
+        return revealedPlaces.contains(explorable.id());
+    }
+
+    /** Best time in milliseconds, null if the player never finished the course. */
+    public @Nullable Long getCourseTime(String id) {
+        return courseTimes.get(id);
+    }
+
+    /** @return whether this is the player's best time so far */
+    public boolean finishCourse(String id, long millis) {
+        Long previous = courseTimes.get(id);
+        if (previous != null && previous <= millis) {
+            return false;
+        }
+        courseTimes.put(id, millis);
         return true;
     }
 
@@ -408,7 +454,31 @@ public class PlayerExplorer {
             json.addProperty("nearestRespawnPoint", nearestRespawnPointId);
         }
 
+        JsonObject worldPoints = new JsonObject();
+        worldPoints.add("watchtowers", toArray(climbedWatchtowers));
+        worldPoints.add("revealed", toArray(revealedPlaces));
+        JsonObject courses = new JsonObject();
+        courseTimes.forEach(courses::addProperty);
+        worldPoints.add("courses", courses);
+        json.add(WORLD_POINTS_KEY, worldPoints);
+
         return json;
+    }
+
+    private static JsonArray toArray(Set<String> values) {
+        JsonArray array = new JsonArray();
+        values.forEach(array::add);
+        return array;
+    }
+
+    private void loadWorldPoints(JsonObject json) {
+        if (!json.has(WORLD_POINTS_KEY)) {
+            return;
+        }
+        JsonObject worldPoints = json.getAsJsonObject(WORLD_POINTS_KEY);
+        worldPoints.getAsJsonArray("watchtowers").forEach(id -> climbedWatchtowers.add(id.getAsString()));
+        worldPoints.getAsJsonArray("revealed").forEach(id -> revealedPlaces.add(id.getAsString()));
+        worldPoints.getAsJsonObject("courses").entrySet().forEach(entry -> courseTimes.put(entry.getKey(), entry.getValue().getAsLong()));
     }
 
     public static PlayerExplorer fromJson(QPlayer qPlayer, JsonObject json) {
@@ -420,7 +490,7 @@ public class PlayerExplorer {
 
             // Skip special keys
             if (key.equals("standaloneExplorables") || key.equals("standaloneRespawnPoints") ||
-                key.equals("lastRespawnPoint") || key.equals("nearestRespawnPoint")) {
+                key.equals("lastRespawnPoint") || key.equals("nearestRespawnPoint") || key.equals(WORLD_POINTS_KEY)) {
                 return;
             }
 
@@ -481,6 +551,7 @@ public class PlayerExplorer {
         if (json.has("nearestRespawnPoint")) {
             explorer.nearestRespawnPointId = json.get("nearestRespawnPoint").getAsString();
         }
+        explorer.loadWorldPoints(json);
 
         return explorer;
     }
@@ -510,6 +581,7 @@ public class PlayerExplorer {
         qPlayer.sendMessage(MiniMessage.miniMessage().deserialize("<dark_purple><strikethrough>          </strikethrough> <dark_gray>[<#edcc4b>❄<dark_gray>]<#edcc4b> <dark_purple><strikethrough>          </strikethrough>"));
         qPlayer.sendMessage(Component.text(" "));
 
+        Hints.show(qPlayer.getPlayer(), explorable instanceof RespawnPoint ? Hint.RESPAWN_POINT : Hint.DISCOVERY);
         if (explorable instanceof RespawnPoint) {
             qPlayer.sendMessage(Component.translatable("qxl.explorable.respawn.unlocked",
                 explorable.displayName().get()));

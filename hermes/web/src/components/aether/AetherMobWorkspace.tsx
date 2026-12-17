@@ -78,6 +78,7 @@ export function AetherMobWorkspace({ selectedPath, yaml, catalog, assets, disabl
                   <ValidationSummary errors={errors} />
                   {section === 'identity' && <IdentitySection data={data} assets={assets} disabled={disabled} update={update} replace={replace} />}
                   {section === 'combat' && <CombatSection data={data} assets={assets} disabled={disabled} update={update} replace={replace} />}
+                  {section === 'boss' && <BossSection data={data} assets={assets} disabled={disabled} update={update} />}
                   {section === 'qxl' && <QxlSection data={data} catalog={catalog} assets={assets} disabled={disabled} update={update} />}
                   {section === 'ai' && <AiSection data={data} assets={assets} disabled={disabled} update={update} />}
                   {section === 'behavior' && <BehaviorSection data={data} assets={assets} disabled={disabled} update={update} />}
@@ -111,6 +112,8 @@ function IdentitySection({ data, assets, disabled, update, replace = () => undef
             <ValueField label="version" description="Content version marker." value={data.version ?? 1} kind="number" disabled={disabled} onChange={(value) => update('version', value)} />
             <ValueField label="team" description="Optional combat/faction team." value={data.team || ''} disabled={disabled} onChange={(value) => update('team', value)} />
           </Group>
+          <Select label="rank" description="Scales the level curve (Aether → Mob Curves). Empty uses the default rank, usually trash." data={Array.from(new Set(['trash', 'veteran', 'elite', 'boss', ...(data.rank ? [String(data.rank)] : [])]))}
+            value={data.rank ? String(data.rank) : null} clearable disabled={disabled} onChange={(value) => replace('rank', value || undefined)} />
           <MiniMessageField label="name.en" value={asRecord(data.name).en || ''} disabled={disabled} compact onChange={(value) => update('name.en', value)} />
           <MiniMessageField label="name.de" value={asRecord(data.name).de || ''} disabled={disabled} compact onChange={(value) => update('name.de', value)} />
         </Stack>
@@ -164,6 +167,37 @@ function CombatSection({ data, assets, disabled, update }: SectionProps) {
             <ValueField label="config.maximumAir" value={asRecord(data.config).maximumAir ?? 20} kind="number" disabled={disabled} onChange={(value) => update('config.maximumAir', value)} />
           </Group>
           <ValueField label="homeLocation" value={data.homeLocation || { x: 0, y: 64, z: 0, range: 32 }} kind="raw" disabled={disabled} onChange={(value) => update('homeLocation', value)} />
+        </Stack>
+      </Paper>
+    </Stack>
+  );
+}
+
+const BREAKBAR_FIELDS: { key: string; label: string; fallback: number; min: number; max: number; whole: boolean; description: string }[] = [
+  { key: 'max', label: 'Bar size', fallback: 100, min: 1, max: 10000, whole: false, description: 'Pressure needed to break the boss during one window.' },
+  { key: 'windowTicks', label: 'Window (ticks)', fallback: 140, min: 20, max: 1200, whole: true, description: 'How long players have to fill the bar once it opens.' },
+  { key: 'intervalTicks', label: 'Interval (ticks)', fallback: 280, min: 40, max: 12000, whole: true, description: 'Time between automatic windows. Must be at least window + 20.' },
+  { key: 'brokenTicks', label: 'Broken (ticks)', fallback: 120, min: 20, max: 600, whole: true, description: 'How long the boss stays stunned and exposed after breaking.' },
+  { key: 'damageMultiplier', label: 'Exposed damage multiplier', fallback: 1.5, min: 1, max: 5, whole: false, description: 'Damage taken while broken.' },
+  { key: 'viewRadius', label: 'View radius', fallback: 32, min: 8, max: 128, whole: false, description: 'Players within this range see the bar.' },
+  { key: 'ccPressurePerSecond', label: 'CC pressure per second', fallback: 20, min: 0, max: 1000, whole: false, description: 'Stuns and fears the boss ignores add this much pressure per second of duration; slows, silences and blinds count half. 0 disables.' }
+];
+
+function BossSection({ data, disabled, update }: SectionProps) {
+  const breakbar = asRecord(asRecord(data.boss).breakbar);
+  return (
+    <Stack gap="sm">
+      <SectionTitle title="Boss" description="Breakbar: bosses ignore crowd control, but skills and ignored control fill the bar. A full bar stuns the boss and exposes it to extra damage." />
+      <Paper p="md" withBorder className="slotBox">
+        <Stack gap="sm">
+          <Group grow>
+            <ValueField label="enabled" value={breakbar.enabled ?? false} kind="boolean" disabled={disabled} onChange={(value) => update('boss.breakbar.enabled', value)} />
+            <ValueField label="autoWindow" value={breakbar.autoWindow ?? true} kind="boolean" disabled={disabled} onChange={(value) => update('boss.breakbar.autoWindow', value)} />
+          </Group>
+          <TextInput label="Bar name" value={String(breakbar.name ?? 'Defiance')} disabled={disabled} onChange={(event) => update('boss.breakbar.name', event.currentTarget.value)} />
+          {BREAKBAR_FIELDS.map((field) => (
+            <NumberInput key={field.key} label={field.label} description={field.description} value={Number(breakbar[field.key] ?? field.fallback)} min={field.min} max={field.max} step={field.whole ? 1 : 0.1} allowDecimal={!field.whole} disabled={disabled} onChange={(value) => update(`boss.breakbar.${field.key}`, typeof value === 'number' ? value : field.fallback)} />
+          ))}
         </Stack>
       </Paper>
     </Stack>
@@ -801,6 +835,14 @@ function validateMob(data: MobData, assets: AssetCatalog) {
   const errors: Record<string, string> = {};
   if (!String(data.class || '').trim()) errors.class = 'Required. Aether uses this class to instantiate the creature.';
   if (!String(data.displayType || '').trim()) errors.displayType = 'Required. Use a vanilla entity type such as pig, zombie, or player.';
+  const breakbar = asRecord(asRecord(data.boss).breakbar);
+  for (const field of BREAKBAR_FIELDS) {
+    if (breakbar[field.key] == null) continue;
+    const value = Number(breakbar[field.key]);
+    if (!Number.isFinite(value) || (field.whole && !Number.isInteger(value))) errors[`boss.breakbar.${field.key}`] = `Must be ${field.whole ? 'a whole number' : 'a number'}.`;
+    else if (value < field.min || value > field.max) errors[`boss.breakbar.${field.key}`] = `Must be between ${field.min} and ${field.max}.`;
+  }
+  if (breakbar.intervalTicks != null && Number(breakbar.intervalTicks) < Number(breakbar.windowTicks ?? 140) + 20) errors['boss.breakbar.intervalTicks'] = 'Must be at least windowTicks + 20.';
   if (!String(asRecord(data.name).en || '').trim()) errors['name.en'] = 'Recommended. English is the fallback display name.';
   if (!String(asRecord(data.name).de || '').trim()) errors['name.de'] = 'Recommended for German player-facing content.';
   for (const level of normalizeLevels(data.leveling)) {
@@ -1036,6 +1078,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 const AETHER_SECTIONS = [
   { value: 'identity', label: 'Identity' },
   { value: 'combat', label: 'Combat' },
+  { value: 'boss', label: 'Boss' },
   { value: 'qxl', label: 'QXL' },
   { value: 'ai', label: 'AI' },
   { value: 'behavior', label: 'Behavior' },

@@ -4,6 +4,7 @@ import { Badge, Box, Group, Paper, SimpleGrid, Stack, Text, ThemeIcon } from '@m
 import { IconActivity, IconBook, IconChevronRight, IconDatabase, IconMapPin, IconServer, IconUsers } from '@tabler/icons-react';
 import { api } from '../../api/client';
 import { IncidentPreview } from '../incidents/IncidentPreview';
+import { EventTelemetryPanel } from '../events/EventTelemetryPanel';
 import type { ContentItem, ContentType } from '../../api/types';
 
 type ServerStatus = {
@@ -122,6 +123,8 @@ export function Dashboard({ types, onOpenType, onOpenServer, onOpenLocations }: 
             </Stack>
           </Paper>
         </SimpleGrid>
+
+        <EventTelemetryPanel />
 
         <Box>
           <Group justify="space-between" mb="md">

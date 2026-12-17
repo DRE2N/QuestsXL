@@ -254,6 +254,18 @@ public class HermesGitExportService {
             if (!source.startsWith(clone)) {
                 throw new IllegalArgumentException("Invalid managed git path for " + type.id());
             }
+            if (type == HermesContentType.HEPHAESTUS_COSMETICS || type == HermesContentType.HEPHAESTUS_SILK_DROPS
+                    || type == HermesContentType.FACTIONS_WAR_UPGRADES || type == HermesContentType.FACTIONS_LOGISTICS || type == HermesContentType.FACTIONS_CAMPAIGN
+                    || type == HermesContentType.FACTIONS_SCORING || type == HermesContentType.FACTIONS_EDICTS || type == HermesContentType.FACTIONS_POPULATION
+                    || type == HermesContentType.FACTIONS_GEAR || type == HermesContentType.FACTIONS_METAS || type == HermesContentType.FACTIONS_LANDSTURM || type == HermesContentType.FACTIONS_ECONOMY || type == HermesContentType.FACTIONS_CHARTERS || type == HermesContentType.FACTIONS_QUARTER || type == HermesContentType.FACTIONS_HOME || type == HermesContentType.HECATE_COMBAT || type == HermesContentType.HECATE_MASTERIES || type == HermesContentType.HECATE_TRIALS || type == HermesContentType.WORLD_POINTS || type == HermesContentType.HECATE_TRAVEL_LOOKS || type == HermesContentType.AETHER_CURVES) {
+                // A content repository may not have adopted these previously server-local files yet.
+                if (!Files.exists(source, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    continue;
+                }
+                if (!Files.isRegularFile(source, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                    throw new IllegalArgumentException("Expected a managed content file: " + source);
+                }
+            }
             replacePath(source, syncTarget.livePath());
         }
         syncTranslations(clone);

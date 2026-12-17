@@ -3,6 +3,7 @@ package de.erethon.questsxl.component.objective;
 import de.erethon.questsxl.component.action.QAction;
 import de.erethon.questsxl.common.QComponent;
 import de.erethon.questsxl.common.ObjectiveHolder;
+import de.erethon.questsxl.common.script.QLocation;
 import de.erethon.questsxl.common.script.QTranslatable;
 import de.erethon.questsxl.component.condition.QCondition;
 import org.bukkit.entity.Player;
@@ -40,6 +41,11 @@ public interface QObjective<T extends Event> extends QComponent {
     Set<QAction> getConditionFailActions();
     Set<QCondition> getConditions();
     int getProgressGoal();
+
+    /** Where the content guide leads players who track this objective, null if it should not give a place away. */
+    default QLocation guideLocation() {
+        return null;
+    }
 
     void setGlobal(boolean global);
     boolean isGlobal();

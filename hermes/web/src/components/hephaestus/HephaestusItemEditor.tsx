@@ -1,6 +1,7 @@
 import { Accordion, Alert, Checkbox, Group, NumberInput, Paper, Stack, TagsInput, Text } from '@mantine/core';
 import type { AssetCatalog, AssetOption } from '../../api/types';
 import { ValueField } from '../fields/ValueField';
+import { HephaestusBlockDropsEditor } from './HephaestusDropAndCosmeticEditors';
 
 export function HephaestusItemEditor({ data, disabled, assets, onFieldChange }: { data: Record<string, any>; disabled: boolean; assets: AssetCatalog; onFieldChange: (field: string, value: unknown) => void }) {
   const errors = validateHephaestusItem(data, assets);
@@ -54,6 +55,9 @@ export function HephaestusItemEditor({ data, disabled, assets, onFieldChange }: 
         </Stack>
       </Paper>
       <SmeltingOverrideEditor data={data} disabled={disabled} assets={assets} errors={errors} onFieldChange={onFieldChange} />
+      <Paper p="md" withBorder className="slotBox">
+        <HephaestusBlockDropsEditor data={data} disabled={disabled} assets={assets} onFieldChange={onFieldChange} />
+      </Paper>
     </Stack>
   );
 }

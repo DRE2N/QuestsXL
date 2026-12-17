@@ -93,12 +93,12 @@ public class PointOfInterest implements QComponent, Explorable {
 
     @Override
     public QTranslatable displayName() {
-        return displayName;
+        return displayName.orId(id);
     }
 
     @Override
     public QTranslatable description() {
-        return flavourText;
+        return flavourText.isMissing() ? null : flavourText;
     }
 
     @Override

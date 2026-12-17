@@ -113,6 +113,10 @@ function parsePeriodicQuestDocument(root: Record<string, unknown>, catalog: Cata
   const extras: Record<string, unknown> = {};
   for (const [period, raw] of Object.entries(root)) {
     if (period === 'templates') { metadata.templates = raw; continue; }
+    if (period === 'chronicle' && isPlainObject(raw)) {
+      flattenChronicle(asRecord(raw), 'chronicle', metadata, rootSlots, catalog);
+      continue;
+    }
     if (!isPlainObject(raw)) {
       extras[period] = raw;
       continue;
@@ -125,6 +129,24 @@ function parsePeriodicQuestDocument(root: Record<string, unknown>, catalog: Cata
     }
   }
   return { type: 'periodicQuests', metadata, rootSlots, stages: [], interactions: [], rewards: [], extras };
+}
+
+function flattenChronicle(section: Record<string, unknown>, prefix: string, metadata: Record<string, unknown>, rootSlots: Record<string, QxlEntry[]>, catalog: Catalog) {
+  for (const [key, value] of Object.entries(section)) {
+    const path = `${prefix}.${key}`;
+    if (key === 'actions' && prefix.startsWith('chronicle.shop.offers.')) rootSlots[path] = parseEntryCollection(value, 'action', path, catalog);
+    else if (isPlainObject(value)) flattenChronicle(asRecord(value), path, metadata, rootSlots, catalog);
+    else metadata[path] = value;
+  }
+}
+
+export function addChronicleOffer(doc: QxlDocument, id: string) {
+  const clean = id.trim().replace(/[^A-Za-z0-9_-]/g, '_');
+  if (!clean || doc.metadata[`chronicle.shop.offers.${clean}.price`] !== undefined) return false;
+  doc.metadata[`chronicle.shop.offers.${clean}.name`] = `en=${clean}; de=${clean}`;
+  doc.metadata[`chronicle.shop.offers.${clean}.price`] = 10;
+  doc.rootSlots[`chronicle.shop.offers.${clean}.actions`] = [];
+  return true;
 }
 
 function parseGlobalObjectiveDocument(root: Record<string, unknown>, catalog: Catalog): QxlDocument {
@@ -704,6 +726,163 @@ function starterYaml(type: string, path: string, catalog: Catalog) {
     const id = idFromEditorPath(path);
     return stringify({ class: '', name: { en: id, de: id }, description: { en: [], de: [] } });
   }
+  if (type === 'factionsPalettes') {
+    const id = idFromEditorPath(path);
+    return stringify({ displayName: id, icon: 'STONE', resource: 'stone', unitsPerStack: 4, stackSize: 64, dailyFreeStacks: 8, heronesPerStack: 20, requiredBuilding: '', blocks: ['STONE'] });
+  }
+  if (type === 'factionsCampaign') {
+    return stringify({
+      nodes: { iron_mine: { displayName: 'Iron mine', icon: 'IRON_ORE', production: { iron: 8 }, palettes: [] } },
+      effort: { goals: { weapons: 400, supplies: 600 }, tiers: [{ name: 'Mustered', factor: 1, chestCapacity: 250, nodeProduction: 0, upgradeDiscount: 0.05 }], dailyTownCap: 500, leaderFactor: 1.25 },
+      tracks: { points: { kill: 10, capture: 25, escort: 20, raid: 30, donation: 1, paletteStack: 2, repair: 15 }, titles: {} },
+      chronicle: { enabled: true, day: 'SUNDAY', hour: 20, discordChannelId: '' }
+    });
+  }
+  if (type === 'aetherCurves') {
+    return stringify({
+      attributeCurves: {
+        max_health: { base: 69.1, growth: 0.045, exponent: 1.15 },
+        advantage_physical: { base: 6.39, growth: 0.045, exponent: 1.15 },
+        advantage_magical: { base: 6.39, growth: 0.045, exponent: 1.15 },
+        resistance_physical: { base: 1.344, growth: 0.03, exponent: 1.15 },
+        resistance_magical: { base: 1.344, growth: 0.03, exponent: 1.15 }
+      },
+      defaultRank: 'trash',
+      ranks: {
+        trash: { max_health: 0.4 },
+        veteran: { max_health: 1.75, advantage_physical: 1.15, advantage_magical: 1.15 },
+        elite: { max_health: 4, advantage_physical: 1.3, advantage_magical: 1.3, resistance_physical: 1.25, resistance_magical: 1.25 },
+        boss: { max_health: 12, advantage_physical: 1.5, advantage_magical: 1.5, resistance_physical: 1.5, resistance_magical: 1.5 }
+      }
+    });
+  }
+  if (type === 'worldPoints') {
+    return stringify({
+      titles: [{ from: 0, name: { en: 'Newcomer', de: 'Neuankömmling' } }, { from: 5, name: { en: 'Wanderer', de: 'Wanderer' } }],
+      watchtowers: {}, courses: {}
+    });
+  }
+  if (type === 'hecateTrials') {
+    return stringify({
+      trials: { old_master: { name: { en: 'The Old Master', de: 'Der alte Meister' }, hint: { en: 'Beat an old master of your discipline in a duel.', de: 'Besiege einen alten Meister deiner Disziplin im Duell.' } } }
+    });
+  }
+  if (type === 'hecateTravelLooks') {
+    return stringify({
+      looks: { chestnut: { kind: 'HORSE', name: { en: 'Chestnut', de: 'Fuchs' }, free: true, color: 'CHESTNUT', style: 'NONE' } }
+    });
+  }
+  if (type === 'hecateMasteries') {
+    return stringify({
+      enabled: false, xpPerPoint: 2000, defaultTrack: 'erethon',
+      tracks: { erethon: { name: { en: 'Erethon', de: 'Erethon' }, worlds: ['Erethon'] } },
+      masteries: {},
+      windStep: { cooldownTicks: 60, forward: 0.6, lift: 0.75 },
+      glider: { minHeight: 6 },
+      mount: { speed: 0.3, jump: 0.7, slowSecondsOnHit: 3, blockedWorlds: [] }
+    });
+  }
+  if (type === 'hecateCombat') {
+    return stringify({
+      dodge: { enabled: true, key: 'SNEAK', doubleTapMillis: 300, endurance: { max: 100, regenPerSecond: 6 }, cost: 50, evadeTicks: 12, cooldownTicks: 8, strength: 1, lift: 0.2 },
+      ultimate: { windupTicks: 10, cooldownSeconds: 60, telegraphRadius: 32, interruptOnHardCC: true }
+    });
+  }
+  if (type === 'factionsEconomy') {
+    return stringify({
+      offlineSafe: true,
+      upkeep: { enabled: false, freeRegions: 3, heronePerRegion: 25, growth: 1.3, unpaidProductionPenalty: 0.25 },
+      memberView: true,
+      deliveryBatch: 64,
+      deliveries: { GRAIN: { item: 'WHEAT', itemsPerUnit: 1 }, WOOD: { item: 'OAK_LOG', itemsPerUnit: 1 } },
+      disbanding: { enabled: false, inactiveDays: 21, minimumUpkeep: 25, escalationPerWeek: 0.5, protectionDays: 14, ruinDays: 90, renature: true }
+    });
+  }
+  if (type === 'factionsQuarter') {
+    return stringify({ enabled: false, world: 'Erethon', pos1: { x: 0, y: 60, z: 0 }, pos2: { x: 63, y: 120, z: 63 }, builders: 'MEMBERS', baseSchematic: '' });
+  }
+  if (type === 'factionsHome') {
+    return stringify({
+      enabled: true,
+      hearth: { restSeconds: 12, radius: 5, furnishingRadius: 10 },
+      rested: { baseMinutes: 30, maxMinutes: 60, minutesPerFurnishing: 3, recovery: 1.5, professionXp: 0.1 },
+      furnishings: { bed: { name: { en: 'Bed', de: 'Bett' }, blocks: ['*_bed'] } },
+      residents: {}
+    });
+  }
+  if (type === 'factionsCharters') {
+    return stringify({
+      enabled: true,
+      cooldownDays: 7,
+      charters: {
+        granary: { name: { en: 'Granary', de: 'Kornkammer' }, description: { en: 'More food.', de: 'Mehr Nahrung.' }, icon: 'HAY_BLOCK', production: { GRAIN: 0.25 } }
+      }
+    });
+  }
+  if (type === 'factionsLandsturm') {
+    return stringify({
+      enabled: true, checkSeconds: 30, ratio: 1.5, minAttackers: 4, playersPerMilitia: 2, maxMilitiaPerRegion: 6, militiaHealthMultiplier: 0.75,
+      mercenaries: { enabled: false, minLevel: 20, maxPerAlliance: 5, wageHerone: 500, weaponsCost: 10, outnumberedOnly: true }
+    });
+  }
+  if (type === 'factionsMetas') {
+    return stringify({ enabled: true, announceMinutes: 10, skipWarNights: true, metas: {} });
+  }
+  if (type === 'factionsGear') {
+    return stringify({ enabled: true, baselineItemLevel: 30, liftLowerGear: true, capOrbs: true });
+  }
+  if (type === 'factionsPopulation') {
+    return stringify({
+      activeDays: 14,
+      minActivePlayers: 10,
+      dominantShare: 0.4,
+      freeSwitch: { maxLevel: 10, days: 7 },
+      recruit: { days: 14, vaultBonus: 0.5, commands: [] }
+    });
+  }
+  if (type === 'factionsEdicts') {
+    return stringify({
+      edictsPerReign: 2,
+      pollHours: 24,
+      revenge: { upgradeDiscount: 0.15 },
+      edicts: {
+        legacy: { name: { en: 'Legacy', de: 'Vermächtnis' }, description: { en: 'Cosmetic, always in force.', de: 'Kosmetisch, immer in Kraft.' }, icon: 'WHITE_BANNER', effect: 'COSMETIC', target: 'EMPEROR', value: 0, always: true }
+      }
+    });
+  }
+  if (type === 'factionsScoring') {
+    return stringify({
+      capture: { camp: 10, tower: 20, fortress: 40, capital: 80, leaderBounty: 0.25 },
+      defense: { kill: 3, repair: 2, hold: 10, holdMinProgress: 0.25 },
+      upgrade: { perLevel: 5 },
+      holding: { factor: 0.5 },
+      kills: { openField: 1, repeatVictimMinutes: 30, repeatFactor: 0.5 }
+    });
+  }
+  if (type === 'factionsLogistics') {
+    return stringify({
+      muster: { dispatchIntervalMinutes: 30, minCargoPerCaravan: 10, maxCargoPerCaravan: 200, shareOptions: [0, 10, 25, 50] },
+      caravan: { health: 400, strongerCaravansHealthBonus: 0.5 },
+      raid: { lootShare: 0.3, warScore: 5 },
+      escort: { radius: 24, warScore: 2 },
+      warChest: { capacity: 3000, dailyPlayerCap: 200, disbandedTownShare: 1 }
+    });
+  }
+  if (type === 'factionsWarUpgrades') {
+    const levels = (cost: Record<string, number>) => ({ levels: { 1: cost } });
+    return stringify({
+      depotCapacity: { CAMP: 250, TOWER: 500, FORTRESS: 800, CAPITAL: 1200 },
+      supplyRations: ['bread', 'meat', 'cheese', 'fish', 'beer'],
+      upgrades: {
+        POINT_VALUE: levels({ herone: 500 }),
+        CRYSTAL_CAPACITY: levels({ supplies: 60, mithril: 5 }),
+        CRYSTAL_RECHARGE: levels({ supplies: 60, mithril: 5 }),
+        REPAIR_RATE: levels({ stone: 200, wood: 100 }),
+        OBJECTIVE_GUARDS: levels({ weapons: 40, armor: 20, herone: 100 }),
+        WAYPOINT: levels({ bricks: 150, supplies: 80, herone: 500 })
+      }
+    });
+  }
   return serializeQxlDocument(starterDoc(type), catalog);
 }
 
@@ -798,6 +977,7 @@ function withSyntheticActions(actions: ComponentEntry[]): ComponentEntry[] {
       syntheticParam('level', 'Optional Aether mob level.', 'int', 'number'),
       syntheticParam('location', 'Optional QLocation. World is optional and defaults to Erethon at runtime.', 'QLocation', 'location'),
       syntheticParam('amount', 'Number of mobs to spawn.', 'int', 'number'),
+      syntheticParam('scale', 'Event only: scale by players at the event (baseline 10, cap 40). none, amount, health or both.', 'String', 'string'),
       syntheticParam('conditions', 'Conditions required before this action can run.', 'List', 'conditionList', false, 'condition'),
       syntheticParam('runAfter', 'Actions to run after this action finishes.', 'Set', 'actionList', false, 'action')
     ]
@@ -834,14 +1014,15 @@ function syntheticParam(name: string, description: string, javaType: string, edi
 }
 
 function typeOptions(types: ContentType[]) {
-  const hephaestusIds = ['hephaestusItems', 'hephaestusUpgrades', 'hephaestusJobs', 'hephaestusVanillaRecipes', 'hephaestusJobRecipes', 'hephaestusShops'];
-  const groupedTypeIds = ['aetherMobs', 'daedalusModels', ...hephaestusIds, 'hecateClasses', 'hecateTraitlines', 'spellbookSpells', 'spellbookTraits', 'spellbookEffects', 'factionsBuildings', 'translations'];
+  const hephaestusIds = ['hephaestusItems', 'hephaestusUpgrades', 'hephaestusJobs', 'hephaestusVanillaRecipes', 'hephaestusJobRecipes', 'hephaestusShops', 'hephaestusCosmetics', 'hephaestusSilkDrops'];
+  const groupedTypeIds = ['aetherMobs', 'aetherCurves', 'daedalusModels', ...hephaestusIds, 'hecateClasses', 'hecateTraitlines', 'hecateCombat', 'hecateMasteries', 'hecateTrials', 'hecateTravelLooks', 'spellbookSpells', 'spellbookTraits', 'spellbookEffects', 'factionsBuildings', 'factionsPalettes', 'factionsWarUpgrades', 'factionsLogistics', 'factionsCampaign', 'factionsScoring', 'factionsEdicts', 'factionsPopulation', 'factionsGear', 'factionsMetas', 'factionsLandsturm', 'factionsEconomy', 'factionsCharters', 'factionsQuarter', 'factionsHome', 'translations'];
   const qxl = types.filter((type) => !groupedTypeIds.includes(type.id)).map((type) => ({ value: type.id, label: type.label }));
-  const aether = types.filter((type) => ['aetherMobs', 'daedalusModels'].includes(type.id)).map((type) => ({ value: type.id, label: type.id === 'daedalusModels' ? 'Daedalus Models' : type.label }));
+  const aether = types.filter((type) => ['aetherMobs', 'aetherCurves', 'daedalusModels'].includes(type.id)).map((type) => ({ value: type.id, label: type.id === 'daedalusModels' ? 'Daedalus Models' : type.label }));
   const hephaestus = types.filter((type) => hephaestusIds.includes(type.id)).map((type) => ({ value: type.id, label: type.label.replace(/^Hephaestus\s+/, '') }));
-  const hecate = types.filter((type) => ['hecateClasses', 'hecateTraitlines'].includes(type.id)).map((type) => ({ value: type.id, label: type.label }));
+  const hecate = types.filter((type) => ['hecateClasses', 'hecateTraitlines', 'hecateCombat', 'hecateMasteries', 'hecateTrials', 'hecateTravelLooks'].includes(type.id)).map((type) => ({ value: type.id, label: type.label }));
   const spellbook = types.filter((type) => ['spellbookSpells', 'spellbookTraits', 'spellbookEffects'].includes(type.id)).map((type) => ({ value: type.id, label: type.label }));
-  const factions = types.filter((type) => type.id === 'factionsBuildings').map((type) => ({ value: type.id, label: 'Buildings' }));
+  const factionLabels: Record<string, string> = { factionsBuildings: 'Buildings', factionsPalettes: 'Build Palettes', factionsWarUpgrades: 'War Upgrades', factionsLogistics: 'War Logistics', factionsCampaign: 'War Campaign', factionsScoring: 'War Scoring', factionsEdicts: 'Imperial Edicts', factionsPopulation: 'Alliance Balance', factionsGear: 'War Gear', factionsEconomy: 'Economy Rules', factionsCharters: 'Town Charters', factionsQuarter: 'Capital Quarter', factionsHome: 'Hearth & Residents', factionsLandsturm: 'Landsturm & Mercenaries', factionsMetas: 'World Bosses' };
+  const factions = types.filter((type) => type.id in factionLabels).map((type) => ({ value: type.id, label: factionLabels[type.id] }));
   const shared = types.filter((type) => type.id === 'translations').map((type) => ({ value: type.id, label: type.label }));
   return [
     ...(qxl.length ? [{ group: 'QXL', items: qxl }] : []),
@@ -863,6 +1044,8 @@ function rootFieldKind(field: string): EditorKind | undefined {
   if (['range', 'radius', 'x', 'y', 'z'].includes(lower)) return 'number';
   if (lower === 'repeatable' || lower === 'giveallrewards' || lower === 'autostart' || lower.endsWith('.enabled')) return 'boolean';
   if (lower.endsWith('.count') || lower.endsWith('.lastreset')) return 'number';
+  if (lower.startsWith('chronicle.') && lower.endsWith('.name')) return 'translatable';
+  if (lower.startsWith('chronicle.') && (lower.includes('.marks.') || lower.includes('.rerolls.') || lower.endsWith('.price') || lower.endsWith('.offersperweek'))) return 'number';
   return undefined;
 }
 

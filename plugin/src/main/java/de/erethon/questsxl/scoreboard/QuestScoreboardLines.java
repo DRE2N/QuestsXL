@@ -78,7 +78,7 @@ public class QuestScoreboardLines implements ScoreboardLines {
                 @Override
                 public @NotNull Component get(EPlayer ePlayer) {
                     Component translatedContentGuide = GlobalTranslator.render(player.getContentGuideText(), ePlayer.getPlayer().locale());
-                    translatedContentGuide = translatedContentGuide.color(TextColor.fromCSSHexString("#edcc4b"));
+                    translatedContentGuide = translatedContentGuide.colorIfAbsent(TextColor.fromCSSHexString("#edcc4b"));
                     return SidebarFont.symbol(SidebarFont.Symbol.GUIDE, SidebarFont.available(ePlayer.getPlayer()))
                             .append(Component.space()).append(translatedContentGuide);
                 }
@@ -90,7 +90,7 @@ public class QuestScoreboardLines implements ScoreboardLines {
             QTranslatable translatable = player.getTrackedEvent().displayName();
             Component displayName = translatable != null ? translatable.get() : Component.text(player.getTrackedEvent().id());
             Component translatedEventName = GlobalTranslator.render(displayName, ePlayer.getPlayer().locale());
-            translatedEventName = translatedEventName.color(TextColor.fromCSSHexString("#ec762c"));
+            translatedEventName = SidebarFont.heading(translatedEventName, TextColor.color(0xF2A05D));
             Component header = SidebarFont.symbol(SidebarFont.Symbol.EVENT, SidebarFont.available(ePlayer.getPlayer()))
                     .append(Component.space()).append(translatedEventName);
 
@@ -107,7 +107,7 @@ public class QuestScoreboardLines implements ScoreboardLines {
             QTranslatable translatable = trackedQuest.getQuest().displayName();
             Component displayName = translatable != null ? translatable.get() : Component.text(trackedQuest.getQuest().id());
             Component translatedQuestName = GlobalTranslator.render(displayName, ePlayer.getPlayer().locale());
-            translatedQuestName = translatedQuestName.color(TextColor.fromCSSHexString("#3fda52"));
+            translatedQuestName = SidebarFont.heading(translatedQuestName, TextColor.color(0x7FD99A));
             Component header = SidebarFont.symbol(SidebarFont.Symbol.QUEST, SidebarFont.available(ePlayer.getPlayer()))
                     .append(Component.space()).append(translatedQuestName);
 

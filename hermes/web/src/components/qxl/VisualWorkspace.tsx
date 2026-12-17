@@ -6,6 +6,26 @@ import { AetherMobWorkspace } from '../aether/AetherMobWorkspace';
 import { DaedalusModelsWorkspace } from '../daedalus/DaedalusModelsWorkspace';
 import { ExplorablesWorkspace } from '../exploration/ExplorablesWorkspace';
 import { FactionsBuildingWorkspace } from '../factions/FactionsBuildingWorkspace';
+import { FactionsPaletteWorkspace } from '../factions/FactionsPaletteWorkspace';
+import { FactionsWarUpgradesWorkspace } from '../factions/FactionsWarUpgradesWorkspace';
+import { FactionsLogisticsWorkspace } from '../factions/FactionsLogisticsWorkspace';
+import { FactionsScoringWorkspace } from '../factions/FactionsScoringWorkspace';
+import { FactionsGearWorkspace } from '../factions/FactionsGearWorkspace';
+import { FactionsMetasWorkspace } from '../factions/FactionsMetasWorkspace';
+import { FactionsLandsturmWorkspace } from '../factions/FactionsLandsturmWorkspace';
+import { FactionsEconomyWorkspace } from '../factions/FactionsEconomyWorkspace';
+import { FactionsChartersWorkspace } from '../factions/FactionsChartersWorkspace';
+import { FactionsHomeWorkspace } from '../factions/FactionsHomeWorkspace';
+import { FactionsQuarterWorkspace } from '../factions/FactionsQuarterWorkspace';
+import { FactionsEdictsWorkspace } from '../factions/FactionsEdictsWorkspace';
+import { FactionsPopulationWorkspace } from '../factions/FactionsPopulationWorkspace';
+import { HecateCombatWorkspace } from '../hecate/HecateCombatWorkspace';
+import { HecateTrialsWorkspace } from '../hecate/HecateTrialsWorkspace';
+import { HecateLooksWorkspace } from '../hecate/HecateLooksWorkspace';
+import { HecateMasteriesWorkspace } from '../hecate/HecateMasteriesWorkspace';
+import { WorldPointsWorkspace } from '../exploration/WorldPointsWorkspace';
+import { AetherCurvesWorkspace } from '../aether/AetherCurvesWorkspace';
+import { FactionsCampaignWorkspace } from '../factions/FactionsCampaignWorkspace';
 import { StructuredContentWorkspace } from '../StructuredContentEditor';
 import { DialogueWorkspace } from '../dialogue/DialogueWorkspace';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
@@ -51,6 +71,66 @@ export function VisualWorkspace({ doc, sourceJump, selectedPath, selectedItem, s
   if (selectedType === 'factionsBuildings') {
     return <FactionsBuildingWorkspace selectedPath={selectedPath} yaml={yaml} assets={assets} disabled={!canEdit} onYamlChange={onYamlChange} contentAccess={contentAccess} />;
   }
+  if (selectedType === 'factionsPalettes') {
+    return <FactionsPaletteWorkspace selectedPath={selectedPath} yaml={yaml} assets={assets} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'factionsCampaign') {
+    return <FactionsCampaignWorkspace selectedPath={selectedPath} yaml={yaml} assets={assets} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'aetherCurves') {
+    return <AetherCurvesWorkspace selectedPath={selectedPath} yaml={yaml} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'hecateTrials') {
+    return <HecateTrialsWorkspace selectedPath={selectedPath} yaml={yaml} assets={assets} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'worldPoints') {
+    return <WorldPointsWorkspace selectedPath={selectedPath} yaml={yaml} assets={assets} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'hecateTravelLooks') {
+    return <HecateLooksWorkspace selectedPath={selectedPath} yaml={yaml} assets={assets} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'hecateMasteries') {
+    return <HecateMasteriesWorkspace selectedPath={selectedPath} yaml={yaml} assets={assets} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'hecateCombat') {
+    return <HecateCombatWorkspace selectedPath={selectedPath} yaml={yaml} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'factionsQuarter') {
+    return <FactionsQuarterWorkspace selectedPath={selectedPath} yaml={yaml} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'factionsHome') {
+    return <FactionsHomeWorkspace selectedPath={selectedPath} yaml={yaml} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'factionsCharters') {
+    return <FactionsChartersWorkspace selectedPath={selectedPath} yaml={yaml} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'factionsEconomy') {
+    return <FactionsEconomyWorkspace selectedPath={selectedPath} yaml={yaml} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'factionsLandsturm') {
+    return <FactionsLandsturmWorkspace selectedPath={selectedPath} yaml={yaml} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'factionsMetas') {
+    return <FactionsMetasWorkspace selectedPath={selectedPath} yaml={yaml} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'factionsGear') {
+    return <FactionsGearWorkspace selectedPath={selectedPath} yaml={yaml} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'factionsPopulation') {
+    return <FactionsPopulationWorkspace selectedPath={selectedPath} yaml={yaml} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'factionsEdicts') {
+    return <FactionsEdictsWorkspace selectedPath={selectedPath} yaml={yaml} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'factionsScoring') {
+    return <FactionsScoringWorkspace selectedPath={selectedPath} yaml={yaml} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'factionsLogistics') {
+    return <FactionsLogisticsWorkspace selectedPath={selectedPath} yaml={yaml} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'factionsWarUpgrades') {
+    return <FactionsWarUpgradesWorkspace selectedPath={selectedPath} yaml={yaml} assets={assets} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
   if (selectedType === 'daedalusModels') {
     return <DaedalusModelsWorkspace selectedPath={selectedPath} selectedItem={selectedItem} disabled={!canEdit} onRefreshItems={onRefreshItems} onOpenPath={onOpenPath} onChecks={onChecks} />;
   }
@@ -60,7 +140,7 @@ export function VisualWorkspace({ doc, sourceJump, selectedPath, selectedItem, s
   if (selectedType === 'explorables') {
     return <ExplorablesWorkspace selectedPath={selectedPath} yaml={yaml} assets={assets} disabled={!canEdit} onYamlChange={onYamlChange} contentAccess={contentAccess} />;
   }
-  if (['hephaestusItems', 'hephaestusUpgrades', 'hephaestusJobs', 'hephaestusVanillaRecipes', 'hephaestusJobRecipes', 'hephaestusShops', 'hecateClasses', 'hecateTraitlines', 'spellbookSpells', 'spellbookTraits', 'spellbookEffects'].includes(selectedType)) {
+  if (['hephaestusItems', 'hephaestusUpgrades', 'hephaestusJobs', 'hephaestusVanillaRecipes', 'hephaestusJobRecipes', 'hephaestusShops', 'hephaestusCosmetics', 'hephaestusSilkDrops', 'hecateClasses', 'hecateTraitlines', 'spellbookSpells', 'spellbookTraits', 'spellbookEffects'].includes(selectedType)) {
     return <StructuredContentWorkspace selectedType={selectedType} selectedPath={selectedPath} yaml={yaml} assets={assets} onChange={onYamlChange} disabled={!canEdit} />;
   }
   const questLike = ['quests', 'events', 'macros', 'periodicQuests', 'globalObjectives'].includes(doc.type);

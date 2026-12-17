@@ -56,9 +56,11 @@ public class HermesWebServer {
     private final QxlAssetCatalogService assetCatalogService;
     private final BalanceSchemaService balanceSchemaService;
     private final HermesBalanceService balanceService;
+    private final EventTelemetryService telemetryService = new EventTelemetryService();
     private final BalanceSnapshotPager balanceSnapshotPager;
     private final Path staticRoot;
     private final boolean allowLoopbackAuthoring;
+    private final HermesReviewService reviewService;
     private HttpServer server;
 
     public HermesWebServer(Hermes plugin, ConfigurationSection config) {
@@ -71,6 +73,7 @@ public class HermesWebServer {
         this.balanceService = new HermesBalanceService(plugin, contentService, balanceSchemaService);
         this.balanceSnapshotPager = new BalanceSnapshotPager(contentService, balanceSchemaService, balanceService);
         this.allowLoopbackAuthoring = config.getBoolean("allowLoopbackAuthoring", false);
+        this.reviewService = new HermesReviewService(plugin, contentService, config);
         String configuredStaticPath = config.getString("staticPath", "");
         String staticPath = configuredStaticPath == null || configuredStaticPath.isBlank()
                 ? new java.io.File(plugin.getDataFolder(), "web").getAbsolutePath()
@@ -250,6 +253,18 @@ public class HermesWebServer {
             }));
             return;
         }
+        if (path.equals("/api/telemetry/events")) {
+            requireMethod(exchange, "GET", () -> requireViewerOrLoopback(exchange, () -> {
+                int days;
+                try {
+                    days = Math.max(0, Integer.parseInt(query(exchange).getOrDefault("days", "30")));
+                } catch (NumberFormatException exception) {
+                    days = 30;
+                }
+                sendJson(exchange, 200, telemetryService.summary(days));
+            }));
+            return;
+        }
         if (path.equals("/api/incidents")) {
             requireMethod(exchange, "GET", () -> requireViewerOrLoopback(exchange, () -> {
                 var incidents = incidentManager();
@@ -338,6 +353,10 @@ public class HermesWebServer {
                 JsonObject body = readJson(exchange);
                 sendJson(exchange, 200, contentService.publishBatch(batchItems(body)).join());
             }));
+            return;
+        }
+        if (path.startsWith("/api/review")) {
+            handleReviewApi(exchange, path.substring("/api/review".length()));
             return;
         }
         if (path.startsWith("/api/content/")) {
@@ -651,6 +670,27 @@ public class HermesWebServer {
         }
     }
 
+    private void handleReviewApi(HttpExchange exchange, String relative) throws IOException {
+        switch (relative) {
+            case "", "/" -> requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.AUTHOR,
+                    user -> sendJson(exchange, 200, Map.of("settings", reviewService.settings(), "submissions", reviewService.list(user)))));
+            case "/submit" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.AUTHOR, user -> {
+                JsonObject body = readJson(exchange);
+                sendJson(exchange, 200, reviewService.submit(user, HermesContentType.byId(requiredString(body, "type")),
+                        requiredString(body, "path"), stringValue(body, "yaml")));
+            }));
+            case "/approve" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
+                JsonObject body = readJson(exchange);
+                sendJson(exchange, 200, reviewService.approve(user, requiredString(body, "id")).join());
+            }));
+            case "/reject" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
+                JsonObject body = readJson(exchange);
+                sendJson(exchange, 200, reviewService.reject(user, requiredString(body, "id"), stringValue(body, "note")));
+            }));
+            default -> sendJson(exchange, 404, Map.of("error", "Not found"));
+        }
+    }
+
     private void handleFileApi(HttpExchange exchange, String relative) throws IOException {
         String[] parts = relative.split("/", 2);
         String type = parts[0];
@@ -759,6 +799,9 @@ public class HermesWebServer {
         if (player.hasPermission("hermes.web.editor") || player.hasPermission("qxl.web.editor")) {
             return new HermesWebUser(stored.playerId(), stored.playerName(), HermesWebRole.EDITOR);
         }
+        if (player.hasPermission("hermes.web.author")) {
+            return new HermesWebUser(stored.playerId(), stored.playerName(), HermesWebRole.AUTHOR);
+        }
         if (player.hasPermission("hermes.web.viewer") || player.hasPermission("qxl.web.viewer")) {
             return new HermesWebUser(stored.playerId(), stored.playerName(), HermesWebRole.VIEWER);
         }
@@ -807,6 +850,7 @@ public class HermesWebServer {
         return switch (required) {
             case NONE -> true;
             case VIEWER -> actual.canView();
+            case AUTHOR -> actual.canSubmit();
             case EDITOR -> actual.canEdit();
             case ADMIN -> actual.canAdmin();
         };

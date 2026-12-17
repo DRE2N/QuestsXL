@@ -47,6 +47,7 @@ final class EventRewards {
             QPlayer player = entry.getKey();
             int points = entry.getValue();
             new QEventCompleteEvent(player.getPlayer(), player, event, points).callEvent();
+            creditAuthor(event, player);
             if (giveAll) {
                 tiers.forEach((threshold, actions) -> {
                     if (threshold <= points) dispatchTier(event, player, actions);
@@ -56,6 +57,15 @@ final class EventRewards {
                         .ifPresent(threshold -> dispatchTier(event, player, tiers.get(threshold)));
             }
         }
+    }
+
+    private void creditAuthor(QEvent event, QPlayer player) {
+        if (event.author() == null || player.getPlayer() == null) return;
+        boolean german = player.getPlayer().locale().getLanguage().equals("de");
+        String text = german ? "<dark_gray>Dieses Ereignis wurde von <gray><author></gray> aus der Community geschrieben."
+                : "<dark_gray>This event was written by community member <gray><author></gray>.";
+        player.getPlayer().sendMessage(net.kyori.adventure.text.minimessage.MiniMessage.miniMessage().deserialize(text,
+                net.kyori.adventure.text.minimessage.tag.resolver.Placeholder.unparsed("author", event.author())));
     }
 
     private void dispatchTier(QEvent event, QPlayer player, Set<QAction> actions) {

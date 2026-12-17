@@ -1,16 +1,25 @@
 package de.erethon.questsxl.livingworld;
 
 import de.erethon.questsxl.QuestsXL;
+import de.erethon.questsxl.common.Completable;
+import de.erethon.questsxl.common.script.QLocation;
+import de.erethon.questsxl.common.script.QTranslatable;
+import de.erethon.questsxl.component.objective.ActiveObjective;
 import de.erethon.questsxl.livingworld.explorables.PointOfInterest;
 import de.erethon.questsxl.livingworld.explorables.LootChest;
 import de.erethon.questsxl.player.QPlayer;
+import de.erethon.questsxl.quest.ActiveQuest;
 import de.erethon.questsxl.livingworld.respawn.RespawnPoint;
 import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextColor;
 import org.bukkit.Location;
+import org.bukkit.Sound;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Vector;
+
+import java.util.Locale;
+import java.util.Set;
 
 public class ContentGuide {
 
@@ -28,6 +37,13 @@ public class ContentGuide {
     static char SAME = '◆';
 
     public static final double MAX_DISTANCE_FOR_HINT = 64;
+    private static final double ARRIVAL_DISTANCE = 6;
+    private static final double WAYPOINT_DISTANCE = 12;
+    private static final int ARRIVED_TICKS = 70;
+    private static final TextColor ARROW = TextColor.color(0xF0C878);
+    private static final TextColor NAME = TextColor.color(0xF1ECE2);
+    private static final TextColor DISTANCE = TextColor.color(0xA8ADA9);
+    private static final TextColor DISCOVERY = TextColor.color(0xC79BEA);
     private static final int UPDATE_INTERVAL_TICKS = 1;
     private static final int TARGET_REFRESH_INTERVAL_TICKS = 25;
 
@@ -37,6 +53,20 @@ public class ContentGuide {
     private Explorable closest;
     private double distance = 0;
     private int ticksUntilTargetRefresh = 0;
+    private Component status;
+    private Target course;
+    private Target tracked;
+    private Target objective;
+    private Target target;
+    private Component arrived;
+    private int arrivedTicks;
+    private boolean shownOnMap;
+
+    /** What the guide can lead to. */
+    public enum Kind { COURSE, PLACE, WAYPOINT, EVENT, QUEST, DISCOVERY }
+
+    public record Target(String id, Kind kind, Component name, Location location) {
+    }
 
     public ContentGuide(QPlayer player, PlayerExplorer explorer) {
         this.player = player;
@@ -50,10 +80,12 @@ public class ContentGuide {
             public void run() {
                 if (ticksUntilTargetRefresh <= 0) {
                     updateClosestExplorable();
+                    updateObjective();
                     ticksUntilTargetRefresh = TARGET_REFRESH_INTERVAL_TICKS;
                 }
                 ticksUntilTargetRefresh -= UPDATE_INTERVAL_TICKS;
-                updateHint();
+                updateTarget();
+                updateText();
             }
         };
         task.runTaskTimer(QuestsXL.get(), 0, UPDATE_INTERVAL_TICKS);
@@ -65,7 +97,55 @@ public class ContentGuide {
             task = null;
         }
         closest = null;
+        status = null;
+        course = null;
+        target = null;
+        arrivedTicks = 0;
         player.setContentGuideText(null);
+    }
+
+    /** Shown instead of any hint until cleared with null, e.g. while on a course. */
+    public void setStatus(Component status) {
+        this.status = status;
+        course = null;
+    }
+
+    /** Like {@link #setStatus(Component)}, and leads to the next gate. */
+    public void setCourse(Component status, String id, Component name, Location gate) {
+        this.status = status;
+        course = new Target(id, Kind.COURSE, name, gate);
+    }
+
+    /** Where the player is being led right now, null if nowhere. */
+    public Target getTarget() {
+        return target;
+    }
+
+    /** A minimap shows the target with its distance, so the sidebar does not repeat it. */
+    public void setShownOnMap(boolean shownOnMap) {
+        this.shownOnMap = shownOnMap;
+    }
+
+    /** Points the way to a place at any distance until the player arrives or picks another one. */
+    public void track(String id, Component name, Location location) {
+        tracked = new Target(id, Kind.PLACE, name, location.clone());
+    }
+
+    /** Like {@link #track(String, Component, Location)} for a place picked on a map, where the height does not matter. */
+    public void trackWaypoint(String id, Component name, Location location) {
+        tracked = new Target(id, Kind.WAYPOINT, name, location.clone());
+    }
+
+    public void stopTracking() {
+        tracked = null;
+    }
+
+    public boolean isTracking() {
+        return tracked != null;
+    }
+
+    public boolean isTracking(String id) {
+        return tracked != null && id.equals(tracked.id());
     }
 
     private void updateClosestExplorable() {
@@ -169,30 +249,106 @@ public class ContentGuide {
         distance = closestDistance;
     }
 
-    private void updateHint() {
-        Location playerLocation = player.getPlayer().getLocation();
-        if (closest == null || closest.location().getWorld() != playerLocation.getWorld()) {
+    private void updateTarget() {
+        Location from = player.getPlayer().getLocation();
+        Target next = course != null ? course : tracked;
+        if (next == null || next.location().getWorld() != from.getWorld()) {
+            next = objective;
+        }
+        if (next == null && closest != null && closest.location().getWorld() == from.getWorld()
+                && closest.location().distanceSquared(from) <= MAX_DISTANCE_FOR_HINT * MAX_DISTANCE_FOR_HINT) {
+            next = new Target(closest.id(), Kind.DISCOVERY, discoveryName(closest), closest.location());
+        }
+        if (next != null && next == tracked && hasReached(next, from)) {
+            arrive(next);
+            next = null;
+        }
+        target = next;
+    }
+
+    private static boolean hasReached(Target place, Location from) {
+        if (place.kind() == Kind.WAYPOINT) {
+            return Math.hypot(place.location().getX() - from.getX(), place.location().getZ() - from.getZ()) <= WAYPOINT_DISTANCE;
+        }
+        return place.location().distance(from) <= ARRIVAL_DISTANCE;
+    }
+
+    private void arrive(Target place) {
+        stopTracking();
+        arrived = Component.text("✓ ", ARROW).append(place.name().colorIfAbsent(NAME));
+        arrivedTicks = ARRIVED_TICKS;
+        Player arriving = player.getPlayer();
+        arriving.playSound(arriving.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.9f, 1.2f);
+        arriving.playSound(arriving.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_RESONATE, 0.5f, 1.5f);
+    }
+
+    /** Names are only given away once the player has seen the place. */
+    private Component discoveryName(Explorable explorable) {
+        return switch (explorable) {
+            case RespawnPoint point -> Component.translatable("qxl.guide.respawn", point.displayName().get());
+            case LootChest ignored -> Component.translatable("qxl.guide.chest");
+            default -> explorer.isRevealed(explorable) ? explorable.displayName().get() : Component.translatable("qxl.guide.undiscovered");
+        };
+    }
+
+    private void updateText() {
+        if (arrivedTicks > 0) {
+            arrivedTicks--;
+        }
+        if (status != null) {
+            player.setContentGuideText(status);
+        } else if (arrivedTicks > 0) {
+            player.setContentGuideText(arrived);
+        } else if (target == null || shownOnMap) {
             player.setContentGuideText(null);
-            return;
-        }
-        distance = Math.sqrt(closest.location().distanceSquared(playerLocation));
-        if (distance > MAX_DISTANCE_FOR_HINT) {
-            player.setContentGuideText(null); // Clear the content guide text when no explorable is nearby
-            return;
-        }
-
-        Component hint = Component.text(getDirectionalMarker(player.getPlayer(), closest.location()) + " ", NamedTextColor.DARK_PURPLE);
-
-        // Customize message based on explorable type
-        if (closest instanceof RespawnPoint) {
-            hint = hint.append(Component.translatable("qxl.explorable.respawn.nearby", closest.displayName().get()));
-        } else if (closest instanceof LootChest) {
-            hint = hint.append(Component.translatable("qxl.explorable.lootchest.nearby", closest.displayName().get()));
         } else {
-            hint = hint.append(Component.translatable("qxl.explorable.undiscovered"));
+            player.setContentGuideText(Component.text(getDirectionalMarker(player.getPlayer(), target.location()) + " ", target.kind() == Kind.DISCOVERY ? DISCOVERY : ARROW)
+                    .append(target.name().colorIfAbsent(NAME))
+                    .append(Component.text(" " + distance(target.location().distance(player.getPlayer().getLocation())), DISTANCE)));
         }
+    }
 
-        player.setContentGuideText(hint);
+    static String distance(double blocks) {
+        long meters = Math.round(blocks);
+        return meters < 1000 ? meters + " m" : String.format(Locale.ROOT, "%.1f km", Math.floor(blocks / 100) / 10);
+    }
+
+    /** The closest objective of the tracked event or quest that leads to a fixed place. */
+    private void updateObjective() {
+        Target found = null;
+        QEvent event = player.getTrackedEvent();
+        if (event != null) {
+            found = closestObjective(event.getCurrentObjectives(), null, Kind.EVENT, event.id(), event.displayName());
+        }
+        ActiveQuest quest = player.getTrackedQuest();
+        if (found == null && quest != null) {
+            found = closestObjective(player.getCurrentObjectives(), quest.getQuest(), Kind.QUEST, quest.getQuest().id(), quest.getQuest().displayName());
+        }
+        objective = found;
+    }
+
+    private Target closestObjective(Set<ActiveObjective> objectives, Completable owner, Kind kind, String id, QTranslatable name) {
+        Location from = player.getPlayer().getLocation();
+        Location best = null;
+        for (ActiveObjective active : objectives) {
+            if (active.isCompleted() || owner != null && active.getCompletable() != owner || active.getObjective().isHidden()) {
+                continue;
+            }
+            QLocation goal = active.getObjective().guideLocation();
+            if (goal == null || !goal.isFixed()) {
+                continue;
+            }
+            Location location;
+            try {
+                location = goal.get(from);
+            } catch (IllegalArgumentException | IllegalStateException e) {
+                continue; // Reported where the objective is loaded
+            }
+            if (location.getWorld() == from.getWorld() && (best == null || location.distanceSquared(from) < best.distanceSquared(from))) {
+                best = location;
+            }
+        }
+        return best == null ? null : new Target(id, kind, name == null ? Component.text(id) : name.get(), best);
     }
 
     private Explorable getClosestInSet(ExplorationSet set) {

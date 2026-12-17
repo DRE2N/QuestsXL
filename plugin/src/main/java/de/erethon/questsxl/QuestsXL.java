@@ -11,6 +11,7 @@ import de.erethon.hephaestus.items.HItemLibrary;
 import de.erethon.hephaestus.jobs.JobDatabaseManager;
 import de.erethon.questsxl.animation.AnimationManager;
 import de.erethon.questsxl.animation.CutsceneRecovery;
+import de.erethon.questsxl.animation.CutsceneOverlay;
 import de.erethon.questsxl.command.QCommandCache;
 import de.erethon.questsxl.common.CommonMessages;
 import de.erethon.questsxl.common.script.MacroRegistry;
@@ -47,6 +48,7 @@ import de.erethon.questsxl.quest.QuestManager;
 import de.erethon.questsxl.livingworld.region.QRegionManager;
 import de.erethon.questsxl.livingworld.region.RegionInstanceService;
 import de.erethon.questsxl.livingworld.respawn.RespawnPointManager;
+import de.erethon.questsxl.livingworld.worldpoints.WorldPointsManager;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.FileConfiguration;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -87,6 +89,7 @@ public final class QuestsXL extends EPlugin {
     public static File DIALOGUES;
     public static File INTERACTIONS;
     public static File PERIODIC_QUESTS;
+    public static File WORLD_POINTS;
     public static File MACROS;
 
     private final QMessageHandler messageHandler = new QMessageHandler();
@@ -110,6 +113,7 @@ public final class QuestsXL extends EPlugin {
     private final PlayerPlacedBlockTracker playerPlacedBlockTracker = new PlayerPlacedBlockTracker();
     private Exploration exploration;
     private ExplorationManager explorationManager;
+    private WorldPointsManager worldPointsManager;
     private ObjectiveEventManager objectiveEventManager;
     private AutoTrackingManager autoTrackingManager;
     private LootChestManager lootChestManager;
@@ -137,6 +141,12 @@ public final class QuestsXL extends EPlugin {
                 .internals(Internals.v1_19_R1)
                 .forcePaper(true)
                 .build();
+    }
+
+    @Override
+    public void onLoad() {
+        super.onLoad();
+        CutsceneOverlay.installPackFragment(this);
     }
 
     @Override
@@ -200,6 +210,7 @@ public final class QuestsXL extends EPlugin {
         initFile(LOCATIONS = new File(getDataFolder(), "locations.yml"));
         initFile(GLOBAL_OBJ = new File(getDataFolder(), "globalObjectives.yml"));
         initFile(PERIODIC_QUESTS = new File(getDataFolder(), "periodicQuests.yml"));
+        initFile(WORLD_POINTS = new File(getDataFolder(), "worldPoints.yml"));
         YamlConfiguration environmentConfig = YamlConfiguration.loadConfiguration(new File(Bukkit.getWorldContainer(), "environment.yml"));
         try {
             BedrockDBConnection connection = new BedrockDBConnection(environmentConfig.getString("dbUrl"),
@@ -252,7 +263,7 @@ public final class QuestsXL extends EPlugin {
      */
     public void registerComponent(QRegistry<?> registry, String id, Supplier supplier) {
         registry.register(id, supplier);
-        if (registry.isValid(id)) QuestsXL.log("Registered component " + id);
+        if (registry.isValid(id)) getLogger().fine("Registered component " + id);
     }
 
     // Notably, this is only called on reload and in the ServerLoadEvent (the "Done" message on startup). This is to allow other
@@ -261,12 +272,14 @@ public final class QuestsXL extends EPlugin {
         try {
             var compilation = new de.erethon.questsxl.content.ContentCompiler().compileDirectory(getDataFolder().toPath());
             if (!compilation.valid()) {
+                int errorCount = 0;
                 for (var diagnostic : compilation.diagnostics()) {
                     if (diagnostic.severity() != de.erethon.questsxl.content.DiagnosticSeverity.ERROR) continue;
-                    errors.add(new FriendlyError(diagnostic.code(), diagnostic.message(), diagnostic.message(),
-                            diagnostic.source() + " - " + diagnostic.path()));
+                    errors.add(new FriendlyError(diagnostic.source() + " - " + diagnostic.path(),
+                            diagnostic.code(), diagnostic.message(), ""));
+                    errorCount++;
                 }
-                getLogger().warning("QuestsXL content validation found errors; continuing with tolerant per-content loading.");
+                getLogger().warning("Content validation found " + errorCount + " errors. Continuing with tolerant per-content loading.");
             }
             activateCore(compilation.snapshot().orElse(null));
         } catch (Throwable failure) {
@@ -328,6 +341,7 @@ public final class QuestsXL extends EPlugin {
         playerListener = new PlayerListener();
 
         getServer().getPluginManager().registerEvents(playerListener, this);
+        getServer().getPluginManager().registerEvents(new de.erethon.questsxl.listener.TutorialListener(this), this);
         for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
             playerListener.injectPacketHandlers(onlinePlayer);
         }
@@ -355,6 +369,9 @@ public final class QuestsXL extends EPlugin {
         QuestsXL.log("Loading exploration data...");
         explorationManager = new ExplorationManager(EXPLORABLES, EXPLORATION_SETS);
         QuestsXL.log("Exploration manager initialized");
+
+        QuestsXL.log("Loading watchtowers and courses...");
+        worldPointsManager = new WorldPointsManager(this, WORLD_POINTS);
 
         // Initialize loot chest manager
         QuestsXL.log("Loading loot chest system...");
@@ -410,6 +427,9 @@ public final class QuestsXL extends EPlugin {
         // Shutdown periodic quest manager
         if (periodicQuestManager != null) {
             periodicQuestManager.shutdown();
+        }
+        if (worldPointsManager != null) {
+            worldPointsManager.shutdown();
         }
         if (autoTrackingManager != null) {
             autoTrackingManager.shutdown();
@@ -555,6 +575,10 @@ public final class QuestsXL extends EPlugin {
     }
     public AutoTrackingManager getAutoTrackingManager() {
         return autoTrackingManager;
+    }
+
+    public WorldPointsManager getWorldPointsManager() {
+        return worldPointsManager;
     }
 
     public ExplorationManager getExplorationManager() {

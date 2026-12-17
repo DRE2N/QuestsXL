@@ -5,7 +5,9 @@ import type { AssetCatalog, ComponentParam } from '../api/types';
 import { RawYamlEditor } from './fields/RawYamlEditor';
 import { MiniMessageField, ValueField } from './fields/ValueField';
 import { HephaestusItemEditor } from './hephaestus/HephaestusItemEditor';
+import { HephaestusCosmeticsEditor, HephaestusSilkDropsEditor } from './hephaestus/HephaestusDropAndCosmeticEditors';
 import { HephaestusJobEditor, HephaestusJobRecipeEditor, HephaestusShopEditor, HephaestusUpgradeEditor, HephaestusVanillaRecipeEditor } from './hephaestus/HephaestusContentEditors';
+import { HecateTraitSlotsEditor } from './hecate/HecateTraitSlotsEditor';
 import { HecateTraitlineLevelsEditor } from './hecate/HecateTraitlineLevelsEditor';
 
 export function StructuredContentWorkspace({ selectedType, selectedPath, yaml, assets, onChange, disabled }: { selectedType: string; selectedPath: string; yaml: string; assets: AssetCatalog; onChange: (yaml: string) => void; disabled: boolean }) {
@@ -60,6 +62,10 @@ export function StructuredContentInspector({ selectedType, yaml, disabled, asset
   const parsed = useMemo(() => parseStructuredYaml(yaml), [yaml]);
   if (parsed.error) return <Text c="red">{parsed.error}</Text>;
   const update = (field: string, value: unknown) => {
+    if (field === '$replace') {
+      onChange(stringify(value));
+      return;
+    }
     const next = { ...parsed.data };
     if (field === '$patch' && value && typeof value === 'object' && !Array.isArray(value)) {
       for (const [key, nextValue] of Object.entries(value)) {
@@ -73,6 +79,8 @@ export function StructuredContentInspector({ selectedType, yaml, disabled, asset
   };
   if (selectedType === 'aetherMobs') return <AetherMobEditor data={parsed.data} disabled={disabled} assets={assets} onFieldChange={update} />;
   if (selectedType === 'hephaestusItems') return <HephaestusItemEditor data={parsed.data} disabled={disabled} assets={assets} onFieldChange={update} />;
+  if (selectedType === 'hephaestusCosmetics') return <HephaestusCosmeticsEditor data={parsed.data} disabled={disabled} assets={assets} onFieldChange={update} />;
+  if (selectedType === 'hephaestusSilkDrops') return <HephaestusSilkDropsEditor data={parsed.data} disabled={disabled} assets={assets} onFieldChange={update} />;
   if (selectedType === 'hephaestusUpgrades') return <HephaestusUpgradeEditor data={parsed.data} disabled={disabled} assets={assets} onFieldChange={update} />;
   if (selectedType === 'hephaestusJobs') return <HephaestusJobEditor data={parsed.data} disabled={disabled} assets={assets} onFieldChange={update} />;
   if (selectedType === 'hephaestusVanillaRecipes') return <HephaestusVanillaRecipeEditor data={parsed.data} disabled={disabled} assets={assets} onFieldChange={update} />;
@@ -138,8 +146,11 @@ function HecateTraitlineEditor({ data, disabled, assets, onFieldChange }: { data
         <Stack gap="sm">
           <Text fw={700}>Spells and traits</Text>
           <ValueField label="spells" description="All spells learnable through this traitline." value={data.spells || []} kind="spellList" disabled={disabled} assets={assets} onChange={(value) => onFieldChange('spells', value)} />
-          <ValueField label="defaultSpellSlots" description="Default spell bar order." value={data.defaultSpellSlots || []} kind="spellList" disabled={disabled} assets={assets} onChange={(value) => onFieldChange('defaultSpellSlots', value)} />
+          <ValueField label="defaultSpellSlots" description="Skill bar order from hotbar slot 1. Leave the ultimate out; it takes the next free slot." value={data.defaultSpellSlots || []} kind="spellList" disabled={disabled} assets={assets} onChange={(value) => onFieldChange('defaultSpellSlots', value)} />
+          <ValueField label="ultimate" description="Sits on the first hotbar slot after the skills, with the windup and shared cooldown from Combat Tuning." value={data.ultimate || ''} kind="spell" disabled={disabled} assets={assets} onChange={(value) => onFieldChange('ultimate', value || undefined)} />
+          {data.ultimate && (data.defaultSpellSlots || []).includes(data.ultimate) && <Text size="xs" c="orange">The ultimate is also listed in defaultSpellSlots; it is only shown on its own slot after the skills.</Text>}
           <ValueField label="innateTraits" description="Traits granted automatically." value={data.innateTraits || []} kind="traitList" disabled={disabled} assets={assets} onChange={(value) => onFieldChange('innateTraits', value)} />
+          <HecateTraitSlotsEditor value={data.traitSlots} assets={assets} disabled={disabled} onChange={(value) => onFieldChange('traitSlots', value)} />
           <ValueField label="traitLine" description="Trait tree by row/level. Keep complex layouts in raw YAML." value={data.traitLine || {}} kind="raw" disabled={disabled} onChange={(value) => onFieldChange('traitLine', value)} />
           <ValueField label="specialActionKeys" description="Special key bindings, each with a spell id." value={data.specialActionKeys || {}} kind="raw" disabled={disabled} onChange={(value) => onFieldChange('specialActionKeys', value)} />
         </Stack>
@@ -603,6 +614,8 @@ function validateSpellbookData(data: Record<string, any>) {
 function contentTitle(selectedType: string) {
   if (selectedType === 'aetherMobs') return 'Aether mob';
   if (selectedType === 'hephaestusItems') return 'Hephaestus item';
+  if (selectedType === 'hephaestusCosmetics') return 'Cosmetics';
+  if (selectedType === 'hephaestusSilkDrops') return 'Silk drops';
   if (selectedType === 'hephaestusUpgrades') return 'Hephaestus upgrade';
   if (selectedType === 'hephaestusJobs') return 'Hephaestus job';
   if (selectedType === 'hephaestusVanillaRecipes') return 'Vanilla recipe';
@@ -630,6 +643,8 @@ function summaryTitle(selectedType: string, data: Record<string, any>, selectedP
 function summarySubtitle(selectedType: string, data: Record<string, any>) {
   if (selectedType === 'aetherMobs') return `Display type ${String(data.displayType || 'pig')}`;
   if (selectedType === 'hephaestusItems') return `Base item ${String(data.baseItem || 'minecraft:stone')}`;
+  if (selectedType === 'hephaestusCosmetics') return `${Object.keys(data).length} cosmetic definitions`;
+  if (selectedType === 'hephaestusSilkDrops') return `${Object.keys(asRecord(data.blocks)).length} block rules`;
   if (selectedType === 'hephaestusUpgrades') return `Type ${String(data.type || 'attribute_modifying')}`;
   if (selectedType === 'hephaestusJobs') return `Max level ${String(data.maxLevel || 100)}`;
   if (selectedType === 'hephaestusVanillaRecipes') return `${String(data.type || 'shaped')} crafting recipe`;

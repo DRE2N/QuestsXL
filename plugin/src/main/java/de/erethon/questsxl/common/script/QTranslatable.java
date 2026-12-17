@@ -13,6 +13,8 @@ import java.util.function.Supplier;
 
 public class QTranslatable {
 
+    public static final String MISSING = "<missing translation>";
+
     private static final Map<String, QTranslatable> STRING_CACHE = new HashMap<>();
 
     private final String key;
@@ -112,6 +114,19 @@ public class QTranslatable {
             STRING_CACHE.put(str, translatable);
         }
         return translatable;
+    }
+
+    /** @return true if nobody has written this text yet */
+    public boolean isMissing() {
+        if (translations.isEmpty()) {
+            return key == null && (literal == null || literal.isBlank() || literal.equals(MISSING));
+        }
+        return translations.values().stream().allMatch(text -> text.isBlank() || text.equals(MISSING));
+    }
+
+    /** @return this name, or a readable form of the id if there is none */
+    public QTranslatable orId(String id) {
+        return isMissing() || id.equals(literal) ? fromString(id.replace('_', ' ')) : this;
     }
 
     @Override

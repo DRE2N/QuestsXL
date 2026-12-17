@@ -7,3 +7,4 @@ pluginManagement {
 
 rootProject.name = "QuestsXL"
 include("language", "plugin", "hermes")
+includeBuild("../Rhea")

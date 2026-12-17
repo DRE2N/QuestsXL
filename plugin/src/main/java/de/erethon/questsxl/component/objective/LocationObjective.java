@@ -35,9 +35,16 @@ public class LocationObjective extends QBaseObjective<PlayerMoveEvent> {
     private QLocation loc;
     @QParamDoc(name = "range", description = "How close the player has to get to the location", def = "1")
     private int range;
+    @QParamDoc(name = "guide", description = "Whether the content guide and the minimap lead players here. Turn this off if finding the place is part of the challenge", def = "true")
+    private boolean guide;
 
     public QLocation getLocation() {
         return loc;
+    }
+
+    @Override
+    public QLocation guideLocation() {
+        return guide ? loc : null;
     }
 
     @Override
@@ -64,6 +71,7 @@ public class LocationObjective extends QBaseObjective<PlayerMoveEvent> {
         super.load(cfg);
         loc = cfg.getQLocation("location");
         range = cfg.getInt("range", 1);
+        guide = cfg.getBoolean("guide", true);
         if (range <= 0) {
             throw new RuntimeException("The location objective in " + cfg.getName() + " contains a negative range.");
         }

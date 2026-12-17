@@ -61,6 +61,7 @@ import { Inspector } from './components/qxl/Inspector';
 import { ServerControlPage } from './components/server/ServerControlPage';
 import { NamedLocationsWorkspace } from './components/locations/NamedLocationsWorkspace';
 import { BalanceWorkspace } from './components/balance/BalanceWorkspace';
+import { ReviewQueueModal, type ReviewQueue } from './components/review/ReviewQueueModal';
 import { UsedFeaturesPanel } from './components/qxl/UsedFeaturesPanel';
 import { VisualWorkspace } from './components/qxl/VisualWorkspace';
 import { TimedDefenseWizard } from './components/events/TimedDefenseWizard';
@@ -159,10 +160,19 @@ export default function App() {
   const [usersOpen, setUsersOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [reviewOpen, setReviewOpen] = useState(false);
+  const [reviewQueue, setReviewQueue] = useState<ReviewQueue | null>(null);
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
   const contentNavigation = useRef(0);
   const daedalusUploadInput = useRef<HTMLInputElement | null>(null);
   const canEdit = me?.role === 'EDITOR' || me?.role === 'ADMIN';
+  const isAuthor = me?.role === 'AUTHOR';
+  const canAuthorType = isAuthor && Boolean(reviewQueue?.settings.types.includes(selectedType));
+  const pendingReviews = canEdit ? (reviewQueue?.submissions.filter((entry) => entry.status === 'PENDING').length || 0) : 0;
+  useEffect(() => {
+    if (!me || !(canEdit || isAuthor)) return;
+    void api<ReviewQueue>('/api/review').then(setReviewQueue).catch(() => undefined);
+  }, [me?.playerId, me?.role]);
   const canManageFiles = canEdit && Boolean(types.find((type) => type.id === selectedType)?.directory);
   const changedBuffers = useMemo(() => Object.values(buffers).filter((buffer) => buffer.type !== 'daedalusModels' && isBufferChanged(buffer)), [buffers]);
   const dirtyPaths = useMemo(() => new Set(changedBuffers.filter((buffer) => buffer.type === selectedType).map((buffer) => buffer.path)), [changedBuffers, selectedType]);
@@ -416,7 +426,7 @@ export default function App() {
   const doc = useMemo(() => parseQxlDocument(yaml, selectedType, catalog), [yaml, selectedType, catalog]);
   const filteredItems = items.filter((item) => `${item.id} ${item.path}`.toLowerCase().includes(search.toLowerCase()));
   const editableVisual = ['quests', 'events', 'interactions', 'macros', 'periodicQuests', 'globalObjectives'].includes(selectedType) && !doc.parseError;
-  const structuredContent = ['aetherMobs', 'hephaestusItems', 'hephaestusUpgrades', 'hephaestusJobs', 'hephaestusVanillaRecipes', 'hephaestusJobRecipes', 'hephaestusShops', 'dialogues', 'hecateClasses', 'hecateTraitlines', 'spellbookSpells', 'spellbookTraits', 'spellbookEffects', 'factionsBuildings', 'daedalusModels', 'translations', 'explorables'].includes(selectedType);
+  const structuredContent = ['aetherMobs', 'aetherCurves', 'hephaestusItems', 'hephaestusUpgrades', 'hephaestusJobs', 'hephaestusVanillaRecipes', 'hephaestusJobRecipes', 'hephaestusShops', 'hephaestusCosmetics', 'hephaestusSilkDrops', 'dialogues', 'hecateClasses', 'hecateTraitlines', 'spellbookSpells', 'spellbookTraits', 'spellbookEffects', 'factionsBuildings', 'factionsPalettes', 'factionsWarUpgrades', 'factionsLogistics', 'factionsCampaign', 'factionsScoring', 'factionsEdicts', 'factionsPopulation', 'factionsGear', 'factionsMetas', 'factionsLandsturm', 'factionsEconomy', 'factionsCharters', 'factionsQuarter', 'factionsHome', 'hecateCombat', 'hecateMasteries', 'hecateTrials', 'hecateTravelLooks', 'daedalusModels', 'translations', 'explorables'].includes(selectedType);
   const selectedItem = items.find((item) => item.path === selectedPath);
   const isDaedalus = selectedType === 'daedalusModels';
   const currentBuffer = selectedPath ? buffers[bufferKey(selectedType, selectedPath)] : undefined;
@@ -556,6 +566,28 @@ export default function App() {
       return;
     }
     setPublishOpen(true);
+  };
+
+  const submitForReview = async () => {
+    if (!selectedPath) return;
+    try {
+      const result = await api<{ success: boolean; errors?: CheckMessage[] }>('/api/review/submit', {
+        method: 'POST',
+        body: JSON.stringify({ type: selectedType, path: selectedPath, yaml })
+      });
+      if (result.success) {
+        setMessages([{ title: 'Submitted for review', message: 'The team will look at it. You can follow it under Submissions.', location: selectedPath }]);
+        setStatus('staged');
+        void api<ReviewQueue>('/api/review').then(setReviewQueue).catch(() => undefined);
+      } else {
+        setMessages(result.errors?.length ? result.errors : [{ title: 'Submission failed', message: 'Unknown error', location: selectedPath }]);
+        setStatus('invalid');
+      }
+    } catch (error) {
+      setMessages([{ title: 'Submission failed', message: error instanceof Error ? error.message : String(error), location: selectedPath }]);
+      setStatus('invalid');
+    }
+    setAsideTab('errors');
   };
 
   const reloadDaedalusModels = async () => {
@@ -852,7 +884,9 @@ export default function App() {
               {showGitButton && <Button size="xs" variant="light" onClick={() => { setGitOpen(true); void loadGitStatus(); }}>Git{gitStatus?.dirtyFiles?.length ? ` ${gitStatus.dirtyFiles.length}` : ''}</Button>}
               <Tooltip label="Validate"><ActionIcon variant="subtle" onClick={validate}><IconCircleCheck size={18} /></ActionIcon></Tooltip>
               <Tooltip label={changedCount > 1 ? `Save ${changedCount} drafts` : 'Save draft'}><ActionIcon variant="subtle" disabled={!canEdit} onClick={saveDraft}><IconDeviceFloppy size={18} /></ActionIcon></Tooltip>
-              <Button size="xs" leftSection={<IconUpload size={16} />} disabled={!canEdit} onClick={openPublish}>{isDaedalus ? 'Reload' : changedCount > 1 ? `Publish all (${changedCount})` : 'Publish'}</Button>
+              {(canEdit || isAuthor) && <Button size="xs" variant="light" onClick={() => setReviewOpen(true)}>{canEdit ? `Review${pendingReviews ? ` ${pendingReviews}` : ''}` : 'Submissions'}</Button>}
+              {isAuthor ? <Button size="xs" leftSection={<IconUpload size={16} />} disabled={!canAuthorType || !selectedPath} onClick={() => void submitForReview()}>Submit for review</Button> :
+              <Button size="xs" leftSection={<IconUpload size={16} />} disabled={!canEdit} onClick={openPublish}>{isDaedalus ? 'Reload' : changedCount > 1 ? `Publish all (${changedCount})` : 'Publish'}</Button>}
               <Tooltip label={me.role === 'ADMIN' ? `Manage users as ${me.playerName || me.playerId}` : `${me.playerName || me.playerId} (${me.role})`}>
                 {me.role === 'ADMIN' ? (
                   <ActionIcon variant="light" onClick={() => { setUsersOpen(true); void loadUsers(); }}><IconEye size={18} /></ActionIcon>
@@ -869,7 +903,7 @@ export default function App() {
           <Stack gap="xs" p="sm">
             <Select value={selectedType} onChange={(value) => { void openContentType(value || 'quests'); }} data={typeOptions(types)} />
             <TextInput leftSection={<IconSearch size={16} />} placeholder="Search content" value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
-            <Button variant="light" leftSection={<IconPlus size={16} />} disabled={!canEdit} onClick={() => isDaedalus ? daedalusUploadInput.current?.click() : setNewOpen(true)}>{isDaedalus ? 'Upload model' : 'New content'}</Button>
+            <Button variant="light" leftSection={<IconPlus size={16} />} disabled={!canEdit && !canAuthorType} onClick={() => isDaedalus ? daedalusUploadInput.current?.click() : setNewOpen(true)}>{isDaedalus ? 'Upload model' : 'New content'}</Button>
             {isDaedalus && <input ref={daedalusUploadInput} hidden type="file" accept=".bbmodel" onChange={(event) => void uploadDaedalusModel(event.currentTarget.files?.[0] || null)} />}
           </Stack>
           <Divider />
@@ -938,6 +972,7 @@ export default function App() {
             </Tabs.Panel>
           </Tabs>
         </AppShell.Aside>}
+        <ReviewQueueModal opened={reviewOpen} onClose={() => setReviewOpen(false)} canReview={canEdit} onChanged={(queue) => { setReviewQueue(queue); void refreshItems(selectedType); }} />
         <NewContentModal opened={newOpen} onClose={() => setNewOpen(false)} selectedType={selectedType} assets={assets}
           existingEvents={selectedType === 'events'
             ? [...items.filter((item) => item.type === 'events').map((item) => item.id),
@@ -1155,7 +1190,7 @@ function UserManagementModal({ opened, onClose, users, onRefresh, onSetRole }: {
                   <Text fw={600}>{user.playerName || user.playerId}</Text>
                   <Text size="xs" c="dimmed">{user.playerId}</Text>
                 </Box>
-                <Select w={140} value={user.role} data={['NONE', 'VIEWER', 'EDITOR', 'ADMIN']} onChange={(role) => role && void onSetRole(user.playerId, role as WebUser['role'])} />
+                <Select w={140} value={user.role} data={['NONE', 'VIEWER', 'AUTHOR', 'EDITOR', 'ADMIN']} onChange={(role) => role && void onSetRole(user.playerId, role as WebUser['role'])} />
               </Group>
             </Paper>
           ))}

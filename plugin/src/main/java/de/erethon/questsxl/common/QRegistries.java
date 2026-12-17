@@ -153,6 +153,11 @@ public class QRegistries {
         ACTIONS.register("hide_ibc", HideIBCAction::new);
         ACTIONS.register("modify_attribute", ModifyAttributeAction::new);
         ACTIONS.register("objective_display", ObjectiveDisplayTextAction::new);
+        ACTIONS.register("mastery_point", de.erethon.questsxl.component.action.MasteryPointAction::new);
+        ACTIONS.register("trait_trial", de.erethon.questsxl.component.action.TraitTrialAction::new);
+        ACTIONS.register("travel_look", de.erethon.questsxl.component.action.TravelLookAction::new);
+        ACTIONS.register("complete_tutorial", de.erethon.questsxl.component.action.CompleteTutorialAction::new);
+        ACTIONS.register("track_location", de.erethon.questsxl.component.action.TrackLocationAction::new);
         ACTIONS.register("permission", PermissionAction::new);
         ACTIONS.register("play_animation", PlayAnimationAction::new);
         ACTIONS.register("play_dialogue", DialogueAction::new);
@@ -251,6 +256,8 @@ public class QRegistries {
         OBJECTIVES.register("instant", InstantObjective::new);
         OBJECTIVES.register("kill_player", KillPlayerObjective::new);
         OBJECTIVES.register("jump", JumpObjective::new);
+        OBJECTIVES.register("combat_mode", de.erethon.questsxl.component.objective.CombatModeObjective::new);
+        OBJECTIVES.register("dodge", de.erethon.questsxl.component.objective.DodgeObjective::new);
         OBJECTIVES.register("leave_region", LeaveRegionObjective::new);
         OBJECTIVES.register("location", LocationObjective::new);
         OBJECTIVES.register("login", LoginObjective::new);

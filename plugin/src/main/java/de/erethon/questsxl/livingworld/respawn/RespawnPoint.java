@@ -274,7 +274,7 @@ public class RespawnPoint implements Explorable {
 
     @Override
     public QTranslatable displayName() {
-        return displayName != null ? displayName : QTranslatable.fromString(id);
+        return (displayName != null ? displayName : QTranslatable.fromString(id)).orId(id);
     }
 
     @Override

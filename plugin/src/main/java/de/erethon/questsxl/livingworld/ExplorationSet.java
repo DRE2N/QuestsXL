@@ -174,6 +174,10 @@ public final class ExplorationSet {
      */
     public void checkCompletion(QPlayer player) {
         if (isCompleted(player.getExplorer().getCompletedExplorables().get(this))) {
+            if (!id.equalsIgnoreCase("spawn_area")) {
+                de.erethon.hecate.Hecate.getInstance().getMasteryManager()
+                        .awardPoint(player.getPlayer(), "exploration:" + id);
+            }
             for (List<QAction> actions : rewardActions.values()) {
                 for (QAction action : actions) {
                     try {

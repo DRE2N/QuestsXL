@@ -1,0 +1,169 @@
+import { useMemo } from 'react';
+import { Alert, Badge, Box, Group, NumberInput, Paper, ScrollArea, SegmentedControl, SimpleGrid, Stack, Switch, Tabs, Text } from '@mantine/core';
+import { parseDocument } from 'yaml';
+import { RawYamlEditor } from '../fields/RawYamlEditor';
+
+type Data = Record<string, any>;
+type Field = { path: string[]; label: string; help: string; min: number; max: number; decimal?: boolean; step?: number };
+
+const SECTIONS: Array<{ title: string; help: string; fields: Field[] }> = [
+  {
+    title: 'Ultimate',
+    help: 'Every discipline has one ultimate. It sits on the first hotbar slot after the discipline skills and is chosen per traitline. Before it fires, everyone nearby hears a windup and sees a particle ring.',
+    fields: [
+      { path: ['ultimate', 'windupTicks'], label: 'Windup (ticks)', help: 'Delay before the ultimate fires. 20 ticks = 1 second; 0 fires instantly.', min: 0, max: 40 },
+      { path: ['ultimate', 'cooldownSeconds'], label: 'Shared minimum cooldown (s)', help: 'Applies to every ultimate; a longer cooldown of the skill itself still wins. 0 turns it off.', min: 0, max: 600 },
+      { path: ['ultimate', 'telegraphRadius'], label: 'Telegraph radius (blocks)', help: 'Players within this range hear the windup.', min: 4, max: 96 }
+    ]
+  },
+  {
+    title: 'Input',
+    help: 'Dodging only works in combat mode, and not while stunned or feared.',
+    fields: [
+      { path: ['dodge', 'doubleTapMillis'], label: 'Double-tap window (ms)', help: 'Maximum time between the two taps.', min: 100, max: 600, step: 10 }
+    ]
+  },
+  {
+    title: 'Endurance',
+    help: 'Shown as pips next to the energy bar, one per dodge. Entering combat mode starts full.',
+    fields: [
+      { path: ['dodge', 'endurance', 'max'], label: 'Maximum', help: 'Endurance pool.', min: 10, max: 1000 },
+      { path: ['dodge', 'endurance', 'regenPerSecond'], label: 'Regeneration per second', help: 'Refill rate.', min: 0, max: 100, decimal: true, step: 0.5 },
+      { path: ['dodge', 'cost'], label: 'Cost per dodge', help: 'Must not exceed the maximum. Maximum ÷ cost = pips.', min: 1, max: 1000 }
+    ]
+  },
+  {
+    title: 'Roll',
+    help: 'Direction follows the held movement keys, backwards if none are held.',
+    fields: [
+      { path: ['dodge', 'evadeTicks'], label: 'Evade window (ticks)', help: 'Entity damage and negative effects are ignored for this long. 20 ticks = 1 second.', min: 1, max: 40 },
+      { path: ['dodge', 'cooldownTicks'], label: 'Minimum gap (ticks)', help: 'Ticks between two dodges.', min: 0, max: 100 },
+      { path: ['dodge', 'strength'], label: 'Speed', help: 'Horizontal speed of the roll.', min: 0, max: 3, decimal: true, step: 0.05 },
+      { path: ['dodge', 'lift'], label: 'Lift', help: 'Upward speed when dodging from the ground.', min: 0, max: 1, decimal: true, step: 0.05 }
+    ]
+  }
+];
+const FIELDS = SECTIONS.flatMap((section) => section.fields);
+
+/**
+ * Editor for plugins/Hecate/combat.yml: dodge, endurance and ultimates. Mirrors CombatConfig.validate.
+ */
+export function HecateCombatWorkspace({ selectedPath, yaml, disabled, onYamlChange }: { selectedPath: string; yaml: string; disabled: boolean; onYamlChange: (yaml: string) => void }) {
+  const parsed = useMemo(() => parseYaml(yaml), [yaml]);
+  const data = parsed.data;
+  const hints = validate(data);
+
+  // Edit through the YAML document so the comments in the file survive.
+  const setIn = (path: Array<string | number>, value: unknown) => {
+    const doc = parseDocument(yaml || '{}');
+    doc.setIn(path, doc.createNode(value));
+    onYamlChange(doc.toString());
+  };
+  const key = String(data.dodge?.key ?? 'STRAFE').toUpperCase();
+
+  return (
+    <ScrollArea h="calc(100vh - 54px)">
+      <Box p="lg">
+        <Group justify="space-between" mb="md">
+          <Box>
+            <Text fw={700} size="lg">{selectedPath || 'combat.yml'}</Text>
+            <Text c="dimmed" size="sm">Dodge, endurance and ultimates in combat mode</Text>
+          </Box>
+          <Group gap="xs">
+            <Badge variant="outline">Hecate</Badge>
+            <Badge color={hints.length === 0 ? 'green' : 'red'} variant="light">{hints.length === 0 ? 'valid' : `${hints.length} problems`}</Badge>
+          </Group>
+        </Group>
+        {parsed.error && <Paper p="md" withBorder><Text c="red" fw={700}>YAML could not be parsed.</Text><Text size="sm">{parsed.error}</Text></Paper>}
+        {!parsed.error && (
+          <Tabs defaultValue="editor" className="centerTabs">
+            <Tabs.List>
+              <Tabs.Tab value="editor">Editor</Tabs.Tab>
+              <Tabs.Tab value="yaml">Raw YAML</Tabs.Tab>
+            </Tabs.List>
+            <Tabs.Panel value="editor" pt="md">
+              <Stack gap="md">
+                {hints.length > 0 && <Alert color="red" variant="light" title="Problems">{hints.map((hint) => <Text key={hint} size="sm">{hint}</Text>)}</Alert>}
+                <Alert variant="light" title="How it works">In combat mode, double-tapping the dodge key rolls the player and opens a short evade window. During it, all entity damage and negative effects are ignored, so every skill can be dodged. Each dodge spends endurance. Ultimates wind up audibly first; a stun or fear during the windup cancels them without starting the cooldown.</Alert>
+                <Paper p="md" withBorder className="slotBox">
+                  <Stack gap="sm">
+                    <Switch label="Dodge enabled" checked={data.dodge?.enabled !== false} disabled={disabled} onChange={(event) => setIn(['dodge', 'enabled'], event.currentTarget.checked)} />
+                    <Text size="sm" fw={500}>Dodge key</Text>
+                    <SegmentedControl value={key} disabled={disabled} data={[{ value: 'STRAFE', label: 'Double-tap A or D' }, { value: 'SNEAK', label: 'Double-tap sneak' }, { value: 'SPRINT', label: 'Double-tap sprint' }]}
+                      onChange={(value) => setIn(['dodge', 'key'], value)} />
+                    <Text size="xs" c="dimmed">{key === 'STRAFE' ? 'Double-tap left or right to dodge sideways, even while moving forward or backward. W and S never trigger a dodge.' : 'Use hold mode for the selected key. A or D dodges sideways even while holding W.'}</Text>
+                    <Switch label="Stun or fear interrupts an ultimate windup" checked={data.ultimate?.interruptOnHardCC !== false} disabled={disabled} onChange={(event) => setIn(['ultimate', 'interruptOnHardCC'], event.currentTarget.checked)} />
+                  </Stack>
+                </Paper>
+                {SECTIONS.map((section) => (
+                  <Paper key={section.title} p="md" withBorder className="slotBox">
+                    <Stack gap="sm">
+                      <Text fw={700}>{section.title}</Text>
+                      <Text size="sm" c="dimmed">{section.help}</Text>
+                      <SimpleGrid cols={{ base: 1, md: 3 }}>
+                        {section.fields.map((field) => (
+                          <NumberInput key={field.path.join('.')} label={field.label} description={field.help} value={Number(get(data, field.path) ?? 0)}
+                            min={field.min} max={field.max} step={field.step ?? 1} decimalScale={field.decimal ? 2 : 0} allowDecimal={!!field.decimal} disabled={disabled}
+                            onChange={(value) => {
+                              const number = Number(value || 0);
+                              setIn(field.path, field.decimal ? Math.round(number * 100) / 100 : Math.floor(number));
+                            }} />
+                        ))}
+                      </SimpleGrid>
+                    </Stack>
+                  </Paper>
+                ))}
+              </Stack>
+            </Tabs.Panel>
+            <Tabs.Panel value="yaml" pt="md">
+              <RawYamlEditor value={yaml} disabled={disabled} minRows={24} onChange={onYamlChange} />
+            </Tabs.Panel>
+          </Tabs>
+        )}
+      </Box>
+    </ScrollArea>
+  );
+}
+
+function validate(data: Data): string[] {
+  const hints: string[] = [];
+  for (const section of ['dodge', 'ultimate']) {
+    if (!data[section] || typeof data[section] !== 'object') hints.push(`Missing section '${section}'.`);
+  }
+  const dodge = data.dodge || {};
+  if (dodge.enabled !== undefined && typeof dodge.enabled !== 'boolean') hints.push('dodge.enabled must be true or false.');
+  if (dodge.key === undefined) hints.push("Missing 'dodge.key'.");
+  else if (!['STRAFE', 'SNEAK', 'SPRINT'].includes(String(dodge.key).toUpperCase())) hints.push('dodge.key must be STRAFE, SNEAK or SPRINT.');
+  const interrupt = data.ultimate?.interruptOnHardCC;
+  if (interrupt !== undefined && typeof interrupt !== 'boolean') hints.push('ultimate.interruptOnHardCC must be true or false.');
+  for (const field of FIELDS) {
+    const path = field.path.join('.');
+    const raw = get(data, field.path);
+    if (raw === undefined) { hints.push(`Missing '${path}'.`); continue; }
+    const value = Number(raw);
+    if (typeof raw !== 'number' || !Number.isFinite(value) || (!field.decimal && !Number.isInteger(value))) { hints.push(`${path} must be ${field.decimal ? 'a number' : 'a whole number'}.`); continue; }
+    if (value < field.min || value > field.max) hints.push(`${path} must be between ${field.min} and ${field.max}.`);
+  }
+  const cost = get(data, ['dodge', 'cost']);
+  const max = get(data, ['dodge', 'endurance', 'max']);
+  if (typeof cost === 'number' && typeof max === 'number' && cost > max) hints.push('dodge.cost must not be higher than dodge.endurance.max.');
+  return hints;
+}
+
+function get(data: Data, path: string[]): unknown {
+  let current: any = data;
+  for (const key of path) {
+    if (!current || typeof current !== 'object') return undefined;
+    current = current[key];
+  }
+  return current;
+}
+
+function parseYaml(yaml: string): { data: Data; error?: string } {
+  try {
+    const parsed = parseDocument(yaml || '{}').toJS();
+    return { data: parsed && typeof parsed === 'object' && !Array.isArray(parsed) ? parsed : {} };
+  } catch (error) {
+    return { data: {}, error: error instanceof Error ? error.message : 'Invalid YAML' };
+  }
+}

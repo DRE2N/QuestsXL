@@ -1,15 +1,10 @@
 package de.erethon.questsxl.command;
 
-import de.erethon.bedrock.chat.MessageUtil;
 import de.erethon.bedrock.command.ECommand;
-import de.erethon.questsxl.QuestsXL;
-import de.erethon.questsxl.gui.ExplorationGUI;
-import de.erethon.questsxl.player.QPlayer;
-import net.minecraft.server.MinecraftServer;
+import de.erethon.questsxl.gui.ExplorerDialog;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
-import java.util.Date;
 
 public class ExplorationCommand extends ECommand {
 
@@ -18,7 +13,7 @@ public class ExplorationCommand extends ECommand {
         setMinArgs(0);
         setMaxArgs(0);
         setPlayerCommand(true);
-        setHelp("Help.");
+        setHelp("/exploration");
         setRegisterSeparately(true);
         setPermission("qxl.user.exploration");
     }
@@ -26,6 +21,6 @@ public class ExplorationCommand extends ECommand {
     @Override
     public void onExecute(String[] args, CommandSender commandSender) {
         Player player = (Player) commandSender;
-        new ExplorationGUI(player).open();
+        ExplorerDialog.open(player);
     }
 }

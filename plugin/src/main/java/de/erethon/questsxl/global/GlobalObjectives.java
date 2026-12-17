@@ -26,7 +26,7 @@ public class GlobalObjectives implements Completable, QComponent {
     public List<QObjective> getObjectives() {
         return objectives;
     }
-    private QStage stage;
+    private final QStage stage = new QStage(this, 0);
 
     public GlobalObjectives(File file) throws InvalidConfigurationException {
         load(file);

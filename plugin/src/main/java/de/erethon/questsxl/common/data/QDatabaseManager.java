@@ -592,6 +592,7 @@ public class QDatabaseManager extends EDatabaseManager {
                     }
                 }
             } catch (Exception e) {
+                if (holder instanceof QPlayer) throw new IllegalStateException("Failed to load character objectives", e);
                 QuestsXL.log("Failed to load objective progress: " + e.getMessage());
                 e.printStackTrace();
             }
@@ -671,6 +672,7 @@ public class QDatabaseManager extends EDatabaseManager {
     }
 
     public CompletableFuture<Void> savePlayerData(QPlayer qPlayer) {
+        if (!qPlayer.isDataLoaded()) return CompletableFuture.completedFuture(null);
         UUID characterId = qPlayer.getCharacterId();
         Map<String, Integer> scores = Map.copyOf(qPlayer.getScores());
         String exploration = qPlayer.getExplorer() == null ? null : qPlayer.getExplorer().toJson().toString();
@@ -759,54 +761,47 @@ public class QDatabaseManager extends EDatabaseManager {
         return character != null ? character.getCharacterID() : null;
     }
 
-    public QPlayer getCurrentPlayer(Player player) {
+    /** Looks up an existing character session without initializing it. Safe for packet threads. */
+    public QPlayer getCachedCurrentPlayer(Player player) {
         UUID characterId = getCurrentCharacterId(player);
-        if (characterId == null) {
-            return null;
-        }
-        List<UUID> staleCharacterIds = new ArrayList<>();
-        for (var entry : uuidqPlayerMap.entrySet()) {
-            if (!entry.getKey().equals(characterId)
-                    && entry.getValue().getPlayer().getUniqueId().equals(player.getUniqueId())) {
-                if (QuestsXL.get().getInteractionManager() != null) {
-                    QuestsXL.get().getInteractionManager().onPlayerLeave(entry.getValue());
-                }
-                staleCharacterIds.add(entry.getKey());
-            }
-        }
-        for (UUID staleCharacterId : staleCharacterIds) {
-            QPlayer stale = uuidqPlayerMap.remove(staleCharacterId);
-            if (stale != null) {
-                stale.saveToDatabase();
-                de.erethon.questsxl.runtime.MainThreadExecutor.execute(stale::close);
-            }
-        }
-        QPlayer existing = uuidqPlayerMap.get(characterId);
-        if (existing != null) {
-            return existing;
-        }
+        QPlayer cached = characterId == null ? null : uuidqPlayerMap.get(characterId);
+        return cached != null && cached.getPlayer() == player && !cached.isClosed() ? cached : null;
+    }
 
-        // Create outside of computeIfAbsent to avoid deadlock
-        // The QPlayer constructor calls loadFromDatabase which may trigger other code
-        // that tries to access this same map, causing a deadlock in computeIfAbsent
-        QPlayer newPlayer = new QPlayer(player, characterId);
-        QPlayer result = uuidqPlayerMap.putIfAbsent(characterId, newPlayer);
-        if (result != null) {
-            newPlayer.close();
-            return result;
+    public QPlayer getCurrentPlayer(Player player) {
+        QPlayer cached = getCachedCurrentPlayer(player);
+        if (cached != null || !org.bukkit.Bukkit.isPrimaryThread() || !player.isOnline()) return cached;
+        UUID characterId = getCurrentCharacterId(player);
+        if (characterId == null) return null;
+
+        for (QPlayer stale : uuidqPlayerMap.values()) {
+            if (stale.getPlayer().getUniqueId().equals(player.getUniqueId())
+                    && uuidqPlayerMap.remove(stale.getCharacterId(), stale)) {
+                if (QuestsXL.get().getInteractionManager() != null) {
+                    QuestsXL.get().getInteractionManager().onPlayerLeave(stale);
+                }
+                QuestsXL plugin = QuestsXL.get();
+                try {
+                    plugin.getEventManager().getEvents().forEach(event -> event.removePlayerOnDisconnect(stale));
+                    if (plugin.getRegionManager().getInstanceService() != null) {
+                        plugin.getRegionManager().getInstanceService().forceLeaveInstance(stale);
+                    }
+                    if (plugin.getInstanceManager() != null) plugin.getInstanceManager().leaveInstance(stale);
+                    stale.saveToDatabase();
+                } finally {
+                    stale.close();
+                }
+            }
         }
+        QPlayer newPlayer = new QPlayer(player, characterId);
+        uuidqPlayerMap.put(characterId, newPlayer);
         return newPlayer;
     }
 
     public QPlayer getCurrentPlayerByUUID(UUID playerUUID) {
-        if (hecateDatabaseManager == null) {
-            return null;
-        }
-        HPlayer hPlayer = hecateDatabaseManager.getHPlayer(playerUUID);
-        if (hPlayer == null || hPlayer.getSelectedCharacter() == null) {
-            return null;
-        }
-        return uuidqPlayerMap.get(hPlayer.getSelectedCharacter().getCharacterID());
+        HPlayer hPlayer = hecateDatabaseManager == null ? null : hecateDatabaseManager.getHPlayer(playerUUID);
+        Player player = hPlayer == null ? null : hPlayer.getPlayer();
+        return player == null ? null : getCachedCurrentPlayer(player);
     }
 
     /**
@@ -815,7 +810,7 @@ public class QDatabaseManager extends EDatabaseManager {
      */
     public void removePlayer(Player player) {
         List<UUID> ownedCharacters = uuidqPlayerMap.entrySet().stream()
-                .filter(entry -> entry.getValue().getPlayer().getUniqueId().equals(player.getUniqueId()))
+                .filter(entry -> entry.getValue().getPlayer() == player)
                 .map(Map.Entry::getKey)
                 .toList();
         for (UUID characterId : ownedCharacters) {

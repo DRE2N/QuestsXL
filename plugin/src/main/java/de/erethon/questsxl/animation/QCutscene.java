@@ -129,14 +129,15 @@ public final class QCutscene {
         double t = (tick - from.tick()) / span;
         Location a = from.location();
         Location b = to.location();
+        // Keep the camera on the authored segment and smooth only its rotation.
+        double x = a.getX() + (b.getX() - a.getX()) * t;
+        double y = a.getY() + (b.getY() - a.getY()) * t;
+        double z = a.getZ() + (b.getZ() - a.getZ()) * t;
         Location before = keyframes.get(Math.max(0, segment - 1)).location();
         Location after = keyframes.get(Math.min(keyframes.size() - 1, segment + 2)).location();
         double beforeTime = keyframes.get(Math.max(0, segment - 1)).tick();
         double afterTime = keyframes.get(Math.min(keyframes.size() - 1, segment + 2)).tick();
 
-        double x = coordinate(before.getX(), a.getX(), b.getX(), after.getX(), beforeTime, from.tick(), to.tick(), afterTime, span, t);
-        double y = coordinate(before.getY(), a.getY(), b.getY(), after.getY(), beforeTime, from.tick(), to.tick(), afterTime, span, t);
-        double z = coordinate(before.getZ(), a.getZ(), b.getZ(), after.getZ(), beforeTime, from.tick(), to.tick(), afterTime, span, t);
         double yawA = a.getYaw();
         double yawB = yawA + angleDelta(yawA, b.getYaw());
         double yawBefore = yawA - angleDelta(before.getYaw(), yawA);

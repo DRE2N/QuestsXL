@@ -73,9 +73,21 @@ public class QEventManager {
             if (!file.getName().endsWith(".yml") && !file.getName().endsWith(".yaml")) {
                 continue;
             }
-            QEvent event = null;
+            List<QEvent> loaded = new ArrayList<>();
             try {
-                event = new QEvent(file);
+                YamlConfiguration configuration = YamlConfiguration.loadConfiguration(file);
+                String baseId = file.getName().replaceFirst("\\.ya?ml$", "");
+                if (EventVariants.hasVariants(configuration) || configuration.isConfigurationSection(EventVariants.VARIABLES)) {
+                    for (EventVariants.Variant variant : EventVariants.expand(baseId, configuration)) {
+                        if (!variant.unresolved().isEmpty()) {
+                            QuestsXL.get().addRuntimeError(new FriendlyError(file.getName(), "Event " + variant.id()
+                                    + " uses undefined variables", String.join(", ", variant.unresolved()), "Define them under 'variables'."));
+                        }
+                        loaded.add(QEvent.fromConfiguration(variant.id(), file.getName(), variant.configuration()));
+                    }
+                } else {
+                    loaded.add(new QEvent(file));
+                }
             } catch (Throwable e) {
                 QuestsXL.log("Failed to load event from " + file.getName());
                 e.printStackTrace();
@@ -83,8 +95,10 @@ public class QEventManager {
                 QuestsXL.get().addRuntimeError(error);
                 continue;
             }
-            if (event.isValid()) {
-                events.add(event);
+            for (QEvent event : loaded) {
+                if (event.isValid()) {
+                    events.add(event);
+                }
             }
         }
     }
@@ -134,7 +148,10 @@ public class QEventManager {
         if (event.getRunId() == null || event.isPlaytest()) return;
         IncidentManager.RunSite site = incidents.runSite(event);
         metrics.record(site == null ? event.getId() : site.recipe(), site == null ? "" : site.center(),
-                event.getRunId(), outcome, event.getRewardTiersPaid());
+                event.getRunId(), outcome, event.getRewardTiersPaid(),
+                event.getRunStartedAt() <= 0 ? 0 : (System.currentTimeMillis() - event.getRunStartedAt()) / 1000L,
+                event.getParticipants().size(),
+                event.getCurrentStage() == null ? "" : Integer.toString(event.getCurrentStage().getId()));
     }
 
     public EventChainManager chains() {

@@ -61,8 +61,8 @@ public class QMessageHandler extends MiniMessageTranslator {
         }
 
         if (isNewTranslation) {
-            QuestsXL.log("Registered translation: " + translationPath + " with the following locales: " + translatable.getTranslations().keySet());
-            QuestsXL.log("Translations for " + translationPath + ": " + translations.get(translationPath));
+            QuestsXL.get().getLogger().fine("Registered translation: " + translationPath + " with the following locales: " + translatable.getTranslations().keySet());
+            QuestsXL.get().getLogger().fine("Translations for " + translationPath + ": " + translations.get(translationPath));
         }
     }
 

@@ -46,7 +46,7 @@ public class WeeklyCommand extends ECommand {
 
         manager.syncActiveQuests(qPlayer);
 
-        List<QQuest> weeklyQuests = manager.getActiveWeeklyQuests();
+        List<QQuest> weeklyQuests = manager.getActiveWeeklyQuests(qPlayer);
         if (weeklyQuests.isEmpty()) {
             player.sendMessage(Component.translatable("qxl.weekly.none"));
             return;

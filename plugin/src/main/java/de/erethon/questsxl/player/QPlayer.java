@@ -1,5 +1,7 @@
 package de.erethon.questsxl.player;
 
+import de.erethon.hecate.hint.Hint;
+import de.erethon.hecate.hint.Hints;
 import de.erethon.bedrock.chat.MessageUtil;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.common.Completable;
@@ -73,6 +75,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     private volatile boolean isInConversation = false;
     private boolean frozen = false;
     private volatile boolean dataLoaded = false;
+    private final CompletableFuture<Void> dataReady;
     private volatile boolean closed = false;
     private volatile Optional<String> currentJobId = Optional.empty();
 
@@ -95,16 +98,27 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
         CraftPlayer craftPlayer = (CraftPlayer) player;
         serverPlayer = craftPlayer.getHandle();
         explorer = new PlayerExplorer(this);
-        explorer.start();
-        GlobalObjectives globalObjectives = QuestsXL.get().getGlobalObjectives();
+        dataReady = loadFromDatabase();
+    }
+
+    private void activateGlobalObjectives() {
+        GlobalObjectives globalObjectives = plugin.getGlobalObjectives();
         if (globalObjectives != null) {
             for (QObjective objective : globalObjectives.getObjectives()) {
-                ActiveObjective activeObjective = new ActiveObjective(this, globalObjectives, globalObjectives.getStages().getFirst(), objective);
-                currentObjectives.add(activeObjective);
-                plugin.getObjectiveEventManager().register(activeObjective);
+                ActiveObjective activeObjective = ActiveObjective.restoring(this, globalObjectives,
+                        globalObjectives.getStages().getFirst(), objective);
+                try {
+                    currentObjectives.add(activeObjective);
+                    activeObjective.start();
+                    plugin.getObjectiveEventManager().register(activeObjective);
+                } catch (RuntimeException error) {
+                    currentObjectives.remove(activeObjective);
+                    plugin.getObjectiveEventManager().unregister(activeObjective);
+                    plugin.getLogger().log(java.util.logging.Level.WARNING,
+                            "Could not start global objective " + objective.componentPath(), error);
+                }
             }
         }
-        loadFromDatabase();
     }
 
     public void startQuest(@NotNull QQuest quest) {
@@ -115,6 +129,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
         setTrackedQuest(quest, 99); // Default priority for newly started quests
         QuestsXL.log("Active: " + activeQuests.keySet().size());
         saveToDatabase(); // Save to database when quest starts
+        Hints.show(getPlayer(), Hint.QUEST);
     }
 
     public void progress(@Nullable Completable completable) {
@@ -150,14 +165,19 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
         //
     }
 
-    private void loadFromDatabase() {
-        var databaseManager = QuestsXL.get().getDatabaseManager();
-        if (databaseManager != null) {
-            // Load asynchronously to avoid blocking the main thread
-            databaseManager.loadPlayerData(this).thenCompose(result -> loadCurrentJob()).thenAccept(result -> {
-                Bukkit.getScheduler().runTask(plugin, () -> {
+    private CompletableFuture<Void> loadFromDatabase() {
+        var databaseManager = plugin.getDatabaseManager();
+        if (databaseManager == null) {
+            dataLoaded = true;
+            return CompletableFuture.completedFuture(null);
+        }
+
+        return databaseManager.loadPlayerData(this).thenCompose(ignored -> loadCurrentJob())
+                .thenAcceptAsync(ignored -> {
                     if (isClosed()) return;
                     dataLoaded = true;
+                    explorer.start();
+                    activateGlobalObjectives();
                     if (plugin.getPeriodicQuestManager() != null) {
                         plugin.getPeriodicQuestManager().syncActiveQuests(this);
                     }
@@ -168,15 +188,27 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
                     if (trackedQuest == null && activeQuests.size() == 1) {
                         setTrackedQuest(activeQuests.keySet().iterator().next().getQuest(), 0);
                     }
+                }, task -> Bukkit.getScheduler().runTask(plugin, task))
+                .whenComplete((ignored, error) -> {
+                    if (error == null || isClosed()) return;
+                    plugin.getLogger().log(java.util.logging.Level.WARNING,
+                            "Failed to load quest data for " + characterId, error);
+                    Bukkit.getScheduler().runTask(plugin, () -> {
+                        if (!isClosed() && player.isOnline()
+                                && databaseManager.getCachedCurrentPlayer(player) == this) {
+                            player.kick(Component.text("Quest data could not be loaded. Please reconnect."));
+                        }
+                    });
                 });
-            }).exceptionally(ex -> {
-                QuestsXL.log("Failed to load player data for " + player.getName() + ": " + ex.getMessage());
-                dataLoaded = true; // Mark as loaded even on error to avoid blocking
-                return null;
-            });
-        } else {
-            dataLoaded = true;
-        }
+    }
+
+    public void runWhenReady(Runnable action) {
+        dataReady.thenRun(() -> {
+            if (!isClosed() && player.isOnline()
+                    && plugin.getDatabaseManager().getCachedCurrentPlayer(player) == this) {
+                action.run();
+            }
+        });
     }
 
     private CompletableFuture<Void> loadCurrentJob() {
@@ -210,7 +242,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
             this.explorer.stop();
         }
         this.explorer = explorer;
-        if (explorer != null && !closed) {
+        if (explorer != null && dataLoaded && !closed) {
             explorer.start();
         }
     }
@@ -543,6 +575,26 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
 
     public UUID getUUID() {
         return uuid;
+    }
+
+    /**
+     * Gives experience through the level system, so it reaches the right account and shows level-ups.
+     *
+     * @return false if the currency is not an experience currency
+     */
+    public boolean giveExperience(String currency, long amount) {
+        if (!java.util.Set.of("xp_character", "xp_alliance", "xp_exploration").contains(currency)) return false;
+        var database = de.erethon.hecate.Hecate.getInstance().getDatabaseManager();
+        if ("xp_character".equals(currency)) {
+            var character = database.getCurrentCharacter(getPlayer());
+            if (character != null) de.erethon.hecate.progression.LevelUtil.giveCharacterXp(character, amount);
+            return true;
+        }
+        var account = database.getHPlayer(getPlayer());
+        if (account == null) return true;
+        if ("xp_alliance".equals(currency)) de.erethon.hecate.progression.LevelUtil.giveAllianceXp(account, amount);
+        else de.erethon.hecate.progression.LevelUtil.giveWorldSeekerXp(account, amount);
+        return true;
     }
 
     public UUID getCharacterId() {

@@ -50,7 +50,7 @@ public class LootChest implements Explorable {
 
     @Override
     public QTranslatable displayName() {
-        return displayName;
+        return displayName.orId(id);
     }
 
     @Override
@@ -60,7 +60,7 @@ public class LootChest implements Explorable {
 
     @Override
     public QTranslatable description() {
-        return description;
+        return description.isMissing() ? null : description;
     }
 
     @Override

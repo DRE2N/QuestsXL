@@ -51,6 +51,9 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
     @QParamDoc(name = "location", description = "The location of the block that the player must interact with. QLocation", required = true)
     private QLocation location;
 
+    @QParamDoc(name = "guide", description = "Whether the content guide and the minimap lead players here. Turn this off if finding the block is part of the challenge", def = "true")
+    private boolean guide;
+
     @QParamDoc(name = "holdTime", description = "Seconds the player must continuously look at the block. Progress drains when they look away. 0 = instant (default).")
     private int holdTime = 0;
 
@@ -201,9 +204,15 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
     }
 
     @Override
+    public QLocation guideLocation() {
+        return guide ? location : null;
+    }
+
+    @Override
     public void load(QConfig cfg) {
         super.load(cfg);
         location = cfg.getQLocation("location");
+        guide = cfg.getBoolean("guide", true);
         holdTime = cfg.getInt("holdTime", 0);
         highlight = cfg.getBoolean("highlight");
         if (cfg.contains("holdTitle")) {
@@ -213,13 +222,13 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
 
     @Override
     protected QTranslatable getDefaultDisplayText(Player player) {
-        String locationText = location != null ? location.toString() : "a specific location";
+        String place = location != null && location.isFixed()
+                ? " (" + Math.round(location.getX()) + ", " + Math.round(location.getY()) + ", " + Math.round(location.getZ()) + ")" : "";
         if (holdTime > 0) {
-            return QTranslatable.fromString(
-                    "en=Hold block at " + locationText + " for " + holdTime + "s" +
-                    "; de=Block bei " + locationText + " für " + holdTime + "s halten");
+            return QTranslatable.fromString("en=Hold the block for " + holdTime + "s" + place
+                    + "; de=Halte den Block " + holdTime + "s lang" + place);
         }
-        return QTranslatable.fromString("en=Interact with block at " + locationText + "; de=Interagiere mit dem Block bei " + locationText);
+        return QTranslatable.fromString("en=Interact with the block" + place + "; de=Interagiere mit dem Block" + place);
     }
 
     @Override

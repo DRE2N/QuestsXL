@@ -3,11 +3,17 @@ package de.erethon.hermes;
 public enum HermesWebRole {
     NONE,
     VIEWER,
+    /** Community author: may read content and submit events or dialogues for review, but not publish. */
+    AUTHOR,
     EDITOR,
     ADMIN;
 
     public boolean canView() {
-        return this == VIEWER || this == EDITOR || this == ADMIN;
+        return this == VIEWER || this == AUTHOR || this == EDITOR || this == ADMIN;
+    }
+
+    public boolean canSubmit() {
+        return this == AUTHOR || this == EDITOR || this == ADMIN;
     }
 
     public boolean canEdit() {

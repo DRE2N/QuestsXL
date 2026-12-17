@@ -4,6 +4,7 @@ import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.inventory.InventoryClickEvent;
 import org.bukkit.event.inventory.InventoryCloseEvent;
@@ -88,9 +89,9 @@ public class InstanceInventoryListener implements Listener {
         }, 20L);
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.LOW)
     public void onPlayerQuit(PlayerQuitEvent event) {
-        QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(event.getPlayer());
+        QPlayer qPlayer = plugin.getDatabaseManager().getCachedCurrentPlayer(event.getPlayer());
         if (qPlayer != null && plugin.getInstanceManager().isInInstance(qPlayer)) {
             plugin.getInstanceManager().leaveInstance(qPlayer);
         }

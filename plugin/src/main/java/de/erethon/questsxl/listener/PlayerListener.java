@@ -2,6 +2,9 @@ package de.erethon.questsxl.listener;
 
 import de.erethon.bedrock.chat.MessageUtil;
 import de.erethon.questsxl.QuestsXL;
+import de.erethon.hecate.events.MasteryOverflowEvent;
+import de.erethon.hecate.events.PlayerSelectedCharacterEvent;
+import de.erethon.questsxl.event.QCharacterLoginEvent;
 import de.erethon.questsxl.event.QRegionEnterEvent;
 import de.erethon.questsxl.event.QRegionLeaveEvent;
 import de.erethon.questsxl.livingworld.QEvent;
@@ -13,6 +16,8 @@ import de.erethon.questsxl.livingworld.region.QRegionManager;
 import de.erethon.questsxl.livingworld.region.RegionFlag;
 import de.erethon.questsxl.livingworld.respawn.RespawnPoint;
 import io.netty.channel.ChannelPipeline;
+import io.netty.channel.ChannelHandlerContext;
+import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.papermc.paper.event.player.AsyncChatEvent;
 import io.papermc.paper.event.player.AsyncPlayerSpawnLocationEvent;
 import net.kyori.adventure.key.Key;
@@ -34,7 +39,9 @@ import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 public class PlayerListener extends AbstractListener {
@@ -44,10 +51,30 @@ public class PlayerListener extends AbstractListener {
 
     // Store death locations temporarily for respawn calculation
     private final Map<UUID, Location> deathLocations = new HashMap<>();
+    private final Set<UUID> loggedInCharacters = new HashSet<>();
 
     @EventHandler
     public void onLogin(PlayerJoinEvent event) {
         injectPacketHandlers(event.getPlayer());
+    }
+
+    @EventHandler(priority = EventPriority.MONITOR)
+    public void onCharacterSelected(PlayerSelectedCharacterEvent event) {
+        QPlayer player = databaseManager.getCurrentPlayer(event.getPlayer());
+        if (player == null) return;
+        player.runWhenReady(() -> {
+            if (loggedInCharacters.add(event.getPlayer().getUniqueId())) {
+                Bukkit.getPluginManager().callEvent(new QCharacterLoginEvent(event.getPlayer()));
+            }
+        });
+    }
+
+    /** Players who own every mastery get chronicle marks for further points. */
+    @EventHandler
+    public void onMasteryOverflow(MasteryOverflowEvent event) {
+        QPlayer player = databaseManager.getCurrentPlayer(event.getPlayer());
+        if (player == null) return;
+        player.runWhenReady(() -> plugin.getPeriodicQuestManager().onMasteryOverflow(player, event.getPoints()));
     }
 
     /** Replaces stale handlers for players who remain online across an in-process QXL reload. */
@@ -60,6 +87,19 @@ public class PlayerListener extends AbstractListener {
                 pipeline.remove("qxl_handler");
             }
             pipeline.addAfter("packet_handler", "qxl_handler", new QPacketListener(plugin, serverPlayer));
+
+            if (pipeline.get("qxl_cutscene_editor") != null) {
+                pipeline.remove("qxl_cutscene_editor");
+            }
+            pipeline.addBefore("packet_handler", "qxl_cutscene_editor", new ChannelInboundHandlerAdapter() {
+                @Override
+                public void channelRead(ChannelHandlerContext context, Object packet) throws Exception {
+                    var manager = plugin.getAnimationManager();
+                    if (manager == null || !manager.getEditor().handlePacket(serverPlayer, packet)) {
+                        super.channelRead(context, packet);
+                    }
+                }
+            });
 
             if (pipeline.get("qxl_instance_handler") != null) {
                 pipeline.remove("qxl_instance_handler");
@@ -74,28 +114,24 @@ public class PlayerListener extends AbstractListener {
         }
     }
 
-    @EventHandler
+    @EventHandler(priority = EventPriority.HIGH)
     public void onDisconnect(PlayerQuitEvent event) {
-        QPlayer player = databaseManager.getCurrentPlayer(event.getPlayer());
-        if (player == null) {
-            return; // Player likely in char selection
+        Player session = event.getPlayer();
+        loggedInCharacters.remove(session.getUniqueId());
+        deathLocations.remove(session.getUniqueId());
+        QPlayer player = databaseManager.getCachedCurrentPlayer(session);
+        try {
+            if (player == null) return;
+            for (QEvent qEvent : plugin.getEventManager().getEvents()) {
+                qEvent.removePlayerOnDisconnect(player);
+            }
+            if (regionManager.getInstanceService() != null) {
+                regionManager.getInstanceService().forceLeaveInstance(player);
+            }
+        } finally {
+            if (player != null) player.saveToDatabase();
+            databaseManager.removePlayer(session);
         }
-        for (QEvent qEvent : plugin.getEventManager().getEvents()) {
-            qEvent.removePlayerOnDisconnect(player);
-        }
-
-        // Clean up stored death location to prevent memory leaks
-        deathLocations.remove(event.getPlayer().getUniqueId());
-
-        // Clean up region instances
-        if (regionManager.getInstanceService() != null) {
-            regionManager.getInstanceService().forceLeaveInstance(player);
-        }
-
-        player.saveToDatabase();
-
-        // Remove QPlayer from cache to prevent stale references on reconnect
-        databaseManager.removePlayer(event.getPlayer());
     }
 
     @EventHandler

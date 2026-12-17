@@ -46,7 +46,7 @@ public class DailyCommand extends ECommand {
 
         manager.syncActiveQuests(qPlayer);
 
-        List<QQuest> dailyQuests = manager.getActiveDailyQuests();
+        List<QQuest> dailyQuests = manager.getActiveDailyQuests(qPlayer);
         if (dailyQuests.isEmpty()) {
             player.sendMessage(Component.translatable("qxl.daily.none"));
             return;

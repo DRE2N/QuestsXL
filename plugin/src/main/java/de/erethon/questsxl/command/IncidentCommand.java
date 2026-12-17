@@ -15,6 +15,7 @@ public final class IncidentCommand extends ECommand {
         setCommand("incident");
         setMinArgs(1);
         setMaxArgs(5);
+        setPlayerCommand(true);
         setPermission("qxl.admin.event");
         setHelp("/qxl incident [list | capture <tag> <name> | preview|test|start <recipe> [seed] [center]]");
     }

@@ -290,6 +290,11 @@ public class QLocation {
         return reference;
     }
 
+    /** Whether this is the same place for everyone, every time. */
+    public boolean isFixed() {
+        return !isRelative && randomXZ == 0 && randomY == 0;
+    }
+
     public boolean isRelative() {
         return isRelative;
     }

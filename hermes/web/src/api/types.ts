@@ -1,4 +1,4 @@
-export type WebUser = { playerId: string; playerName: string; role: 'NONE' | 'VIEWER' | 'EDITOR' | 'ADMIN' };
+export type WebUser = { playerId: string; playerName: string; role: 'NONE' | 'VIEWER' | 'AUTHOR' | 'EDITOR' | 'ADMIN' };
 export type ContentType = { id: string; label: string; directory: boolean };
 export type ContentItem = { type: string; path: string; id: string; updatedAt?: string; size?: number };
 export type EditorKind = 'string' | 'number' | 'boolean' | 'enum' | 'location' | 'actionList' | 'conditionList' | 'objectiveList' | 'raw' | 'item' | 'itemList' | 'blockList' | 'mob' | 'mobList' | 'quest' | 'event' | 'questOrEvent' | 'dialogue' | 'shop' | 'spell' | 'spellList' | 'trait' | 'traitList' | 'effect' | 'effectList' | 'hecateClass' | 'traitline' | 'traitlineList' | 'material' | 'world' | 'duration' | 'ticksDuration' | 'translatable' | 'minimessage' | 'json';

@@ -23,21 +23,43 @@ public enum HermesContentType {
     LOCATIONS("locations", "Named Locations", false, () -> QuestsXL.LOCATIONS),
     GLOBAL_OBJECTIVES("globalObjectives", "Global Objectives", false, () -> QuestsXL.GLOBAL_OBJ),
     PERIODIC_QUESTS("periodicQuests", "Periodic Quests", false, () -> QuestsXL.PERIODIC_QUESTS),
+    WORLD_POINTS("worldPoints", "Watchtowers & Courses", false, () -> pluginDataFolder("QuestsXL", "worldPoints.yml")),
     AETHER_MOBS("aetherMobs", "Mobs", true, () -> pluginDataFolder("Aether", "creatures")),
+    AETHER_CURVES("aetherCurves", "Mob Curves", false, () -> pluginDataFolder("Aether", "mob-attribute-curves.yml")),
     HEPHAESTUS_ITEMS("hephaestusItems", "Items", true, () -> pluginDataFolder("Hephaestus", "items")),
     HEPHAESTUS_UPGRADES("hephaestusUpgrades", "Item Upgrades", true, () -> pluginDataFolder("Hephaestus", "upgrades")),
     HEPHAESTUS_JOBS("hephaestusJobs", "Jobs", true, () -> pluginDataFolder("Hephaestus", "")),
     HEPHAESTUS_VANILLA_RECIPES("hephaestusVanillaRecipes", "Vanilla Recipes", true, () -> pluginDataFolder("Hephaestus", "")),
     HEPHAESTUS_JOB_RECIPES("hephaestusJobRecipes", "Job Recipes", true, () -> pluginDataFolder("Hephaestus", "recipes")),
     HEPHAESTUS_SHOPS("hephaestusShops", "Shops", true, () -> pluginDataFolder("Hephaestus", "shops")),
+    HEPHAESTUS_COSMETICS("hephaestusCosmetics", "Cosmetics", false, () -> pluginDataFolder("Hephaestus", "cosmetics.yml")),
+    HEPHAESTUS_SILK_DROPS("hephaestusSilkDrops", "Silk Drops", false, () -> pluginDataFolder("Hephaestus", "silk_drops.yml")),
     HECATE_CLASSES("hecateClasses", "Classes", true, () -> pluginDataFolder("Hecate", "classes")),
     HECATE_TRAITLINES("hecateTraitlines", "Traitlines", true, () -> pluginDataFolder("Hecate", "traitlines")),
+    HECATE_COMBAT("hecateCombat", "Combat Tuning", false, () -> pluginDataFolder("Hecate", "combat.yml")),
+    HECATE_MASTERIES("hecateMasteries", "Masteries", false, () -> pluginDataFolder("Hecate", "masteries.yml")),
+    HECATE_TRIALS("hecateTrials", "Trials", false, () -> pluginDataFolder("Hecate", "trials.yml")),
+    HECATE_TRAVEL_LOOKS("hecateTravelLooks", "Travel looks", false, () -> pluginDataFolder("Hecate", "travelLooks.yml")),
     SPELLBOOK_SPELLS("spellbookSpells", "Spells", true, () -> pluginDataFolder("Spellbook", "spells")),
     SPELLBOOK_TRAITS("spellbookTraits", "Traits", true, () -> pluginDataFolder("Spellbook", "traits")),
     SPELLBOOK_EFFECTS("spellbookEffects", "Spell Effects", true, () -> pluginDataFolder("Spellbook", "effects")),
     BALANCE_PROFILES("balanceProfiles", "Balance Profiles", false, () -> new File("plugins", "docs/balance.yml")),
     FACTIONS_BUILDINGS("factionsBuildings", "Buildings", true, () -> pluginDataFolder("Factions", "buildings")),
     FACTIONS_BUILDING_TAGS("factionsBuildingTags", "Building Tags", false, () -> pluginDataFolder("Factions", "buildingTags.yml")),
+    FACTIONS_PALETTES("factionsPalettes", "Build Palettes", true, () -> pluginDataFolder("Factions", "palettes")),
+    FACTIONS_WAR_UPGRADES("factionsWarUpgrades", "War Upgrades", false, () -> pluginDataFolder("Factions", "war/upgrades.yml")),
+    FACTIONS_LOGISTICS("factionsLogistics", "War Logistics", false, () -> pluginDataFolder("Factions", "war/logistics.yml")),
+    FACTIONS_CAMPAIGN("factionsCampaign", "War Campaign", false, () -> pluginDataFolder("Factions", "war/campaign.yml")),
+    FACTIONS_SCORING("factionsScoring", "War Scoring", false, () -> pluginDataFolder("Factions", "war/scoring.yml")),
+    FACTIONS_EDICTS("factionsEdicts", "Imperial Edicts", false, () -> pluginDataFolder("Factions", "war/edicts.yml")),
+    FACTIONS_POPULATION("factionsPopulation", "Alliance Balance", false, () -> pluginDataFolder("Factions", "war/population.yml")),
+    FACTIONS_GEAR("factionsGear", "War Gear", false, () -> pluginDataFolder("Factions", "war/gear.yml")),
+    FACTIONS_METAS("factionsMetas", "World Bosses", false, () -> pluginDataFolder("Factions", "war/metas.yml")),
+    FACTIONS_LANDSTURM("factionsLandsturm", "Landsturm & Mercenaries", false, () -> pluginDataFolder("Factions", "war/landsturm.yml")),
+    FACTIONS_ECONOMY("factionsEconomy", "Economy Rules", false, () -> pluginDataFolder("Factions", "war/economy.yml")),
+    FACTIONS_CHARTERS("factionsCharters", "Town Charters", false, () -> pluginDataFolder("Factions", "war/charters.yml")),
+    FACTIONS_QUARTER("factionsQuarter", "Capital Quarter", false, () -> pluginDataFolder("Factions", "war/quarter.yml")),
+    FACTIONS_HOME("factionsHome", "Hearth & Residents", false, () -> pluginDataFolder("Factions", "home/home.yml")),
     DAEDALUS_MODELS("daedalusModels", "Models", true, () -> pluginDataFolder("Daedalus", "models")),
     TRANSLATIONS("translations", "Translations", false, () -> new File("plugins"));
 
@@ -79,13 +101,14 @@ public enum HermesContentType {
     public String gitRootName() {
         return switch (this) {
             case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, ANIMATIONS, BLOCKS, REGIONS, RESPAWNS,
-                    EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS -> "QuestsXL";
+                    EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, WORLD_POINTS -> "QuestsXL";
             case LOCATIONS -> "QuestsXL";
-            case AETHER_MOBS -> "Aether";
-            case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES, HEPHAESTUS_JOBS, HEPHAESTUS_VANILLA_RECIPES, HEPHAESTUS_JOB_RECIPES, HEPHAESTUS_SHOPS -> "Hephaestus";
-            case HECATE_CLASSES, HECATE_TRAITLINES -> "Hecate";
+            case AETHER_MOBS, AETHER_CURVES -> "Aether";
+            case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES, HEPHAESTUS_JOBS, HEPHAESTUS_VANILLA_RECIPES,
+                    HEPHAESTUS_JOB_RECIPES, HEPHAESTUS_SHOPS, HEPHAESTUS_COSMETICS, HEPHAESTUS_SILK_DROPS -> "Hephaestus";
+            case HECATE_CLASSES, HECATE_TRAITLINES, HECATE_COMBAT, HECATE_MASTERIES, HECATE_TRIALS, HECATE_TRAVEL_LOOKS -> "Hecate";
             case SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> "Spellbook";
-            case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS -> "Factions";
+            case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS, FACTIONS_PALETTES, FACTIONS_WAR_UPGRADES, FACTIONS_LOGISTICS, FACTIONS_CAMPAIGN, FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME -> "Factions";
             case DAEDALUS_MODELS -> "Daedalus";
             case BALANCE_PROFILES, TRANSLATIONS -> "";
         };
@@ -101,7 +124,9 @@ public enum HermesContentType {
             case DIALOGUES -> "dialogues/" + normalized;
             case GLOBAL_OBJECTIVES -> "globalObjectives.yml";
             case PERIODIC_QUESTS -> "periodicQuests.yml";
+            case WORLD_POINTS -> "worldPoints.yml";
             case AETHER_MOBS -> "creatures/" + normalized;
+            case AETHER_CURVES -> "mob-attribute-curves.yml";
             case HEPHAESTUS_ITEMS -> "items/" + normalized;
             case HEPHAESTUS_UPGRADES -> "upgrades/" + normalized;
             case HEPHAESTUS_JOBS -> "jobs.yml";
@@ -111,14 +136,34 @@ public enum HermesContentType {
                 yield "recipes/" + (hash >= 0 ? normalized.substring(0, hash) : normalized);
             }
             case HEPHAESTUS_SHOPS -> "shops/" + normalized;
+            case HEPHAESTUS_COSMETICS -> "cosmetics.yml";
+            case HEPHAESTUS_SILK_DROPS -> "silk_drops.yml";
             case HECATE_CLASSES -> "classes/" + normalized;
             case HECATE_TRAITLINES -> "traitlines/" + normalized;
+            case HECATE_COMBAT -> "combat.yml";
+            case HECATE_MASTERIES -> "masteries.yml";
+            case HECATE_TRIALS -> "trials.yml";
+            case HECATE_TRAVEL_LOOKS -> "travelLooks.yml";
             case SPELLBOOK_SPELLS -> "spells/" + normalized;
             case SPELLBOOK_TRAITS -> "traits/" + normalized;
             case SPELLBOOK_EFFECTS -> "effects/" + normalized;
             case BALANCE_PROFILES -> "docs/balance.yml";
             case FACTIONS_BUILDINGS -> "buildings/" + normalized;
             case FACTIONS_BUILDING_TAGS -> "buildingTags.yml";
+            case FACTIONS_PALETTES -> "palettes/" + normalized;
+            case FACTIONS_WAR_UPGRADES -> "war/upgrades.yml";
+            case FACTIONS_LOGISTICS -> "war/logistics.yml";
+            case FACTIONS_CAMPAIGN -> "war/campaign.yml";
+            case FACTIONS_SCORING -> "war/scoring.yml";
+            case FACTIONS_GEAR -> "war/gear.yml";
+            case FACTIONS_METAS -> "war/metas.yml";
+            case FACTIONS_LANDSTURM -> "war/landsturm.yml";
+            case FACTIONS_ECONOMY -> "war/economy.yml";
+            case FACTIONS_CHARTERS -> "war/charters.yml";
+            case FACTIONS_QUARTER -> "war/quarter.yml";
+            case FACTIONS_HOME -> "home/home.yml";
+            case FACTIONS_EDICTS -> "war/edicts.yml";
+            case FACTIONS_POPULATION -> "war/population.yml";
             case DAEDALUS_MODELS -> "models/" + normalized;
             case TRANSLATIONS -> normalized;
             case ANIMATIONS -> "animations/" + normalized;

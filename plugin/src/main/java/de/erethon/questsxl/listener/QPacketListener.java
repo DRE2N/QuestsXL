@@ -27,7 +27,7 @@ public class QPacketListener extends ChannelDuplexHandler {
     @Override
     public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
         if (msg instanceof ClientboundSystemChatPacket chatPacket) {
-            QPlayer qPlayer = databaseManager.getCurrentPlayer(player.getBukkitEntity());
+            QPlayer qPlayer = databaseManager.getCachedCurrentPlayer(player.getBukkitEntity());
             if (qPlayer == null) {
                 super.write(ctx, msg, promise);
                 return;
@@ -36,7 +36,7 @@ public class QPacketListener extends ChannelDuplexHandler {
             if (chatPacket.content() != null) {
                 component = PaperAdventure.asAdventure(chatPacket.content());
             } else {
-                QuestsXL.log("Adventure & json content in chat packet for " + player + " are both null!");
+                super.write(ctx, msg, promise);
                 return;
             }
 

@@ -22,6 +22,8 @@ public final class EventChainManager {
     private final Map<String, EventChain> membership = new LinkedHashMap<>();
     private final Map<String, Cursor> cursors = new LinkedHashMap<>();
     private final Map<String, Long> lastOccupied = new LinkedHashMap<>();
+    // Set by other plugins (the Factions timetable), so it survives a QXL content reload.
+    private final Set<String> scheduledEntries = new java.util.HashSet<>();
     private Path stateFile;
 
     private record Cursor(String event, long availableAt, long expiresAt) {}
@@ -73,6 +75,7 @@ public final class EventChainManager {
     }
 
     public boolean permitsAutoStart(QEvent event) {
+        if (scheduledEntries.contains(event.getId())) return false;
         EventChain chain = membership.get(event.getId());
         return chain == null || (!cursors.containsKey(chain.id()) && chain.entry().equals(event.getId()));
     }
@@ -95,6 +98,16 @@ public final class EventChainManager {
         enqueue(chain, failed ? step.failure() : step.success(), System.currentTimeMillis());
     }
 
+    /**
+     * @return the first event of the chain if winning this event finishes it, the event itself if it has no chain,
+     * or null if the chain goes on
+     */
+    public String entryIfFinal(String eventId) {
+        EventChain chain = membership.get(eventId);
+        if (chain == null) return eventId;
+        return EventChain.RESET.equals(chain.steps().get(eventId).success()) ? chain.entry() : null;
+    }
+
     public void interrupted(QEvent event) {
         EventChain chain = membership.get(event.getId());
         if (chain == null) return;
@@ -102,6 +115,43 @@ public final class EventChainManager {
         if (cursor != null && event.getId().equals(cursor.event())) {
             enqueue(chain, EventChain.RESET, System.currentTimeMillis());
         }
+    }
+
+    /**
+     * Events another plugin starts on a timetable. They no longer start because players walk by;
+     * once started, a chain continues through its steps as usual.
+     */
+    public void setScheduledEntries(java.util.Collection<String> eventIds) {
+        scheduledEntries.clear();
+        scheduledEntries.addAll(eventIds);
+    }
+
+    /**
+     * Starts a scheduled event now, ending any chain cooldown first.
+     *
+     * @return false if the event is unknown, disabled, or its chain is already running
+     */
+    public boolean startScheduled(String eventId) {
+        QEvent event = events.getByID(eventId);
+        if (event == null || event.getState() == EventState.DISABLED || event.getState() == EventState.ACTIVE) return false;
+        EventChain chain = membership.get(eventId);
+        if (chain != null) {
+            if (!chain.entry().equals(eventId)) return false;
+            Cursor cursor = cursors.get(chain.id());
+            if (cursor != null && !cursor.event().equals(EventChain.RESET)) return false;
+            if (cursor != null) checkpoint(chain, null);
+        }
+        return event.forceStart();
+    }
+
+    /** True while the chain that starts with this event is between its entry and its reset. */
+    public boolean isRunning(String eventId) {
+        QEvent event = events.getByID(eventId);
+        if (event != null && event.getState() == EventState.ACTIVE) return true;
+        EventChain chain = membership.get(eventId);
+        if (chain == null) return false;
+        Cursor cursor = cursors.get(chain.id());
+        return cursor != null && !cursor.event().equals(EventChain.RESET);
     }
 
     public String describe(QEvent event) {

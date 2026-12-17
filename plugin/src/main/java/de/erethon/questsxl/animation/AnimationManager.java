@@ -4,9 +4,12 @@ import de.erethon.questsxl.QuestsXL;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerChangedWorldEvent;
+import org.bukkit.event.player.PlayerInputEvent;
+import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -26,11 +29,14 @@ public class AnimationManager implements Listener {
     List<QCutscene> cutscenes = new ArrayList<>();
     private final Map<UUID, CutscenePlayback> playing = new HashMap<>();
     private final CutsceneRecovery recovery;
+    private final CutsceneEditor editor = new CutsceneEditor(this);
+    private final org.bukkit.scheduler.BukkitTask editorHints;
 
     public AnimationManager(File folder) {
         recovery = QuestsXL.get().getCutsceneRecovery();
         load(folder);
         QuestsXL.get().getServer().getPluginManager().registerEvents(this, QuestsXL.get());
+        editorHints = QuestsXL.get().getServer().getScheduler().runTaskTimer(QuestsXL.get(), editor::refresh, 20L, 20L);
     }
 
     public QAnimation getAnimation(String id) {
@@ -59,6 +65,10 @@ public class AnimationManager implements Listener {
         return cutscenes;
     }
 
+    public CutsceneEditor getEditor() {
+        return editor;
+    }
+
     public void putCutscene(QCutscene scene) {
         cutscenes.removeIf(existing -> existing.getId().equalsIgnoreCase(scene.getId()));
         cutscenes.add(scene);
@@ -68,6 +78,7 @@ public class AnimationManager implements Listener {
     public boolean play(QCutscene scene, Player player, Runnable onFinish) {
         if (scene.getKeyframes().size() < 2 || !player.isOnline()) return false;
         stop(player);
+        editor.close(player);
         CutscenePlayback playback = new CutscenePlayback(this, scene, player, onFinish);
         try {
             playback.start();
@@ -98,23 +109,38 @@ public class AnimationManager implements Listener {
     }
 
     public void shutdown() {
+        editorHints.cancel();
+        editor.shutdown();
         for (CutscenePlayback playback : List.copyOf(playing.values())) playback.close(false);
         playing.clear();
     }
 
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
+        editor.close(event.getPlayer());
         stop(event.getPlayer());
     }
 
     @EventHandler
     public void onWorldChange(PlayerChangedWorldEvent event) {
+        editor.close(event.getPlayer(), false);
         stop(event.getPlayer());
     }
 
     @EventHandler
     public void onDeath(PlayerDeathEvent event) {
+        editor.close(event.getEntity(), false);
         stop(event.getEntity());
+    }
+
+    @EventHandler
+    public void onInput(PlayerInputEvent event) {
+        editor.onInput(event.getPlayer(), event.getInput());
+    }
+
+    @EventHandler(priority = EventPriority.LOWEST, ignoreCancelled = true)
+    public void onMove(PlayerMoveEvent event) {
+        editor.onMove(event);
     }
 
     public void load(File folder) {

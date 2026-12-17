@@ -12,3 +12,10 @@ git:
   authorName: "Hermes"
   authorEmail: "hermes@erethon.de"
   clonePath: "git-export"
+communityAuthoring:
+  enabled: true
+  types: [events, dialogues]
+  forbiddenActions: [command, run_command, permission, modify_attribute, set_block, set_instance_block, paste_schematic, reset_instance]
+  maxCurrencyAmount: 50
+  maxItemAmount: 16
+  maxPendingPerAuthor: 5

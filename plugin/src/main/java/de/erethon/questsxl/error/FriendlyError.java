@@ -41,13 +41,14 @@ public class FriendlyError {
 
     private void logToConsole() {
         String path = location == null || location.isBlank() ? "unknown" : location;
-        String error = exception == null || exception.isBlank() ? "-" : exception;
-        String help = hint == null || hint.isBlank() ? "-" : hint;
-
-        QuestsXL.log("[QXL] Error: " + title);
-        QuestsXL.log("[QXL]   Path: " + path);
-        QuestsXL.log("[QXL]   Error: " + error);
-        QuestsXL.log("[QXL]   Hint: " + help);
+        StringBuilder message = new StringBuilder(title).append(" [").append(path).append("]");
+        if (exception != null && !exception.isBlank()) {
+            message.append(" — ").append(exception);
+        }
+        if (hint != null && !hint.isBlank()) {
+            message.append(" | Hint: ").append(hint);
+        }
+        QuestsXL.get().getLogger().warning(message.toString());
 
         if (consoleStackPreview != null && !consoleStackPreview.isBlank() && QuestsXL.get().isShowStacktraces()) {
             QuestsXL.log("[QXL]   Stacktrace (first " + CONSOLE_STACKTRACE_LINES + " lines):");

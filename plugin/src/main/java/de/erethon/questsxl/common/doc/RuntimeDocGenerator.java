@@ -90,7 +90,7 @@ public class RuntimeDocGenerator {
             return;
         }
 
-        plugin.getLogger().info("Processing class: " + clazz.getPackageName() + "." + clazz.getSimpleName() + " (" + loadableDoc.value() + ")");
+        plugin.getLogger().fine("Processing class: " + clazz.getPackageName() + "." + clazz.getSimpleName() + " (" + loadableDoc.value() + ")");
         List<String> entries = entriesMap.get(category);
 
         if (entries != null) {

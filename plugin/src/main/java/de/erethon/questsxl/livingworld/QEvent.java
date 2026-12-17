@@ -1,5 +1,7 @@
 package de.erethon.questsxl.livingworld;
 
+import de.erethon.hecate.hint.Hint;
+import de.erethon.hecate.hint.Hints;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.common.script.ExecutionContext;
 import de.erethon.questsxl.component.action.QAction;
@@ -48,6 +50,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
 
     private final String id;
     private QTranslatable displayName;
+    private String author;
     private final List<QStage> stages = new ArrayList<>();
     private final List<QAction> updateActions = new ArrayList<>();
     private final List<QAction> startActions = new ArrayList<>();
@@ -101,6 +104,11 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     public QEvent(File file) {
         this(file.getName().replaceFirst("\\.ya?ml$", ""), file.getName(),
                 YamlConfiguration.loadConfiguration(file), null);
+    }
+
+    /** Creates an event from an already prepared configuration, such as one variant of a shared event file. */
+    public static QEvent fromConfiguration(String id, String source, YamlConfiguration configuration) {
+        return new QEvent(id, source, configuration, null);
     }
 
     public static QEvent incident(String id, YamlConfiguration configuration, Location center) {
@@ -304,7 +312,10 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         Location center = getCenterLocation();
         for (Player player : center.getNearbyPlayers(range, candidate -> inRange(candidate, center, range))) {
             QPlayer qPlayer = databaseManager.getCurrentPlayer(player);
-            if (qPlayer != null && qPlayer.isDataLoaded() && !qPlayer.isClosed()) playersInRange.add(qPlayer);
+            if (qPlayer != null && qPlayer.isDataLoaded() && !qPlayer.isClosed()) {
+                playersInRange.add(qPlayer);
+                if (state == EventState.ACTIVE) Hints.show(player, Hint.EVENT);
+            }
         }
     }
 
@@ -416,6 +427,10 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
 
     public UUID getRunId() {
         return runId;
+    }
+
+    public long getRunStartedAt() {
+        return runStartedAt;
     }
 
     public boolean ownMob(UUID mobId, Runnable cleanup) {
@@ -620,6 +635,8 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
             displayName = QTranslatable.fromString(cfg.getString("displayName"));
         }
 
+        author = cfg.getString("author");
+        if (author != null && author.isBlank()) author = null;
         cooldown = cfg.getInt("cooldown", 0);
         timeoutSeconds = cfg.getInt("timeoutSeconds", 0);
         range = cfg.getInt("range", 32);
@@ -774,6 +791,11 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     @Override
     public String id() {
         return id;
+    }
+
+    /** Community author credited for this event, or null for team-written content. */
+    public String author() {
+        return author;
     }
 
     @Override

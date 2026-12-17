@@ -60,6 +60,13 @@ public final class ContentCompiler {
             try {
                 loadSafe(yaml, source.yaml());
                 documents.add(new CompiledContent(source, yaml));
+                if (source.kind() == ContentKind.EVENT && de.erethon.questsxl.livingworld.EventVariants.hasVariants(yaml)) {
+                    Map<String, ContentSymbol> events = symbols.get(ContentKind.EVENT);
+                    for (String variant : yaml.getConfigurationSection(de.erethon.questsxl.livingworld.EventVariants.VARIANTS).getKeys(false)) {
+                        String variantId = source.id() + "_" + variant;
+                        events.putIfAbsent(normalize(variantId), new ContentSymbol(ContentKind.EVENT, variantId, source.path()));
+                    }
+                }
             } catch (RuntimeException exception) {
                 diagnostics.add(new ContentDiagnostic("QXL-YAML-PARSE", DiagnosticSeverity.ERROR,
                         safeMessage(exception), "Fix the YAML syntax before publishing.", source.kind(), source.id(),
@@ -204,12 +211,22 @@ public final class ContentCompiler {
     }
 
     private void validateShape(CompiledContent content, List<ContentDiagnostic> diagnostics) {
+        if (content.source().kind() == ContentKind.EVENT) {
+            for (String problem : de.erethon.questsxl.livingworld.EventVariants.validate(content.document())) {
+                diagnostics.add(ContentDiagnostic.error("QXL-EVENT-VARIANT", problem, content.source(), "variants"));
+            }
+        }
         if ((content.source().kind() == ContentKind.QUEST || content.source().kind() == ContentKind.EVENT
                 || content.source().kind() == ContentKind.DIALOGUE)
                 && !content.document().isConfigurationSection("stages")) {
             if (content.source().kind() == ContentKind.QUEST
                     && content.source().id().equalsIgnoreCase("periodicQuests")
-                    && (content.document().contains("daily") || content.document().contains("weekly"))) return;
+                    && (content.document().contains("daily") || content.document().contains("weekly"))) {
+                for (String problem : de.erethon.questsxl.quest.ChronicleSettings.validate(content.document().getConfigurationSection("chronicle"))) {
+                    diagnostics.add(ContentDiagnostic.error("QXL-CHRONICLE", problem, content.source(), "chronicle"));
+                }
+                return;
+            }
             diagnostics.add(ContentDiagnostic.error("QXL-MISSING-STAGES", "Content requires a stages section",
                     content.source(), "stages"));
             return;

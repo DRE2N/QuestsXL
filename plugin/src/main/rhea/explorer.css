@@ -1,0 +1,33 @@
+@font-face { font-family: Alegreya; font-weight: 400; src: url('assets/AlegreyaSans-Regular.ttf'); }
+@font-face { font-family: Alegreya; font-weight: 700; src: url('assets/AlegreyaSans-Bold.ttf'); }
+* { box-sizing: border-box; }
+html, body { margin: 0; background: transparent; }
+#rhea-page { position: relative; width: 680px; height: 378px; color: #f1ece2; font-family: Alegreya, sans-serif; background: url('assets/paint-backdrop.png') center / 100% 100% no-repeat; }
+#rhea-page::before { content: ''; position: absolute; left: 0; top: 0; width: 100%; height: 80px; background: linear-gradient(rgba(8, 14, 16, .5), transparent); }
+
+.crest { position: absolute; left: 20px; top: 16px; width: 34px; height: 34px; }
+.title { position: absolute; left: 64px; top: 11px; width: 330px; height: 27px; font-size: 22px; line-height: 27px; font-weight: 700; color: #fff; }
+.summary { position: absolute; left: 64px; top: 39px; width: 250px; height: 20px; font-size: 15px; line-height: 20px; color: #f0c878; }
+.goal { position: absolute; left: 20px; top: 258px; width: 136px; height: 54px; font-size: 14px; line-height: 18px; color: #c3c9c8; }
+
+.tabs { position: absolute; left: 16px; top: 68px; width: 142px; display: grid; grid-template-rows: repeat(3, 54px); gap: 6px; }
+.tab { position: relative; cursor: pointer; background: url('assets/paint-button-quiet.png') center / 100% 100% no-repeat; }
+.tab.selected { background-image: url('assets/paint-button.png'); }
+.tab-name { position: absolute; left: 14px; top: 7px; width: 120px; height: 21px; font-size: 17px; line-height: 21px; font-weight: 700; }
+.tab-count { position: absolute; left: 14px; top: 28px; width: 120px; height: 18px; font-size: 14px; line-height: 18px; color: #cfd5d3; }
+
+.panel { position: absolute; left: 166px; top: 68px; width: 498px; height: 296px; background: url('assets/paint-panel-wide.png') center / 100% 100% no-repeat; }
+.heading { position: absolute; left: 16px; top: 8px; width: 310px; height: 22px; font-size: 17px; line-height: 22px; font-weight: 700; color: #fff; }
+.back { position: absolute; right: 14px; top: 8px; width: 140px; height: 22px; cursor: pointer; }
+.back span { position: absolute; inset: 0; font-size: 15px; line-height: 22px; text-align: right; color: #f0c878; }
+.rows { position: absolute; left: 12px; right: 12px; top: 34px; display: grid; grid-auto-flow: column; grid-template-columns: repeat(2, 1fr); grid-template-rows: repeat(5, 43px); gap: 3px 6px; }
+.row { position: relative; cursor: pointer; background: url('assets/paint-row-1.png') center / 100% 100% no-repeat; }
+.row:nth-child(3n+2) { background-image: url('assets/paint-row-2.png'); }
+.row:nth-child(3n) { background-image: url('assets/paint-row-3.png'); }
+.row-name { position: absolute; left: 12px; top: 3px; width: 208px; height: 20px; font-size: 15px; line-height: 20px; font-weight: 700; }
+.row-detail { position: absolute; left: 12px; top: 23px; width: 208px; height: 17px; font-size: 13px; line-height: 17px; color: #cfd5d3; }
+.turn { position: absolute; top: 267px; width: 44px; height: 22px; cursor: pointer; }
+.turn span { position: absolute; inset: 0; font-size: 20px; line-height: 22px; text-align: center; color: #f0c878; }
+.previous { left: 167px; }
+.next { right: 167px; }
+.pages { position: absolute; left: 215px; top: 267px; width: 68px; height: 22px; font-size: 14px; line-height: 22px; text-align: center; color: #cfd5d3; }

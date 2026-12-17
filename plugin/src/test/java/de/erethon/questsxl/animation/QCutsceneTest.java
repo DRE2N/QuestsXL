@@ -27,7 +27,11 @@ class QCutsceneTest {
         scene.addKeyframe(60, new Location(world, 20, 10, 0, -170, 40));
 
         assertEquals(0, scene.sample(-1).getX());
+        assertEquals(5, scene.sample(10).getX());
+        assertEquals(0, scene.sample(10).getY());
         assertEquals(10, scene.sample(20).getX());
+        assertEquals(15, scene.sample(40).getX());
+        assertEquals(5, scene.sample(40).getY());
         assertEquals(20, scene.sample(100).getX());
         assertEquals(180, scene.sample(10).getYaw(), 2);
         assertEquals(10, scene.sample(10).getPitch(), 3);

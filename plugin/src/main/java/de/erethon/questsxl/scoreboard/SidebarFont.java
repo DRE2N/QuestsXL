@@ -4,6 +4,7 @@ import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.NamedTextColor;
 import net.kyori.adventure.text.format.TextColor;
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.entity.Player;
 
 /** Decorative glyphs for the quest sidebar. All meaning remains in adjacent text. */
@@ -38,14 +39,26 @@ public final class SidebarFont {
     public static Component progress(boolean quest, int progress, int goal, boolean available) {
         double fraction = goal <= 0 ? 0 : Math.clamp((double) progress / goal, 0, 1);
         int step = progress <= 0 ? 0 : Math.clamp((int) Math.ceil(fraction * STEPS), 1, STEPS);
-        int percent = (int) Math.round(fraction * 100);
         TextColor color = TextColor.color(quest ? 0x55D387 : 0xF2A05D);
-        Component bar = available ? (quest ? QUEST_BARS : EVENT_BARS)[step] : textBar(step, color);
-        return bar.append(Component.text(" " + percent + "%", NamedTextColor.WHITE));
+        return available ? (quest ? QUEST_BARS : EVENT_BARS)[step] : textBar(step, color);
     }
 
     public static Component separator(boolean available) {
         return available ? SEPARATOR : Component.text("────────────", NamedTextColor.DARK_GRAY);
+    }
+
+    /**
+     * Names like "[Daily] Cut Wood" put the kind of quest first. In the sidebar the name leads,
+     * and the kind follows in a quiet colour.
+     */
+    static Component heading(Component name, TextColor color) {
+        String text = PlainTextComponentSerializer.plainText().serialize(name).trim();
+        int end = text.startsWith("[") ? text.indexOf(']') : -1;
+        if (end <= 1 || end == text.length() - 1) {
+            return Component.text(text, color);
+        }
+        return Component.text(text.substring(end + 1).trim(), color)
+                .append(Component.text("  " + text.substring(1, end).trim(), TextColor.color(0x8C9A92)));
     }
 
     private static Component textBar(int step, TextColor color) {

@@ -4,7 +4,10 @@ import de.erethon.hecate.Hecate;
 import de.erethon.aether.Aether;
 import de.erethon.factions.Factions;
 import de.erethon.hephaestus.Hephaestus;
+import de.erethon.hephaestus.blocks.HBlockLibrary;
+import de.erethon.hephaestus.cosmetics.CosmeticWardrobe;
 import de.erethon.hephaestus.crafting.VanillaRecipe;
+import de.erethon.hephaestus.items.BlockDropEntry;
 import de.erethon.hephaestus.items.upgrades.HItemUpgrade;
 import de.erethon.hephaestus.jobs.HJob;
 import de.erethon.hephaestus.jobs.crafting.JobRecipe;
@@ -16,6 +19,7 @@ import de.erethon.questsxl.content.ContentDiagnostic;
 import de.erethon.questsxl.content.ContentKind;
 import de.erethon.questsxl.content.ContentSource;
 import de.erethon.questsxl.content.DiagnosticSeverity;
+import de.erethon.questsxl.livingworld.worldpoints.WorldPointsConfig;
 import com.google.gson.JsonParser;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.ConfigurationSection;
@@ -88,6 +92,20 @@ public class HermesContentService {
             issues.addAll(reloadSpellbookLibrary());
             issues.addAll(reloadFactionsBuildings());
             issues.addAll(reloadFactionsBuildingTags());
+            issues.addAll(reloadFactionsPalettes());
+            issues.addAll(reloadFactionsWarUpgrades());
+            issues.addAll(reloadFactionsLogistics());
+            issues.addAll(reloadFactionsCampaign());
+            issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_SCORING));
+            issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_EDICTS));
+            issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_POPULATION));
+            issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_GEAR));
+            issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_METAS));
+            issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_LANDSTURM));
+            issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_ECONOMY));
+            issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_CHARTERS));
+            issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_QUARTER));
+            issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_HOME));
             future.complete(issues);
         });
         return future;
@@ -224,6 +242,24 @@ public class HermesContentService {
             }
             warnings.addAll(buildingValidation.errors());
         }
+        if (type == HermesContentType.FACTIONS_PALETTES) {
+            ValidationResult paletteValidation = validateFactionsPalette(itemPath, yaml);
+            if (!paletteValidation.valid()) {
+                return Map.of("valid", false, "errors", paletteValidation.errors());
+            }
+        }
+        if (type == HermesContentType.FACTIONS_WAR_UPGRADES) {
+            ValidationResult upgradeValidation = validateFactionsWarUpgrades(itemPath, yaml);
+            if (!upgradeValidation.valid()) {
+                return Map.of("valid", false, "errors", upgradeValidation.errors());
+            }
+        }
+        if (isFactionsWarConfig(type)) {
+            ValidationResult logisticsValidation = validateFactionsWarConfig(type, itemPath, yaml);
+            if (!logisticsValidation.valid()) {
+                return Map.of("valid", false, "errors", logisticsValidation.errors());
+            }
+        }
         return Map.of("valid", true, "errors", List.of(), "warnings", warnings);
     }
 
@@ -244,6 +280,14 @@ public class HermesContentService {
                 validateAetherAttributeSection(leveling.getConfigurationSection(level + ".attributes"),
                         "leveling." + level + ".attributes", itemPath, errors, warnings);
             }
+        }
+        for (String problem : de.erethon.aether.combat.BreakbarSettings.validate(configuration.getConfigurationSection("boss.breakbar"))) {
+            errors.add(error("Invalid boss breakbar", problem, itemPath));
+        }
+        String rank = configuration.getString("rank");
+        if (rank != null && Bukkit.getPluginManager().getPlugin("Aether") instanceof Aether aether
+                && aether.isEnabled() && !aether.getMobRanks().hasRank(rank)) {
+            errors.add(error("Unknown mob rank", "Rank '" + rank + "' is not defined in Mob Curves.", itemPath));
         }
         return new BalanceValidation(errors, warnings);
     }
@@ -356,6 +400,24 @@ public class HermesContentService {
             ValidationResult buildingValidation = validateFactionsBuilding(itemPath, yaml);
             if (!buildingValidation.valid()) {
                 return CompletableFuture.completedFuture(Map.of("success", false, "errors", buildingValidation.errors()));
+            }
+        }
+        if (type == HermesContentType.FACTIONS_PALETTES) {
+            ValidationResult paletteValidation = validateFactionsPalette(itemPath, yaml);
+            if (!paletteValidation.valid()) {
+                return CompletableFuture.completedFuture(Map.of("success", false, "errors", paletteValidation.errors()));
+            }
+        }
+        if (type == HermesContentType.FACTIONS_WAR_UPGRADES) {
+            ValidationResult upgradeValidation = validateFactionsWarUpgrades(itemPath, yaml);
+            if (!upgradeValidation.valid()) {
+                return CompletableFuture.completedFuture(Map.of("success", false, "errors", upgradeValidation.errors()));
+            }
+        }
+        if (isFactionsWarConfig(type)) {
+            ValidationResult logisticsValidation = validateFactionsWarConfig(type, itemPath, yaml);
+            if (!logisticsValidation.valid()) {
+                return CompletableFuture.completedFuture(Map.of("success", false, "errors", logisticsValidation.errors()));
             }
         }
         if (type == HermesContentType.AETHER_MOBS || type == HermesContentType.BALANCE_PROFILES) {
@@ -610,6 +672,24 @@ public class HermesContentService {
                 return buildingValidation.errors();
             }
         }
+        if (type == HermesContentType.FACTIONS_PALETTES) {
+            ValidationResult paletteValidation = validateFactionsPalette(itemPath, yaml);
+            if (!paletteValidation.valid()) {
+                return paletteValidation.errors();
+            }
+        }
+        if (type == HermesContentType.FACTIONS_WAR_UPGRADES) {
+            ValidationResult upgradeValidation = validateFactionsWarUpgrades(itemPath, yaml);
+            if (!upgradeValidation.valid()) {
+                return upgradeValidation.errors();
+            }
+        }
+        if (isFactionsWarConfig(type)) {
+            ValidationResult logisticsValidation = validateFactionsWarConfig(type, itemPath, yaml);
+            if (!logisticsValidation.valid()) {
+                return logisticsValidation.errors();
+            }
+        }
         if (type == HermesContentType.AETHER_MOBS || type == HermesContentType.BALANCE_PROFILES) {
             Map<String, Object> balanceValidation = validate(type, itemPath, yaml);
             if (!Boolean.TRUE.equals(balanceValidation.get("valid"))) {
@@ -790,13 +870,14 @@ public class HermesContentService {
 
     private String reloadGroupFor(HermesContentType type, String itemPath) {
         return switch (type) {
-            case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, RESPAWNS, EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS -> "QuestsXL";
-            case AETHER_MOBS -> "Aether";
-            case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES, HEPHAESTUS_JOBS, HEPHAESTUS_VANILLA_RECIPES, HEPHAESTUS_JOB_RECIPES, HEPHAESTUS_SHOPS -> "Hephaestus";
-            case HECATE_CLASSES, HECATE_TRAITLINES -> "Hecate";
+            case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, RESPAWNS, EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, WORLD_POINTS -> "QuestsXL";
+            case AETHER_MOBS, AETHER_CURVES -> "Aether";
+            case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES, HEPHAESTUS_JOBS, HEPHAESTUS_VANILLA_RECIPES,
+                    HEPHAESTUS_JOB_RECIPES, HEPHAESTUS_SHOPS, HEPHAESTUS_COSMETICS, HEPHAESTUS_SILK_DROPS -> "Hephaestus";
+            case HECATE_CLASSES, HECATE_TRAITLINES, HECATE_COMBAT, HECATE_MASTERIES, HECATE_TRIALS, HECATE_TRAVEL_LOOKS -> "Hecate";
             case SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> "Spellbook";
             case BALANCE_PROFILES -> "HermesBalance";
-            case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS -> "Factions";
+            case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS, FACTIONS_PALETTES, FACTIONS_WAR_UPGRADES, FACTIONS_LOGISTICS, FACTIONS_CAMPAIGN, FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME -> "Factions";
             case TRANSLATIONS -> translationPluginName(itemPath);
             default -> type.label();
         };
@@ -1238,17 +1319,29 @@ public class HermesContentService {
             return switch (type) {
                 case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, RESPAWNS, EXPLORABLES,
                         EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS -> reloadAllQxlContent();
-                case AETHER_MOBS -> reloadAether();
+                case AETHER_MOBS, AETHER_CURVES -> reloadAether();
                 case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES -> reloadHephaestusItems();
                 case HEPHAESTUS_JOBS -> reloadHephaestusJobs();
                 case HEPHAESTUS_VANILLA_RECIPES -> reloadHephaestusVanillaRecipes();
                 case HEPHAESTUS_JOB_RECIPES -> reloadHephaestusJobRecipes();
                 case HEPHAESTUS_SHOPS -> reloadHephaestusShops();
+                case HEPHAESTUS_COSMETICS -> reloadHephaestusCosmetics();
+                case HEPHAESTUS_SILK_DROPS -> reloadHephaestusSilkDrops();
                 case HECATE_CLASSES, HECATE_TRAITLINES -> reloadHecate();
+                case HECATE_COMBAT -> reloadHecateCombat();
+                case HECATE_MASTERIES -> reloadHecateMasteries();
                 case SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> reloadSpellbookLibrary();
+                case HECATE_TRIALS -> reloadHecateTrials();
+                case WORLD_POINTS -> reloadWorldPoints();
+                case HECATE_TRAVEL_LOOKS -> reloadHecateTravelLooks();
                 case BALANCE_PROFILES -> List.of();
                 case FACTIONS_BUILDINGS -> reloadFactionsBuildings();
                 case FACTIONS_BUILDING_TAGS -> reloadFactionsBuildingTags();
+                case FACTIONS_PALETTES -> reloadFactionsPalettes();
+                case FACTIONS_WAR_UPGRADES -> reloadFactionsWarUpgrades();
+                case FACTIONS_LOGISTICS -> reloadFactionsLogistics();
+                case FACTIONS_CAMPAIGN -> reloadFactionsCampaign();
+                case FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME -> reloadFactionsWarConfig(type);
                 default -> List.of(error("Reload skipped", "No safe live reload is registered for this content type.", type.label()));
             };
         } catch (Throwable e) {
@@ -1272,6 +1365,15 @@ public class HermesContentService {
         };
     }
 
+    private List<Map<String, Object>> reloadWorldPoints() {
+        try {
+            qxl.getWorldPointsManager().reload();
+            return List.of();
+        } catch (Throwable exception) {
+            return List.of(exceptionError("Reload failed", exception, "Watchtowers and courses"));
+        }
+    }
+
     private List<Map<String, Object>> reloadAllQxlContent() {
         qxl.getErrors().clear();
         try {
@@ -1291,7 +1393,35 @@ public class HermesContentService {
         issues.addAll(reloadHephaestusVanillaRecipes());
         issues.addAll(reloadHephaestusJobRecipes());
         issues.addAll(reloadHephaestusShops());
+        issues.addAll(reloadHephaestusCosmetics());
+        issues.addAll(reloadHephaestusSilkDrops());
         return issues;
+    }
+
+    private List<Map<String, Object>> reloadHephaestusCosmetics() {
+        Plugin target = Bukkit.getPluginManager().getPlugin("Hephaestus");
+        if (!(target instanceof Hephaestus hephaestus) || !target.isEnabled() || hephaestus.getCosmeticWardrobe() == null) {
+            return List.of(error("Reload skipped", "Hephaestus cosmetics are unavailable on this server.", "Cosmetics"));
+        }
+        try {
+            hephaestus.getCosmeticWardrobe().reloadDefinitions();
+            return List.of();
+        } catch (Exception e) {
+            return List.of(exceptionError("Reload failed", e, "Cosmetics"));
+        }
+    }
+
+    private List<Map<String, Object>> reloadHephaestusSilkDrops() {
+        Plugin target = Bukkit.getPluginManager().getPlugin("Hephaestus");
+        if (!(target instanceof Hephaestus hephaestus) || !target.isEnabled() || hephaestus.getBlockLibrary() == null) {
+            return List.of(error("Reload skipped", "Hephaestus silk drops are unavailable on this server.", "Silk Drops"));
+        }
+        try {
+            hephaestus.getBlockLibrary().reloadSilkDrops(hephaestus);
+            return List.of();
+        } catch (Exception e) {
+            return List.of(exceptionError("Reload failed", e, "Silk Drops"));
+        }
     }
 
     private List<Map<String, Object>> reloadFactionsBuildings() {
@@ -1306,6 +1436,87 @@ public class HermesContentService {
             return List.of(error("Reload warning", "Factions building definitions were reloaded. Existing active building effect instances are not recreated by Hermes.", "Factions"));
         } catch (Throwable e) {
             return List.of(exceptionError("Reload failed", e, "Factions"));
+        }
+    }
+
+    private List<Map<String, Object>> reloadFactionsPalettes() {
+        Plugin target = Bukkit.getPluginManager().getPlugin("Factions");
+        if (!(target instanceof Factions factions) || !target.isEnabled()) {
+            return List.of(error("Reload skipped", "Factions is not enabled on this server.", "Factions"));
+        }
+        try {
+            if (factions.getBuildPaletteManager() == null) {
+                return List.of(error("Reload skipped", "Factions has not loaded its build palettes yet.", "Factions build palettes"));
+            }
+            factions.getBuildPaletteManager().load();
+            return List.of();
+        } catch (Throwable e) {
+            return List.of(exceptionError("Reload failed", e, "Factions build palettes"));
+        }
+    }
+
+    private List<Map<String, Object>> reloadFactionsWarUpgrades() {
+        Plugin target = Bukkit.getPluginManager().getPlugin("Factions");
+        if (!(target instanceof Factions factions) || !target.isEnabled()) {
+            return List.of(error("Reload skipped", "Factions is not enabled on this server.", "Factions"));
+        }
+        try {
+            factions.loadWarUpgrades();
+            return List.of();
+        } catch (Throwable e) {
+            return List.of(exceptionError("Reload failed", e, "Factions war upgrades"));
+        }
+    }
+
+    private List<Map<String, Object>> reloadFactionsLogistics() {
+        Plugin target = Bukkit.getPluginManager().getPlugin("Factions");
+        if (!(target instanceof Factions factions) || !target.isEnabled()) {
+            return List.of(error("Reload skipped", "Factions is not enabled on this server.", "Factions"));
+        }
+        try {
+            factions.loadLogistics();
+            return List.of();
+        } catch (Throwable e) {
+            return List.of(exceptionError("Reload failed", e, "Factions war logistics"));
+        }
+    }
+
+    /** Live-reloads one of the simple Factions war configs. */
+    private List<Map<String, Object>> reloadFactionsWarConfig(HermesContentType type) {
+        Plugin target = Bukkit.getPluginManager().getPlugin("Factions");
+        if (!(target instanceof Factions factions) || !target.isEnabled()) {
+            return List.of(error("Reload skipped", "Factions is not enabled on this server.", "Factions"));
+        }
+        try {
+            switch (type) {
+                case FACTIONS_SCORING -> factions.loadScoring();
+                case FACTIONS_EDICTS -> factions.loadEdicts();
+                case FACTIONS_POPULATION -> factions.loadPopulation();
+                case FACTIONS_GEAR -> factions.loadGearNormalization();
+                case FACTIONS_METAS -> factions.loadMetas();
+                case FACTIONS_LANDSTURM -> factions.loadLandsturm();
+                case FACTIONS_ECONOMY -> factions.loadEconomyRules();
+                case FACTIONS_CHARTERS -> factions.loadTownCharters();
+                case FACTIONS_QUARTER -> factions.loadWinnersQuarter();
+                case FACTIONS_HOME -> factions.loadHome();
+                default -> throw new IllegalArgumentException("No reload for " + type.id());
+            }
+            return List.of();
+        } catch (Throwable e) {
+            return List.of(exceptionError("Reload failed", e, "Factions " + type.label()));
+        }
+    }
+
+    private List<Map<String, Object>> reloadFactionsCampaign() {
+        Plugin target = Bukkit.getPluginManager().getPlugin("Factions");
+        if (!(target instanceof Factions factions) || !target.isEnabled()) {
+            return List.of(error("Reload skipped", "Factions is not enabled on this server.", "Factions"));
+        }
+        try {
+            factions.loadCampaign();
+            return List.of();
+        } catch (Throwable e) {
+            return List.of(exceptionError("Reload failed", e, "Factions war campaign"));
         }
     }
 
@@ -1412,6 +1623,58 @@ public class HermesContentService {
         }
     }
 
+    private List<Map<String, Object>> reloadHecateMasteries() {
+        Hecate hecate = Hecate.getInstance();
+        if (hecate == null || !hecate.isEnabled()) {
+            return List.of(error("Reload skipped", "Hecate is not enabled on this server.", "Hecate"));
+        }
+        try {
+            hecate.loadMasteryConfig();
+            return List.of();
+        } catch (Throwable e) {
+            return List.of(exceptionError("Reload failed", e, "Hecate masteries"));
+        }
+    }
+
+    private List<Map<String, Object>> reloadHecateTrials() {
+        Hecate hecate = Hecate.getInstance();
+        if (hecate == null || !hecate.isEnabled()) {
+            return List.of(error("Reload skipped", "Hecate is not enabled on this server.", "Hecate"));
+        }
+        try {
+            hecate.loadTrialConfig();
+            return List.of();
+        } catch (Throwable e) {
+            return List.of(exceptionError("Reload failed", e, "Hecate trials"));
+        }
+    }
+
+    private List<Map<String, Object>> reloadHecateTravelLooks() {
+        Hecate hecate = Hecate.getInstance();
+        if (hecate == null || !hecate.isEnabled()) {
+            return List.of(error("Reload skipped", "Hecate is not enabled on this server.", "Hecate"));
+        }
+        try {
+            hecate.loadTravelLooks();
+            return List.of();
+        } catch (Throwable e) {
+            return List.of(exceptionError("Reload failed", e, "Hecate travel looks"));
+        }
+    }
+
+    private List<Map<String, Object>> reloadHecateCombat() {
+        Hecate hecate = Hecate.getInstance();
+        if (hecate == null || !hecate.isEnabled()) {
+            return List.of(error("Reload skipped", "Hecate is not enabled on this server.", "Hecate"));
+        }
+        try {
+            hecate.loadCombatConfig();
+            return List.of();
+        } catch (Throwable e) {
+            return List.of(exceptionError("Reload failed", e, "Hecate combat"));
+        }
+    }
+
     private List<Map<String, Object>> reloadHecate() {
         Hecate hecate = Hecate.getInstance();
         if (hecate == null || !hecate.isEnabled()) {
@@ -1475,6 +1738,7 @@ public class HermesContentService {
         try {
             YamlConfiguration configuration = new YamlConfiguration();
             configuration.loadFromString(yaml == null ? "" : yaml);
+            BlockDropEntry.validateDrops(configuration);
             for (String key : List.of("vanilla", "patch")) {
                 String json = configuration.getString(key);
                 if (json == null || json.isBlank()) {
@@ -1507,6 +1771,8 @@ public class HermesContentService {
                 }
                 case HEPHAESTUS_JOB_RECIPES -> JobRecipe.deserialize(virtualKey(type, itemPath), configuration);
                 case HEPHAESTUS_SHOPS -> validateHephaestusShop(configuration);
+                case HEPHAESTUS_COSMETICS -> CosmeticWardrobe.validateDefinitions(configuration);
+                case HEPHAESTUS_SILK_DROPS -> HBlockLibrary.validateSilkDrops(configuration);
                 default -> {
                 }
             }
@@ -1613,6 +1879,163 @@ public class HermesContentService {
             return new ValidationResult(issues.isEmpty(), issues);
         } catch (Exception e) {
             return new ValidationResult(false, List.of(error("Invalid Factions building", e.getMessage(), displayPath(HermesContentType.FACTIONS_BUILDINGS, itemPath))));
+        }
+    }
+
+    private ValidationResult validateFactionsPalette(String itemPath, String yaml) {
+        ValidationResult syntax = validateYaml(yaml);
+        if (!syntax.valid()) {
+            return syntax;
+        }
+        String location = displayPath(HermesContentType.FACTIONS_PALETTES, itemPath);
+        try {
+            YamlConfiguration configuration = new YamlConfiguration();
+            configuration.loadFromString(yaml == null ? "" : yaml);
+            List<Map<String, Object>> issues = new ArrayList<>();
+            for (String message : de.erethon.factions.buildpalette.BuildPalette.validate(configuration)) {
+                issues.add(error("Invalid build palette", message, location));
+            }
+            String building = configuration.getString("requiredBuilding", "");
+            if (building != null && !building.isBlank() && !factionsBuildingExists(building)) {
+                issues.add(error("Unknown building", "requiredBuilding '" + building + "' does not match a Factions building file.", location));
+            }
+            return new ValidationResult(issues.isEmpty(), issues);
+        } catch (Exception e) {
+            return new ValidationResult(false, List.of(error("Invalid build palette", e.getMessage(), location)));
+        }
+    }
+
+    private ValidationResult validateFactionsWarUpgrades(String itemPath, String yaml) {
+        ValidationResult syntax = validateYaml(yaml);
+        if (!syntax.valid()) {
+            return syntax;
+        }
+        String location = displayPath(HermesContentType.FACTIONS_WAR_UPGRADES, itemPath);
+        try {
+            YamlConfiguration configuration = new YamlConfiguration();
+            configuration.loadFromString(yaml == null ? "" : yaml);
+            List<Map<String, Object>> issues = new ArrayList<>();
+            for (String message : de.erethon.factions.war.WarUpgradeConfig.validate(configuration)) {
+                issues.add(error("Invalid war upgrades", message, location));
+            }
+            return new ValidationResult(issues.isEmpty(), issues);
+        } catch (Exception e) {
+            return new ValidationResult(false, List.of(error("Invalid war upgrades", e.getMessage(), location)));
+        }
+    }
+
+    private static boolean isFactionsWarConfig(HermesContentType type) {
+        return type == HermesContentType.FACTIONS_LOGISTICS || type == HermesContentType.FACTIONS_CAMPAIGN
+                || type == HermesContentType.FACTIONS_SCORING || type == HermesContentType.FACTIONS_EDICTS || type == HermesContentType.FACTIONS_POPULATION
+                || type == HermesContentType.FACTIONS_GEAR || type == HermesContentType.FACTIONS_METAS || type == HermesContentType.FACTIONS_LANDSTURM || type == HermesContentType.FACTIONS_ECONOMY || type == HermesContentType.FACTIONS_CHARTERS || type == HermesContentType.FACTIONS_QUARTER || type == HermesContentType.FACTIONS_HOME || type == HermesContentType.HECATE_COMBAT || type == HermesContentType.HECATE_MASTERIES || type == HermesContentType.HECATE_TRIALS || type == HermesContentType.HECATE_TRAITLINES || type == HermesContentType.WORLD_POINTS || type == HermesContentType.HECATE_TRAVEL_LOOKS || type == HermesContentType.AETHER_CURVES;
+    }
+
+    /** Validates a single-file Factions war config with the plugin's own validator. */
+    private ValidationResult validateFactionsWarConfig(HermesContentType type, String itemPath, String yaml) {
+        return switch (type) {
+            case FACTIONS_CAMPAIGN -> validateFactionsCampaign(itemPath, yaml);
+            case FACTIONS_SCORING -> validateFactionsConfig(type, itemPath, yaml, "Invalid war scoring", de.erethon.factions.war.ScoringConfig::validate);
+            case FACTIONS_EDICTS -> validateFactionsConfig(type, itemPath, yaml, "Invalid imperial edicts", de.erethon.factions.war.edict.EdictConfig::validate);
+            case FACTIONS_POPULATION -> validateFactionsConfig(type, itemPath, yaml, "Invalid alliance balance", de.erethon.factions.alliance.PopulationConfig::validate);
+            case FACTIONS_GEAR -> validateFactionsConfig(type, itemPath, yaml, "Invalid war gear settings", de.erethon.factions.war.gear.GearNormalizationConfig::validate);
+            case FACTIONS_METAS -> validateFactionsConfig(type, itemPath, yaml, "Invalid world boss timetable", this::validateMetaTimetable);
+            case FACTIONS_LANDSTURM -> validateFactionsConfig(type, itemPath, yaml, "Invalid Landsturm settings", de.erethon.factions.war.landsturm.LandsturmConfig::validate);
+            case FACTIONS_ECONOMY -> validateFactionsConfig(type, itemPath, yaml, "Invalid economy rules", de.erethon.factions.economy.EconomyRules::validate);
+            case FACTIONS_CHARTERS -> validateFactionsConfig(type, itemPath, yaml, "Invalid town charters", de.erethon.factions.economy.charter.TownCharters::validate);
+            case FACTIONS_QUARTER -> validateFactionsConfig(type, itemPath, yaml, "Invalid capital quarter", de.erethon.factions.war.WinnersQuarter.Settings::validate);
+            case FACTIONS_HOME -> validateFactionsConfig(type, itemPath, yaml, "Invalid hearth settings", de.erethon.factions.home.HomeConfig::validate);
+            case HECATE_COMBAT -> validateFactionsConfig(type, itemPath, yaml, "Invalid combat settings", de.erethon.hecate.combat.CombatConfig::validate);
+            case HECATE_MASTERIES -> validateFactionsConfig(type, itemPath, yaml, "Invalid masteries", de.erethon.hecate.mastery.MasteryConfig::validate);
+            case HECATE_TRAITLINES -> validateFactionsConfig(type, itemPath, yaml, "Invalid trait slots", de.erethon.hecate.classes.Traitline::validateTraitSlots);
+            case HECATE_TRIALS -> validateFactionsConfig(type, itemPath, yaml, "Invalid trials", de.erethon.hecate.trait.TrialConfig::validate);
+            case WORLD_POINTS -> validateFactionsConfig(type, itemPath, yaml, "Watchtowers and courses have mistakes", WorldPointsConfig::validate);
+            case HECATE_TRAVEL_LOOKS -> validateFactionsConfig(type, itemPath, yaml, "Invalid travel looks", de.erethon.hecate.mastery.TravelLookConfig::validate);
+            case AETHER_CURVES -> validateFactionsConfig(type, itemPath, yaml, "Invalid mob curves", de.erethon.aether.combat.MobRanks::validate);
+            default -> validateFactionsLogistics(itemPath, yaml);
+        };
+    }
+
+    /** The timetable's own checks, plus: every meta must name an event QuestsXL knows. */
+    private List<String> validateMetaTimetable(YamlConfiguration yaml) {
+        List<String> problems = new ArrayList<>(de.erethon.factions.meta.MetaTimetableConfig.validate(yaml));
+        var section = yaml.getConfigurationSection("metas");
+        var events = QuestsXL.get().getEventManager();
+        if (section == null || events == null) return problems;
+        for (String id : section.getKeys(false)) {
+            String event = section.getString(id + ".event", "");
+            if (!event.isBlank() && events.getByID(event) == null) {
+                problems.add("metas." + id + ".event: QuestsXL has no event '" + event + "'.");
+            }
+        }
+        return problems;
+    }
+
+    private ValidationResult validateFactionsConfig(HermesContentType type, String itemPath, String yaml, String title,
+                                                    java.util.function.Function<YamlConfiguration, List<String>> validator) {
+        ValidationResult syntax = validateYaml(yaml);
+        if (!syntax.valid()) {
+            return syntax;
+        }
+        String location = displayPath(type, itemPath);
+        try {
+            YamlConfiguration configuration = new YamlConfiguration();
+            configuration.loadFromString(yaml == null ? "" : yaml);
+            List<Map<String, Object>> issues = new ArrayList<>();
+            for (String message : validator.apply(configuration)) {
+                issues.add(error(title, message, location));
+            }
+            return new ValidationResult(issues.isEmpty(), issues);
+        } catch (Exception e) {
+            return new ValidationResult(false, List.of(error(title, e.getMessage(), location)));
+        }
+    }
+
+    private ValidationResult validateFactionsLogistics(String itemPath, String yaml) {
+        ValidationResult syntax = validateYaml(yaml);
+        if (!syntax.valid()) {
+            return syntax;
+        }
+        String location = displayPath(HermesContentType.FACTIONS_LOGISTICS, itemPath);
+        try {
+            YamlConfiguration configuration = new YamlConfiguration();
+            configuration.loadFromString(yaml == null ? "" : yaml);
+            List<Map<String, Object>> issues = new ArrayList<>();
+            for (String message : de.erethon.factions.war.LogisticsConfig.validate(configuration)) {
+                issues.add(error("Invalid war logistics", message, location));
+            }
+            return new ValidationResult(issues.isEmpty(), issues);
+        } catch (Exception e) {
+            return new ValidationResult(false, List.of(error("Invalid war logistics", e.getMessage(), location)));
+        }
+    }
+
+    private ValidationResult validateFactionsCampaign(String itemPath, String yaml) {
+        ValidationResult syntax = validateYaml(yaml);
+        if (!syntax.valid()) {
+            return syntax;
+        }
+        String location = displayPath(HermesContentType.FACTIONS_CAMPAIGN, itemPath);
+        try {
+            YamlConfiguration configuration = new YamlConfiguration();
+            configuration.loadFromString(yaml == null ? "" : yaml);
+            List<Map<String, Object>> issues = new ArrayList<>();
+            for (String message : de.erethon.factions.war.campaign.CampaignConfig.validate(configuration)) {
+                issues.add(error("Invalid war campaign", message, location));
+            }
+            return new ValidationResult(issues.isEmpty(), issues);
+        } catch (Exception e) {
+            return new ValidationResult(false, List.of(error("Invalid war campaign", e.getMessage(), location)));
+        }
+    }
+
+    private boolean factionsBuildingExists(String id) throws IOException {
+        Path root = HermesContentType.FACTIONS_BUILDINGS.root().toPath();
+        if (!Files.isDirectory(root)) {
+            return true; // Cannot check without the buildings folder; the plugin reports it on load.
+        }
+        String fileName = id + ".yml";
+        try (var files = Files.walk(root)) {
+            return files.anyMatch(file -> file.getFileName().toString().equalsIgnoreCase(fileName));
         }
     }
 
@@ -1843,7 +2266,9 @@ public class HermesContentService {
                 || type == HermesContentType.HEPHAESTUS_JOBS
                 || type == HermesContentType.HEPHAESTUS_VANILLA_RECIPES
                 || type == HermesContentType.HEPHAESTUS_JOB_RECIPES
-                || type == HermesContentType.HEPHAESTUS_SHOPS;
+                || type == HermesContentType.HEPHAESTUS_SHOPS
+                || type == HermesContentType.HEPHAESTUS_COSMETICS
+                || type == HermesContentType.HEPHAESTUS_SILK_DROPS;
     }
 
     private static boolean isVirtualHephaestusType(HermesContentType type) {
