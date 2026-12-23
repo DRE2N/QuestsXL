@@ -39,6 +39,11 @@ public class InstanceTemplate {
      * Templates for quest regions should not be rentable.
      */
     private boolean rentable = false;
+    /**
+     * Instances only players and the mobs spawned for them. The blocks stay in the shared world and are neither
+     * captured nor virtualised.
+     */
+    private boolean entitiesOnly = false;
 
     public InstanceTemplate(String id) {
         this.id = id;
@@ -88,9 +93,17 @@ public class InstanceTemplate {
     }
 
     /**
-     * Checks if a position is within this template's bounds.
+     * Checks if this template replaces the block at a position. An entities-only template replaces none.
      */
     public boolean containsPosition(BlockPos pos) {
+        return !entitiesOnly && isInArea(pos);
+    }
+
+    /**
+     * Checks if a position is within this template's bounds, whether or not its blocks are instanced.
+     * Use this for entity and player membership.
+     */
+    public boolean isInArea(BlockPos pos) {
         return bounds != null
                 && pos.getX() >= getMinBlockX() && pos.getX() <= getMaxBlockX()
                 && pos.getY() >= getMinBlockY() && pos.getY() <= getMaxBlockY()
@@ -152,6 +165,19 @@ public class InstanceTemplate {
 
     public Map<BlockPos, CompoundTag> getBaseBlockEntities() {
         return baseBlockEntities;
+    }
+
+    public boolean isEntitiesOnly() {
+        return entitiesOnly;
+    }
+
+    public void setEntitiesOnly(boolean entitiesOnly) {
+        this.entitiesOnly = entitiesOnly;
+        if (entitiesOnly) {
+            baseBlocks.clear();
+            baseBlockEntities.clear();
+            invalidateBlockIndex();
+        }
     }
 
     public boolean isRentable() {

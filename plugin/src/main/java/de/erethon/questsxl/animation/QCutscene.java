@@ -10,6 +10,7 @@ import org.bukkit.entity.Player;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.function.Function;
 
 /** A camera path whose keyframe times are measured in server ticks. */
 public final class QCutscene {
@@ -35,6 +36,9 @@ public final class QCutscene {
     private final List<Keyframe> keyframes = new ArrayList<>();
     private final List<Subtitle> subtitles = new ArrayList<>();
     private boolean cameraOverlay;
+    /** Named location the keyframes are stored relative to, so the scene moves with that location. */
+    private String anchor;
+    private Location anchorOrigin;
 
     public QCutscene(String id) {
         this.id = id;
@@ -167,15 +171,41 @@ public final class QCutscene {
         return QuestsXL.get().getAnimationManager().play(this, player, onFinish);
     }
 
+    public String getAnchor() {
+        return anchor;
+    }
+
     public void load(YamlConfiguration config) {
+        load(config, ref -> QuestsXL.get().getNamedLocationRegistry().resolve(ref).toBukkitLocation());
+    }
+
+    /**
+     * Loads the scene. With an {@code anchor} set, keyframe x/y/z are offsets from that named location and the
+     * keyframes use its world.
+     */
+    public void load(YamlConfiguration config, Function<String, Location> anchors) {
         keyframes.clear();
         subtitles.clear();
         cameraOverlay = config.getBoolean("cameraOverlay", false);
+        anchor = config.getString("anchor");
+        if (anchor != null && anchor.isBlank()) anchor = null;
+        try {
+            anchorOrigin = anchor == null ? null : anchors.apply(anchor);
+        } catch (RuntimeException failure) {
+            throw new IllegalArgumentException("Cutscene " + id + " anchor: " + failure.getMessage(), failure);
+        }
         for (Map<?, ?> frame : config.getMapList("keyframes")) {
-            World world = Bukkit.getWorld(String.valueOf(frame.get("world")));
+            World world = anchorOrigin != null ? anchorOrigin.getWorld() : Bukkit.getWorld(String.valueOf(frame.get("world")));
             if (world == null) throw new IllegalArgumentException("Unknown world in cutscene " + id);
-            addKeyframe(number(frame, "tick").intValue(), new Location(world, number(frame, "x").doubleValue(),
-                    number(frame, "y").doubleValue(), number(frame, "z").doubleValue(),
+            double x = number(frame, "x").doubleValue();
+            double y = number(frame, "y").doubleValue();
+            double z = number(frame, "z").doubleValue();
+            if (anchorOrigin != null) {
+                x += anchorOrigin.getX();
+                y += anchorOrigin.getY();
+                z += anchorOrigin.getZ();
+            }
+            addKeyframe(number(frame, "tick").intValue(), new Location(world, x, y, z,
                     number(frame, "yaw").floatValue(), number(frame, "pitch").floatValue()));
         }
         if (keyframes.isEmpty()) throw new IllegalArgumentException("Cutscene " + id + " has no keyframes");
@@ -199,10 +229,19 @@ public final class QCutscene {
         List<Map<String, Object>> frames = new ArrayList<>();
         for (Keyframe frame : keyframes) {
             Location location = frame.location();
+            double x = location.getX();
+            double y = location.getY();
+            double z = location.getZ();
+            if (anchorOrigin != null) {
+                x -= anchorOrigin.getX();
+                y -= anchorOrigin.getY();
+                z -= anchorOrigin.getZ();
+            }
             frames.add(Map.of("tick", frame.tick(), "world", location.getWorld().getName(),
-                    "x", location.getX(), "y", location.getY(), "z", location.getZ(),
+                    "x", x, "y", y, "z", z,
                     "yaw", location.getYaw(), "pitch", location.getPitch()));
         }
+        if (anchor != null) config.set("anchor", anchor);
         config.set("keyframes", frames);
         config.set("cameraOverlay", cameraOverlay);
         List<Map<String, Object>> cues = new ArrayList<>();

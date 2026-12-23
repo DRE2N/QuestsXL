@@ -80,15 +80,21 @@ public class AnimationManager implements Listener {
         stop(player);
         editor.close(player);
         CutscenePlayback playback = new CutscenePlayback(this, scene, player, onFinish);
+        // Registered before the first teleport, so listeners already see the camera move as part of a cutscene
+        playing.put(player.getUniqueId(), playback);
         try {
             playback.start();
-            playing.put(player.getUniqueId(), playback);
             return true;
         } catch (RuntimeException failure) {
             playing.remove(player.getUniqueId(), playback);
             QuestsXL.get().getLogger().warning("Could not start cutscene " + scene.getId() + ": " + failure.getMessage());
             return false;
         }
+    }
+
+    /** While true, the player's position follows the camera and says nothing about where they really are. */
+    public boolean isPlaying(Player player) {
+        return playing.containsKey(player.getUniqueId());
     }
 
     void removePlayback(Player player, CutscenePlayback playback) {

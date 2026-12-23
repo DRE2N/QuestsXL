@@ -2,7 +2,7 @@ FROM oven/bun:1.2 AS build
 WORKDIR /app
 COPY package.json bun.lock ./
 RUN bun install --frozen-lockfile
-COPY index.html tsconfig.json vite.config.ts server.ts ./
+COPY index.html tsconfig.json vite.config.ts server.ts password.ts ./
 COPY src ./src
 RUN bun run build
 
@@ -16,7 +16,7 @@ RUN apt-get update \
   && chmod +x /usr/local/bin/kubectl \
   && apt-get purge -y --auto-remove curl \
   && rm -rf /var/lib/apt/lists/*
-COPY package.json bun.lock server.ts ./
+COPY package.json bun.lock server.ts password.ts ./
 RUN bun install --frozen-lockfile --production
 COPY --from=build /app/dist ./dist
 EXPOSE 3000

@@ -2,7 +2,9 @@ package de.erethon.questsxl.command;
 
 import de.erethon.bedrock.chat.MessageUtil;
 import de.erethon.bedrock.command.ECommand;
+import de.erethon.hecate.Hecate;
 import de.erethon.questsxl.QuestsXL;
+import de.erethon.questsxl.listener.TutorialListener;
 import de.erethon.questsxl.livingworld.CompletedExplorable;
 import de.erethon.questsxl.livingworld.Explorable;
 import de.erethon.questsxl.livingworld.ExplorationSet;
@@ -317,7 +319,50 @@ public class AdminCommand extends ECommand {
             }
             return;
         }
-        MessageUtil.sendMessage(player, QuestsXL.ERROR + "Unbekannter Befehl. Probiere z.B: /q admin info, /q admin objectives, /q admin list, /q admin give, /q admin explore, /q admin unexplore, /q admin unlock oder /q admin lock");
+        if (args[1].equalsIgnoreCase("reset") || args[1].equalsIgnoreCase("rs")) {
+            if (args.length < 4) {
+                MessageUtil.sendMessage(player, QuestsXL.ERROR + "Usage: /q admin reset <player> <quest> [start]");
+                return;
+            }
+            Player targetPlayer = Bukkit.getPlayer(args[2]);
+            if (targetPlayer == null) {
+                MessageUtil.sendMessage(player, QuestsXL.ERROR + "Spieler nicht gefunden.");
+                return;
+            }
+            QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(targetPlayer);
+            if (qPlayer == null || !qPlayer.isDataLoaded()) {
+                MessageUtil.sendMessage(player, QuestsXL.ERROR + "QPlayer nicht gefunden oder noch nicht geladen.");
+                return;
+            }
+            QQuest quest = plugin.getQuestManager().getByName(args[3]);
+            if (quest == null) {
+                MessageUtil.sendMessage(player, QuestsXL.ERROR + "Quest nicht gefunden.");
+                return;
+            }
+            boolean hadQuest = qPlayer.resetQuest(quest);
+            boolean tutorial = quest.getName().equals(TutorialListener.QUEST);
+            if (tutorial) {
+                // The tutorial is also remembered per account, otherwise the next character would skip it.
+                Hecate.getInstance().getHintManager().resetTutorial(targetPlayer.getUniqueId());
+            }
+            boolean restart = args.length > 4 && (args[4].equalsIgnoreCase("start") || args[4].equalsIgnoreCase("true"));
+            if (restart) {
+                qPlayer.startQuest(quest);
+            }
+            if (!hadQuest && !tutorial) {
+                MessageUtil.sendMessage(player, "&7Spieler &6" + targetPlayer.getName() + " &7hatte Quest &6" + quest.getName()
+                        + " &7weder aktiv noch abgeschlossen." + (restart ? " Quest gestartet." : ""));
+                return;
+            }
+            MessageUtil.sendMessage(player, "&7Quest &6" + quest.getName() + " &7für &6" + targetPlayer.getName() + " &7zurückgesetzt."
+                    + (tutorial ? " Tutorial-Status des Accounts ebenfalls zurückgesetzt." : "")
+                    + (restart ? " Quest neu gestartet." : ""));
+            if (!targetPlayer.equals(player)) {
+                MessageUtil.sendMessage(targetPlayer, "&7Ein Admin hat deine Quest &6" + quest.displayName().getAsString() + " &7zurückgesetzt.");
+            }
+            return;
+        }
+        MessageUtil.sendMessage(player, QuestsXL.ERROR + "Unbekannter Befehl. Probiere z.B: /q admin info, /q admin objectives, /q admin list, /q admin give, /q admin reset, /q admin explore, /q admin unexplore, /q admin unlock oder /q admin lock");
     }
 
     /**
@@ -377,7 +422,7 @@ public class AdminCommand extends ECommand {
     @Override
     public List<String> onTabComplete(CommandSender sender, String[] args) {
         if (args.length == 2) {
-            List<String> completes = new java.util.ArrayList<>(List.of("info", "i", "list", "ls", "give", "g", "objectives", "o", "explore", "ex", "unexplore", "unex", "unlock", "ul", "lock", "lk"));
+            List<String> completes = new java.util.ArrayList<>(List.of("info", "i", "list", "ls", "give", "g", "reset", "rs", "objectives", "o", "explore", "ex", "unexplore", "unex", "unlock", "ul", "lock", "lk"));
             completes.removeIf(id -> !id.toLowerCase().startsWith(args[1].toLowerCase()));
             return completes;
         }
@@ -385,6 +430,7 @@ public class AdminCommand extends ECommand {
         // For commands that need player names
         if (args.length == 3 && (args[1].equalsIgnoreCase("list") || args[1].equalsIgnoreCase("ls") ||
                 args[1].equalsIgnoreCase("give") || args[1].equalsIgnoreCase("g") ||
+                args[1].equalsIgnoreCase("reset") || args[1].equalsIgnoreCase("rs") ||
                 args[1].equalsIgnoreCase("explore") || args[1].equalsIgnoreCase("ex") ||
                 args[1].equalsIgnoreCase("unexplore") || args[1].equalsIgnoreCase("unex") ||
                 args[1].equalsIgnoreCase("unlock") || args[1].equalsIgnoreCase("ul") ||
@@ -403,8 +449,9 @@ public class AdminCommand extends ECommand {
                     .collect(Collectors.toList());
         }
 
-        // For give command - quest names
-        if (args.length == 4 && (args[1].equalsIgnoreCase("give") || args[1].equalsIgnoreCase("g"))) {
+        // For give and reset commands - quest names
+        if (args.length == 4 && (args[1].equalsIgnoreCase("give") || args[1].equalsIgnoreCase("g")
+                || args[1].equalsIgnoreCase("reset") || args[1].equalsIgnoreCase("rs"))) {
             return plugin.getQuestManager().getQuests().stream()
                     .map(QQuest::getName)
                     .filter(name -> name.toLowerCase().startsWith(args[3].toLowerCase()))
@@ -449,6 +496,9 @@ public class AdminCommand extends ECommand {
                     .collect(Collectors.toList());
         }
 
+        if (args.length == 5 && (args[1].equalsIgnoreCase("reset") || args[1].equalsIgnoreCase("rs"))) {
+            return "start".startsWith(args[4].toLowerCase()) ? List.of("start") : List.of();
+        }
         return super.onTabComplete(sender, args);
     }
 }

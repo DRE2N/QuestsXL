@@ -116,6 +116,8 @@ public class HermesContentService {
             issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_CHARTERS));
             issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_QUARTER));
             issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_HOME));
+            issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_TITLES));
+            issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_HUNGER));
             future.complete(issues);
         });
         return future;
@@ -593,6 +595,7 @@ public class HermesContentService {
 
     public Map<String, Object> validateBatch(List<Map<String, String>> items) {
         List<BatchItem> qxlItems = new ArrayList<>();
+        List<BatchItem> otherItems = new ArrayList<>();
         List<Map<String, Object>> fileResults = new ArrayList<>();
         Set<String> targets = new LinkedHashSet<>();
 
@@ -627,32 +630,36 @@ public class HermesContentService {
             }
             if (isQxlScriptContent(type)) {
                 qxlItems.add(new BatchItem(type, path, yaml));
-                continue;
+            } else {
+                otherItems.add(new BatchItem(type, path, yaml));
             }
-
-            Map<String, Object> validation = validate(type, path, yaml);
-            @SuppressWarnings("unchecked")
-            List<Map<String, Object>> errors =
-                    (List<Map<String, Object>>) validation.getOrDefault("errors", List.of());
-            @SuppressWarnings("unchecked")
-            List<Map<String, Object>> warnings =
-                    (List<Map<String, Object>>) validation.getOrDefault("warnings", List.of());
-            fileResults.add(validationFileResult(type.id(), displayPathSafe(type, path),
-                    Boolean.TRUE.equals(validation.get("valid")), errors, warnings));
         }
 
-        if (!qxlItems.isEmpty()) {
-            QxlOverlay overlay = validateQxlOverlays(qxlItems);
-            ContentCompilation compilation = overlay.compilation();
+        QxlOverlay overlay = qxlItems.isEmpty() ? null : validateQxlOverlays(qxlItems);
+        ContentCompilation qxlCompilation = overlay == null ? null : overlay.compilation();
+
+        for (BatchItem item : otherItems) {
+            Map<String, Object> validation = validateWithOverlay(item.type(), item.path(), item.yaml(), qxlCompilation, otherItems);
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> errors =
+                    new ArrayList<>((List<Map<String, Object>>) validation.getOrDefault("errors", List.of()));
+            @SuppressWarnings("unchecked")
+            List<Map<String, Object>> warnings =
+                    new ArrayList<>((List<Map<String, Object>>) validation.getOrDefault("warnings", List.of()));
+            fileResults.add(validationFileResult(item.type().id(), displayPathSafe(item.type(), item.path()),
+                    errors.isEmpty(), errors, warnings));
+        }
+
+        if (overlay != null) {
             List<Map<String, Object>> globalErrors =
-                    qxlDiagnostics(compilation, DiagnosticSeverity.ERROR, "batch");
+                    qxlDiagnostics(qxlCompilation, DiagnosticSeverity.ERROR, "batch");
             List<Map<String, Object>> globalWarnings =
-                    qxlDiagnostics(compilation, DiagnosticSeverity.WARNING, "batch");
+                    qxlDiagnostics(qxlCompilation, DiagnosticSeverity.WARNING, "batch");
             for (BatchItem item : qxlItems) {
                 List<Map<String, Object>> errors = new ArrayList<>(globalErrors);
                 errors.addAll(qxlOverlayErrors(overlay, item.type(), item.path()));
                 List<Map<String, Object>> warnings = new ArrayList<>(globalWarnings);
-                warnings.addAll(qxlDiagnostics(compilation, DiagnosticSeverity.WARNING,
+                warnings.addAll(qxlDiagnostics(qxlCompilation, DiagnosticSeverity.WARNING,
                         qxlSourcePath(item.type(), item.path())));
                 fileResults.add(validationFileResult(item.type().id(),
                         displayPathSafe(item.type(), item.path()), errors.isEmpty(), errors, warnings));
@@ -908,7 +915,7 @@ public class HermesContentService {
             case HECATE_CLASSES, HECATE_TRAITLINES, HECATE_COMBAT, HECATE_MASTERIES, HECATE_TRIALS, HECATE_TRAVEL_LOOKS -> "Hecate";
             case SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> "Spellbook";
             case BALANCE_PROFILES -> "HermesBalance";
-            case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS, FACTIONS_PALETTES, FACTIONS_WAR_UPGRADES, FACTIONS_LOGISTICS, FACTIONS_CAMPAIGN, FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME -> "Factions";
+            case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS, FACTIONS_PALETTES, FACTIONS_WAR_UPGRADES, FACTIONS_LOGISTICS, FACTIONS_CAMPAIGN, FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME, FACTIONS_TITLES, FACTIONS_HUNGER -> "Factions";
             case TRANSLATIONS -> translationPluginName(itemPath);
             default -> type.label();
         };
@@ -1372,7 +1379,7 @@ public class HermesContentService {
                 case FACTIONS_WAR_UPGRADES -> reloadFactionsWarUpgrades();
                 case FACTIONS_LOGISTICS -> reloadFactionsLogistics();
                 case FACTIONS_CAMPAIGN -> reloadFactionsCampaign();
-                case FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME -> reloadFactionsWarConfig(type);
+                case FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME, FACTIONS_TITLES, FACTIONS_HUNGER -> reloadFactionsWarConfig(type);
                 default -> List.of(error("Reload skipped", "No safe live reload is registered for this content type.", type.label()));
             };
         } catch (Throwable e) {
@@ -1530,6 +1537,8 @@ public class HermesContentService {
                 case FACTIONS_CHARTERS -> factions.loadTownCharters();
                 case FACTIONS_QUARTER -> factions.loadWinnersQuarter();
                 case FACTIONS_HOME -> factions.loadHome();
+                case FACTIONS_TITLES -> factions.loadTitles();
+                case FACTIONS_HUNGER -> factions.loadHunger();
                 default -> throw new IllegalArgumentException("No reload for " + type.id());
             }
             return List.of();
@@ -1958,7 +1967,7 @@ public class HermesContentService {
     private static boolean isFactionsWarConfig(HermesContentType type) {
         return type == HermesContentType.FACTIONS_LOGISTICS || type == HermesContentType.FACTIONS_CAMPAIGN
                 || type == HermesContentType.FACTIONS_SCORING || type == HermesContentType.FACTIONS_EDICTS || type == HermesContentType.FACTIONS_POPULATION
-                || type == HermesContentType.FACTIONS_GEAR || type == HermesContentType.FACTIONS_METAS || type == HermesContentType.FACTIONS_LANDSTURM || type == HermesContentType.FACTIONS_ECONOMY || type == HermesContentType.FACTIONS_CHARTERS || type == HermesContentType.FACTIONS_QUARTER || type == HermesContentType.FACTIONS_HOME || type == HermesContentType.HECATE_COMBAT || type == HermesContentType.HECATE_MASTERIES || type == HermesContentType.HECATE_TRIALS || type == HermesContentType.HECATE_TRAITLINES || type == HermesContentType.WORLD_POINTS || type == HermesContentType.HECATE_TRAVEL_LOOKS || type == HermesContentType.AETHER_CURVES;
+                || type == HermesContentType.FACTIONS_GEAR || type == HermesContentType.FACTIONS_METAS || type == HermesContentType.FACTIONS_LANDSTURM || type == HermesContentType.FACTIONS_ECONOMY || type == HermesContentType.FACTIONS_CHARTERS || type == HermesContentType.FACTIONS_QUARTER || type == HermesContentType.FACTIONS_HOME || type == HermesContentType.FACTIONS_TITLES || type == HermesContentType.FACTIONS_HUNGER || type == HermesContentType.HECATE_COMBAT || type == HermesContentType.HECATE_MASTERIES || type == HermesContentType.HECATE_TRIALS || type == HermesContentType.HECATE_CLASSES || type == HermesContentType.HECATE_TRAITLINES || type == HermesContentType.WORLD_POINTS || type == HermesContentType.HECATE_TRAVEL_LOOKS || type == HermesContentType.AETHER_CURVES;
     }
 
     /** Validates a single-file Factions war config with the plugin's own validator. */
@@ -1975,9 +1984,13 @@ public class HermesContentService {
             case FACTIONS_CHARTERS -> validateFactionsConfig(type, itemPath, yaml, "Invalid town charters", de.erethon.factions.economy.charter.TownCharters::validate);
             case FACTIONS_QUARTER -> validateFactionsConfig(type, itemPath, yaml, "Invalid capital quarter", de.erethon.factions.war.WinnersQuarter.Settings::validate);
             case FACTIONS_HOME -> validateFactionsConfig(type, itemPath, yaml, "Invalid hearth settings", de.erethon.factions.home.HomeConfig::validate);
+            case FACTIONS_TITLES -> validateFactionsConfig(type, itemPath, yaml, "Invalid faction titles", de.erethon.factions.faction.FactionTitles::validate);
+            case FACTIONS_HUNGER -> validateFactionsConfig(type, itemPath, yaml, "Invalid hunger settings", de.erethon.factions.player.Hunger.Settings::validate);
             case HECATE_COMBAT -> validateFactionsConfig(type, itemPath, yaml, "Invalid combat settings", de.erethon.hecate.combat.CombatConfig::validate);
             case HECATE_MASTERIES -> validateFactionsConfig(type, itemPath, yaml, "Invalid masteries", de.erethon.hecate.mastery.MasteryConfig::validate);
-            case HECATE_TRAITLINES -> validateFactionsConfig(type, itemPath, yaml, "Invalid trait slots", de.erethon.hecate.classes.Traitline::validateTraitSlots);
+            case HECATE_CLASSES -> validateFactionsConfig(type, itemPath, yaml, "Invalid class stat curves", config -> ClassCurveValidator.validate(config,
+                    key -> org.bukkit.Registry.ATTRIBUTE.get(key) != null, de.erethon.hecate.progression.LevelUtil.MAX_CHARACTER_LEVEL));
+            case HECATE_TRAITLINES -> validateFactionsConfig(type, itemPath, yaml, "Invalid traitline", this::validateTraitline);
             case HECATE_TRIALS -> validateFactionsConfig(type, itemPath, yaml, "Invalid trials", de.erethon.hecate.trait.TrialConfig::validate);
             case WORLD_POINTS -> validateFactionsConfig(type, itemPath, yaml, "Watchtowers and courses have mistakes", WorldPointsConfig::validate);
             case HECATE_TRAVEL_LOOKS -> validateFactionsConfig(type, itemPath, yaml, "Invalid travel looks", de.erethon.hecate.mastery.TravelLookConfig::validate);
@@ -1986,19 +1999,166 @@ public class HermesContentService {
         };
     }
 
+    private List<String> validateTraitline(YamlConfiguration yaml) {
+        List<String> problems = new ArrayList<>(de.erethon.hecate.classes.Traitline.validateTraitSlots(yaml));
+        var levels = yaml.getConfigurationSection("spellUnlockLevels");
+        var slots = yaml.getStringList("defaultSpellSlots");
+        String ultimate = yaml.getString("ultimate", "");
+        if (slots.isEmpty() && ultimate.isBlank() && !yaml.contains("spellUnlockLevels")) return problems;
+        if (levels == null) {
+            problems.add("Provide spellUnlockLevels for the hotbar and ultimate.");
+            return problems;
+        }
+        for (int i = 0; i < slots.size(); i++) {
+            String id = slots.get(i);
+            if (!levels.isInt(id) || levels.getInt(id) != i + 1) {
+                problems.add("spellUnlockLevels." + id + " must be " + (i + 1) + " for this hotbar slot.");
+            }
+        }
+        if (!ultimate.isBlank() && (!levels.isInt(ultimate) || levels.getInt(ultimate) != 5)) {
+            problems.add("spellUnlockLevels." + ultimate + " must be 5 for the ultimate.");
+        }
+        return problems;
+    }
+
     /** The timetable's own checks, plus: every meta must name an event QuestsXL knows. */
     private List<String> validateMetaTimetable(YamlConfiguration yaml) {
+        return validateMetaTimetable(yaml, null);
+    }
+
+    private List<String> validateMetaTimetable(YamlConfiguration yaml, ContentCompilation qxlOverlay) {
         List<String> problems = new ArrayList<>(de.erethon.factions.meta.MetaTimetableConfig.validate(yaml));
         var section = yaml.getConfigurationSection("metas");
-        var events = QuestsXL.get().getEventManager();
-        if (section == null || events == null) return problems;
+        var events = QuestsXL.get() == null ? null : QuestsXL.get().getEventManager();
+        if (section == null) return problems;
         for (String id : section.getKeys(false)) {
             String event = section.getString(id + ".event", "");
-            if (!event.isBlank() && events.getByID(event) == null) {
+            if (event.isBlank()) continue;
+            boolean knownInOverlay = qxlOverlay != null && qxlOverlay.snapshot()
+                    .map(s -> s.symbolGraph().contains(ContentKind.EVENT, event))
+                    .orElse(false);
+            boolean knownLive = events != null && events.getByID(event) != null;
+            if (!knownInOverlay && !knownLive) {
                 problems.add("metas." + id + ".event: QuestsXL has no event '" + event + "'.");
             }
         }
         return problems;
+    }
+
+    private Map<String, Object> validateWithOverlay(HermesContentType type, String itemPath, String yaml,
+                                                      ContentCompilation qxlOverlay, List<BatchItem> batchItems) {
+        if (type == HermesContentType.FACTIONS_METAS) {
+            ValidationResult metaValidation = validateFactionsConfig(type, itemPath, yaml,
+                    "Invalid world boss timetable", cfg -> validateMetaTimetable(cfg, qxlOverlay));
+            return Map.of("valid", metaValidation.valid(), "errors", metaValidation.errors(), "warnings", List.of());
+        }
+        Map<String, Object> base = validate(type, itemPath, yaml);
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> errors = new ArrayList<>((List<Map<String, Object>>) base.getOrDefault("errors", List.of()));
+        @SuppressWarnings("unchecked")
+        List<Map<String, Object>> warnings = new ArrayList<>((List<Map<String, Object>>) base.getOrDefault("warnings", List.of()));
+        if (type == HermesContentType.WORLD_POINTS) {
+            errors.addAll(validateWorldPointRespawns(itemPath, yaml, batchItems));
+        }
+        if (type == HermesContentType.HECATE_TRIALS) {
+            warnings.addAll(validateTrialCrossReferences(itemPath, yaml, qxlOverlay));
+        }
+        return Map.of("valid", errors.isEmpty(), "errors", errors, "warnings", warnings);
+    }
+
+    private List<Map<String, Object>> validateWorldPointRespawns(String itemPath, String yaml, List<BatchItem> batchItems) {
+        List<Map<String, Object>> errors = new ArrayList<>();
+        try {
+            YamlConfiguration cfg = new YamlConfiguration();
+            cfg.loadFromString(yaml == null ? "" : yaml);
+            ConfigurationSection watchtowers = cfg.getConfigurationSection("watchtowers");
+            if (watchtowers == null) return errors;
+            Set<String> respawns = knownRespawnIds(batchItems);
+            if (respawns.isEmpty()) return errors;
+            String location = displayPath(HermesContentType.WORLD_POINTS, itemPath);
+            for (String id : watchtowers.getKeys(false)) {
+                String respawn = watchtowers.getString(id + ".respawnPoint", "").trim();
+                if (!respawn.isEmpty() && !respawns.contains(respawn.toLowerCase(java.util.Locale.ROOT))) {
+                    errors.add(error("Unknown watchtower respawn",
+                            "watchtowers." + id + ".respawnPoint: Unknown respawn point '" + respawn + "'.", location));
+                }
+            }
+        } catch (InvalidConfigurationException ignored) {
+        }
+        return errors;
+    }
+
+    private Set<String> knownRespawnIds(List<BatchItem> batchItems) {
+        Set<String> ids = new java.util.HashSet<>();
+        String respawnYaml = batchItems.stream()
+                .filter(item -> item.type() == HermesContentType.RESPAWNS)
+                .map(BatchItem::yaml)
+                .findFirst()
+                .orElse(null);
+        try {
+            YamlConfiguration cfg = new YamlConfiguration();
+            if (respawnYaml != null) {
+                cfg.loadFromString(respawnYaml);
+            } else if (QuestsXL.RESPAWNS != null && QuestsXL.RESPAWNS.isFile()) {
+                cfg.loadFromString(Files.readString(QuestsXL.RESPAWNS.toPath(), StandardCharsets.UTF_8));
+            }
+            for (String key : cfg.getKeys(false)) {
+                ids.add(key.toLowerCase(java.util.Locale.ROOT));
+            }
+        } catch (Exception ignored) {
+        }
+        return ids;
+    }
+
+    private List<Map<String, Object>> validateTrialCrossReferences(String itemPath, String yaml, ContentCompilation qxlOverlay) {
+        List<Map<String, Object>> warnings = new ArrayList<>();
+        try {
+            YamlConfiguration cfg = new YamlConfiguration();
+            cfg.loadFromString(yaml == null ? "" : yaml);
+            ConfigurationSection trials = cfg.getConfigurationSection("trials");
+            if (trials == null) return warnings;
+            Set<String> referenced = collectTraitTrialIds(qxlOverlay);
+            String location = displayPath(HermesContentType.HECATE_TRIALS, itemPath);
+            for (String trialId : trials.getKeys(false)) {
+                if ("dead_lands_source".equalsIgnoreCase(trialId)) continue;
+                if (!referenced.contains(trialId.toLowerCase(java.util.Locale.ROOT))) {
+                    warnings.add(error("Unreferenced trial",
+                            "trials." + trialId + ": No QuestsXL quest, event, or interaction uses trait_trial for '" + trialId + "'.",
+                            location));
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return warnings;
+    }
+
+    private Set<String> collectTraitTrialIds(ContentCompilation qxlOverlay) throws IOException {
+        Set<String> ids = new java.util.HashSet<>();
+        ContentCompilation compilation = qxlOverlay != null ? qxlOverlay : qxlCompiler.compile(qxlSources());
+        compilation.snapshot().ifPresent(snapshot -> snapshot.documents().forEach(doc ->
+                scanTraitTrials(doc.document(), ids)));
+        return ids;
+    }
+
+    private void scanTraitTrials(Object node, Set<String> ids) {
+        if (node instanceof ConfigurationSection section) {
+            if ("trait_trial".equalsIgnoreCase(section.getString("type"))
+                    || "trait_trial".equalsIgnoreCase(section.getName())) {
+                String trial = section.getString("trial", "").trim();
+                if (!trial.isEmpty()) ids.add(trial.toLowerCase(java.util.Locale.ROOT));
+            }
+            for (String key : section.getKeys(false)) {
+                scanTraitTrials(section.get(key), ids);
+            }
+        } else if (node instanceof Map<?, ?> map) {
+            if ("trait_trial".equalsIgnoreCase(String.valueOf(map.get("type")))) {
+                Object trial = map.get("trial");
+                if (trial != null) ids.add(String.valueOf(trial).trim().toLowerCase(java.util.Locale.ROOT));
+            }
+            for (Object value : map.values()) scanTraitTrials(value, ids);
+        } else if (node instanceof List<?> list) {
+            for (Object entry : list) scanTraitTrials(entry, ids);
+        }
     }
 
     private ValidationResult validateFactionsConfig(HermesContentType type, String itemPath, String yaml, String title,

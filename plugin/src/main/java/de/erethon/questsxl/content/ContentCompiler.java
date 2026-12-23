@@ -177,12 +177,9 @@ public final class ContentCompiler {
                     if (rootName.equals("explorables.yml")) kind = ContentKind.EXPLORABLE;
                     if (rootName.equals("explorationsets.yml")) kind = ContentKind.EXPLORATION_SET;
                     if (rootName.equals("locations.yml")) kind = ContentKind.NAMED_LOCATION;
+                    if (rootName.equals("periodicquests.yml")) kind = ContentKind.QUEST;
                     ContentKind worldKind = worldConfigKind(rootName);
                     if (worldKind != ContentKind.OTHER) kind = worldKind;
-                    if (rootName.equals("periodicquests.yml") || rootName.equals("globalobjectives.yml")) {
-                        sources.add(new ContentSource(ContentKind.OTHER, file.getFileName().toString(), relative.toString(),
-                                Files.readString(file, StandardCharsets.UTF_8)));
-                    }
                 }
                 if (kind == ContentKind.OTHER) continue;
                 String fileName = file.getFileName().toString();
@@ -583,11 +580,8 @@ public final class ContentCompiler {
                     }
                 }
             }
-            if (kind != null && value instanceof String text) {
-                String target = text.trim();
-                if (!target.isEmpty() && !target.contains("%") && !target.equalsIgnoreCase("clear") && !target.equalsIgnoreCase("current")) {
-                    references.add(new ContentReference(kind, target, source.path(), childPath, true));
-                }
+            if (kind != null) {
+                addReferenceValue(kind, value, childPath, source, references);
             }
             collectReferencesObject(value, childPath, source, references);
         }
@@ -602,11 +596,8 @@ public final class ContentCompiler {
                 String key = String.valueOf(entry.getKey());
                 String childPath = path + "." + key;
                 ContentKind kind = REFERENCE_KEYS.get(key);
-                if (kind != null && entry.getValue() instanceof String text) {
-                    String target = text.trim();
-                    if (!target.isEmpty() && !target.contains("%") && !target.equalsIgnoreCase("clear") && !target.equalsIgnoreCase("current")) {
-                        references.add(new ContentReference(kind, target, source.path(), childPath, true));
-                    }
+                if (kind != null) {
+                    addReferenceValue(kind, entry.getValue(), childPath, source, references);
                 }
                 collectReferencesObject(entry.getValue(), childPath, source, references);
             }
@@ -614,6 +605,28 @@ public final class ContentCompiler {
             for (int index = 0; index < list.size(); index++) {
                 collectReferencesObject(list.get(index), path + "[" + index + "]", source, references);
             }
+        }
+    }
+
+    private void addReferenceValue(ContentKind kind, Object value, String path, ContentSource source,
+                                   List<ContentReference> references) {
+        if (value instanceof String text) {
+            addSingleReference(kind, text, path, source, references);
+        } else if (value instanceof List<?> list) {
+            for (int index = 0; index < list.size(); index++) {
+                if (list.get(index) instanceof String text) {
+                    addSingleReference(kind, text, path + "[" + index + "]", source, references);
+                }
+            }
+        }
+    }
+
+    private void addSingleReference(ContentKind kind, String text, String path, ContentSource source,
+                                    List<ContentReference> references) {
+        String target = text.trim();
+        if (!target.isEmpty() && !target.contains("%")
+                && !target.equalsIgnoreCase("clear") && !target.equalsIgnoreCase("current")) {
+            references.add(new ContentReference(kind, target, source.path(), path, true));
         }
     }
 

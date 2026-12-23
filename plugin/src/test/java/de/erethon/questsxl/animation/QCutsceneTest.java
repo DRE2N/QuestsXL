@@ -2,6 +2,7 @@ package de.erethon.questsxl.animation;
 
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.junit.jupiter.api.Test;
 
 import java.lang.reflect.Proxy;
@@ -67,5 +68,24 @@ class QCutsceneTest {
         assertThrows(IllegalArgumentException.class, () -> scene.addSubtitle(25, 10, "Overlap"));
         assertThrows(IllegalArgumentException.class, () -> scene.addSubtitle(55, 10, "Too late"));
         assertThrows(IllegalStateException.class, () -> scene.removeKeyframe(1));
+    }
+
+    @Test
+    void anchoredKeyframesFollowTheAnchorAndSaveAsOffsets() {
+        YamlConfiguration config = new YamlConfiguration();
+        config.set("anchor", "test.anchor");
+        config.set("keyframes", java.util.List.of(
+                java.util.Map.of("tick", 0, "x", 1.0, "y", 2.0, "z", 3.0, "yaw", 0.0, "pitch", 0.0),
+                java.util.Map.of("tick", 20, "x", -1.0, "y", 0.0, "z", 10.0, "yaw", 90.0, "pitch", 0.0)));
+        QCutscene scene = new QCutscene("anchored");
+        scene.load(config, ref -> new Location(world, 100, 50, -200));
+
+        assertEquals(101, scene.sample(0).getX());
+        assertEquals(52, scene.sample(0).getY());
+        assertEquals(-197, scene.sample(0).getZ());
+        assertEquals(-190, scene.sample(20).getZ());
+        YamlConfiguration saved = scene.save();
+        assertEquals("test.anchor", saved.getString("anchor"));
+        assertEquals(10.0, ((Number) saved.getMapList("keyframes").get(1).get("z")).doubleValue());
     }
 }

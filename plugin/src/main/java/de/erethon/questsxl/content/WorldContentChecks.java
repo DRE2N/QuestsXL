@@ -36,7 +36,18 @@ final class WorldContentChecks {
                 case EVENT_CHAINS -> validateChains(content, events, chainMembers, diagnostics, references);
                 case INCIDENTS -> IncidentValidation.validate(content.document(), locations, (path, message) ->
                         diagnostics.add(ContentDiagnostic.error("QXL-INCIDENT", message, content.source(), path)));
-                case EVENT -> validateEvent(content, content.document(), "", profiles, diagnostics);
+                case EVENT -> {
+                    validateEvent(content, content.document(), "", profiles, diagnostics);
+                    validateCoordinates(content, content.document(), "", true, diagnostics);
+                }
+                case QUEST -> {
+                    if (content.source().id().equalsIgnoreCase("periodicQuests")) {
+                        validatePeriodicQuests(content, references, diagnostics);
+                    } else {
+                        validateCoordinates(content, content.document(), "", false, diagnostics);
+                    }
+                }
+                case INTERACTION -> validateCoordinates(content, content.document(), "", false, diagnostics);
                 default -> {}
             }
             if (content.source().kind() == ContentKind.INCIDENTS) {
@@ -44,10 +55,114 @@ final class WorldContentChecks {
                 if (recipes == null) continue;
                 for (String id : recipes.getKeys(false)) {
                     var event = recipes.getConfigurationSection(id + ".event");
-                    if (event != null) validateEvent(content, event, "recipes." + id + ".event.", profiles, diagnostics);
+                    if (event != null) {
+                        validateEvent(content, event, "recipes." + id + ".event.", profiles, diagnostics);
+                        validateCoordinates(content, event, "recipes." + id + ".event.", true, diagnostics);
+                    }
                 }
             }
         }
+    }
+
+    private static void validatePeriodicQuests(CompiledContent content, List<ContentReference> references,
+                                               List<ContentDiagnostic> diagnostics) {
+        ConfigurationSection doc = content.document();
+        for (String period : List.of("daily", "weekly")) {
+            ConfigurationSection section = doc.getConfigurationSection(period);
+            if (section == null) continue;
+            List<String> pool = section.getStringList("questPool");
+            for (int index = 0; index < pool.size(); index++) {
+                String questId = pool.get(index).trim();
+                if (!questId.isEmpty()) {
+                    references.add(new ContentReference(ContentKind.QUEST, questId, content.source().path(),
+                            period + ".questPool[" + index + "]", true));
+                }
+            }
+        }
+        for (String problem : de.erethon.questsxl.quest.ChronicleSettings.validate(doc.getConfigurationSection("chronicle"))) {
+            diagnostics.add(ContentDiagnostic.error("QXL-CHRONICLE", problem, content.source(), "chronicle"));
+        }
+    }
+
+    private static void validateCoordinates(CompiledContent content, ConfigurationSection root, String basePath,
+                                            boolean isEvent, List<ContentDiagnostic> diagnostics) {
+        double[] startCoords = isEvent ? readFiniteCoords(root.getConfigurationSection("startLocation")) : null;
+        double range = isEvent ? root.getDouble("range", 64.0) : 0.0;
+        scanCoordinateSections(content, root, basePath, startCoords, range, diagnostics);
+    }
+
+    private static void scanCoordinateSections(CompiledContent content, Object node, String path,
+                                               double[] startCoords, double range, List<ContentDiagnostic> diagnostics) {
+        if (node instanceof ConfigurationSection section) {
+            double[] coords = readFiniteCoords(section);
+            if (coords != null) {
+                checkCoordinateSanity(content, path, coords[0], coords[1], coords[2], startCoords, range, diagnostics);
+            }
+            for (String key : section.getKeys(false)) {
+                scanCoordinateSections(content, section.get(key), path.isEmpty() ? key : path + "." + key,
+                        startCoords, range, diagnostics);
+            }
+        } else if (node instanceof Map<?, ?> map) {
+            double[] coords = readFiniteCoords(map);
+            if (coords != null) {
+                checkCoordinateSanity(content, path, coords[0], coords[1], coords[2], startCoords, range, diagnostics);
+            }
+            for (Map.Entry<?, ?> entry : map.entrySet()) {
+                String key = String.valueOf(entry.getKey());
+                scanCoordinateSections(content, entry.getValue(), path.isEmpty() ? key : path + "." + key,
+                        startCoords, range, diagnostics);
+            }
+        } else if (node instanceof List<?> list) {
+            for (int index = 0; index < list.size(); index++) {
+                scanCoordinateSections(content, list.get(index), path + "[" + index + "]",
+                        startCoords, range, diagnostics);
+            }
+        }
+    }
+
+    private static void checkCoordinateSanity(CompiledContent content, String path, double x, double y, double z,
+                                              double[] startCoords, double range, List<ContentDiagnostic> diagnostics) {
+        // Legacy discoveries use (3000, 1000, 3000) and similar multiples of 1000.
+        if ((x == z && y == 1000.0 && x % 1000 == 0) || Math.abs(x) == 9999.0 || Math.abs(z) == 9999.0) {
+            diagnostics.add(ContentDiagnostic.error("QXL-PLACEHOLDER-COORDINATES",
+                    "Placeholder coordinates (" + x + ", " + y + ", " + z + ") must be replaced with a real location or {ref: ...}.",
+                    content.source(), path));
+            return;
+        }
+        // Erethon overworld dimension type in erethon-biomes: min_y -64, height 1088.
+        if (y < -64.0 || y >= 1024.0) {
+            diagnostics.add(ContentDiagnostic.error("QXL-INVALID-COORDINATES",
+                    "Y coordinate " + y + " is outside Erethon bounds [-64, 1024).",
+                    content.source(), path));
+            return;
+        }
+        if (startCoords != null && !path.endsWith("startLocation")) {
+            double maxDistance = Math.max(range * 4.0, 256.0);
+            double distance = Math.hypot(x - startCoords[0], z - startCoords[2]);
+            if (distance > maxDistance) {
+                diagnostics.add(ContentDiagnostic.warning("QXL-LOCATION-OUT-OF-RANGE",
+                        "Location (" + x + ", " + y + ", " + z + ") is " + Math.round(distance)
+                                + "m from event startLocation (threshold " + Math.round(maxDistance) + "m).",
+                        content.source(), path));
+            }
+        }
+    }
+
+    private static double[] readFiniteCoords(ConfigurationSection section) {
+        if (section == null || !section.contains("x") || !section.contains("y") || !section.contains("z")) return null;
+        return parseCoords(section.get("x"), section.get("y"), section.get("z"));
+    }
+
+    private static double[] readFiniteCoords(Map<?, ?> map) {
+        if (map == null || !map.containsKey("x") || !map.containsKey("y") || !map.containsKey("z")) return null;
+        return parseCoords(map.get("x"), map.get("y"), map.get("z"));
+    }
+
+    private static double[] parseCoords(Object rawX, Object rawY, Object rawZ) {
+        if (!(rawX instanceof Number nx) || !(rawY instanceof Number ny) || !(rawZ instanceof Number nz)) return null;
+        double x = nx.doubleValue(), y = ny.doubleValue(), z = nz.doubleValue();
+        if (!Double.isFinite(x) || !Double.isFinite(y) || !Double.isFinite(z)) return null;
+        return new double[]{x, y, z};
     }
 
     private static void validateChains(CompiledContent content, Set<String> events, Set<String> membership,

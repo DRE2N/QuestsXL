@@ -24,4 +24,16 @@ class TutorialListenerTest {
         assertEquals(60043.5, TutorialListener.checkpointZ(60070));
         assertEquals(60077.5, TutorialListener.checkpointZ(60200));
     }
+
+    @Test
+    void movingTheAnchorMovesTheIsland() {
+        try {
+            TutorialListener.setAnchor("Erethon", -70000.5, 120, 30000.5);
+            assertTrue(TutorialListener.isInside("Erethon", -70000, 30050));
+            assertFalse(TutorialListener.isInside("Erethon", 60000, 60000));
+            assertEquals(30016.5, TutorialListener.checkpointZ(30038));
+        } finally {
+            TutorialListener.setAnchor(null, 0, 0, 0);
+        }
+    }
 }

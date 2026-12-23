@@ -74,14 +74,27 @@ public class QxlAssetCatalogService {
         result.put("factionsBuildingTags", safeAssets("factions.buildingTags", this::factionsBuildingTags, catalogWarnings));
         result.put("factionsMinecraftTags", safeAssets("factions.minecraftTags", this::factionsMinecraftTags, catalogWarnings));
         result.put("factionsAttributes", safeAssets("factions.attributes", this::factionsAttributes, catalogWarnings));
+        result.put("factionsRegions", safeAssets("factions.regions", this::factionsRegions, catalogWarnings));
+        result.put("factionsAlliances", safeAssets("factions.alliances", this::factionsAlliances, catalogWarnings));
+        result.put("factionsMetas", safeAssets("factions.metas", this::factionsMetas, catalogWarnings));
+        result.put("hecateTrials", safeAssets("hecate.trials", this::hecateTrials, catalogWarnings));
+        result.put("hecateMasteries", safeAssets("hecate.masteries", this::hecateMasteries, catalogWarnings));
+        result.put("qxlWorldPoints", safeAssets("qxl.worldPoints", this::qxlWorldPoints, catalogWarnings));
+        result.put("qxlExplorationSets", safeAssets("qxl.explorationSets", this::qxlExplorationSets, catalogWarnings));
+        result.put("qxlEventChains", safeAssets("qxl.eventChains", this::qxlEventChains, catalogWarnings));
         Map<String, Object> sources = new LinkedHashMap<>();
         Map.ofEntries(Map.entry("qxl.quests", "quests"), Map.entry("qxl.events", "events"),
                 Map.entry("qxl.dialogues", "dialogues"), Map.entry("qxl.locations", "namedLocations"),
-                Map.entry("qxl.blocks", "blocks"), Map.entry("aether.mobs", "mobs"),
+                Map.entry("qxl.blocks", "blocks"), Map.entry("qxl.worldPoints", "qxlWorldPoints"),
+                Map.entry("qxl.explorationSets", "qxlExplorationSets"), Map.entry("qxl.eventChains", "qxlEventChains"),
+                Map.entry("aether.mobs", "mobs"),
                 Map.entry("hephaestus.items", "items"), Map.entry("hephaestus.shops", "hephaestusShops"),
                 Map.entry("spellbook.spells", "spellbookSpells"), Map.entry("spellbook.traits", "spellbookTraits"),
                 Map.entry("spellbook.effects", "spellbookEffects"), Map.entry("hecate.classes", "hecateClasses"),
-                Map.entry("hecate.traitlines", "hecateTraitlines"), Map.entry("bukkit.worlds", "worlds"),
+                Map.entry("hecate.traitlines", "hecateTraitlines"), Map.entry("hecate.trials", "hecateTrials"),
+                Map.entry("hecate.masteries", "hecateMasteries"), Map.entry("factions.regions", "factionsRegions"),
+                Map.entry("factions.alliances", "factionsAlliances"), Map.entry("factions.metas", "factionsMetas"),
+                Map.entry("bukkit.worlds", "worlds"),
                 Map.entry("bukkit.materials", "materials"), Map.entry("bukkit.entityTypes", "entityTypes"))
                 .forEach((name, key) -> sources.put(name, result.get(key)));
         de.erethon.questsxl.common.doc.AuthoringAssets.sources().forEach((name, provider) -> {
@@ -675,6 +688,97 @@ public class QxlAssetCatalogService {
 
     private static String identifierString(Identifier identifier) {
         return identifier == null ? "" : identifier.toString();
+    }
+
+    private Path pluginDataRoot(String pluginName) {
+        Plugin plugin = Bukkit.getPluginManager().getPlugin(pluginName);
+        return (plugin == null ? new java.io.File("plugins", pluginName) : plugin.getDataFolder()).toPath();
+    }
+
+    public List<Map<String, Object>> factionsRegions() {
+        Path root = pluginDataRoot("Factions").resolve("regions");
+        if (!Files.exists(root)) return List.of();
+        List<Map<String, Object>> result = new ArrayList<>();
+        try (var stream = Files.walk(root)) {
+            stream.filter(Files::isRegularFile)
+                    .filter(p -> p.getFileName().toString().endsWith(".yml"))
+                    .forEach(path -> {
+                        YamlConfiguration cfg = YamlConfiguration.loadConfiguration(path.toFile());
+                        String rel = root.relativize(path).toString().replace('\\', '/').replaceFirst("\\.yml$", "");
+                        String name = cfg.getString("name", rel);
+                        String type = cfg.getString("type", "");
+                        int chunks = cfg.getStringList("chunks").size();
+                        Map<String, Object> dto = new LinkedHashMap<>();
+                        dto.put("id", rel);
+                        dto.put("label", name + (type.isBlank() ? "" : " (" + type + ")"));
+                        dto.put("name", name);
+                        dto.put("type", type);
+                        dto.put("chunks", chunks);
+                        result.add(dto);
+                    });
+        } catch (IOException ignored) {
+        }
+        return sortedUniqueById(result);
+    }
+
+    public List<Map<String, Object>> factionsAlliances() {
+        return fileAssets("Factions", "alliances");
+    }
+
+    public List<Map<String, Object>> factionsMetas() {
+        return keyedYamlAssets(pluginDataRoot("Factions").resolve("war/metas.yml"), "metas");
+    }
+
+    public List<Map<String, Object>> hecateTrials() {
+        return keyedYamlAssets(pluginDataRoot("Hecate").resolve("trials.yml"), "trials");
+    }
+
+    public List<Map<String, Object>> hecateMasteries() {
+        return keyedYamlAssets(pluginDataRoot("Hecate").resolve("masteries.yml"), "masteries");
+    }
+
+    public List<Map<String, Object>> qxlWorldPoints() {
+        Path file = pluginDataRoot("QuestsXL").resolve("worldPoints.yml");
+        if (!Files.exists(file)) return List.of();
+        YamlConfiguration cfg = YamlConfiguration.loadConfiguration(file.toFile());
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (String kind : List.of("watchtowers", "courses")) {
+            var sec = cfg.getConfigurationSection(kind);
+            if (sec == null) continue;
+            for (String id : sec.getKeys(false)) {
+                result.add(Map.of("id", kind + ":" + id, "label", kind + " " + id));
+            }
+        }
+        return sortedUniqueById(result);
+    }
+
+    public List<Map<String, Object>> qxlExplorationSets() {
+        Path file = de.erethon.questsxl.QuestsXL.EXPLORATION_SETS != null
+                ? de.erethon.questsxl.QuestsXL.EXPLORATION_SETS.toPath()
+                : pluginDataRoot("QuestsXL").resolve("explorationSets.yml");
+        if (!Files.exists(file)) return List.of();
+        YamlConfiguration cfg = YamlConfiguration.loadConfiguration(file.toFile());
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (String line : cfg.getStringList("sets")) {
+            String trimmed = line == null ? "" : line.trim();
+            int sp = trimmed.indexOf(' ');
+            int eq = trimmed.indexOf('=');
+            String id = (sp >= 0 && (eq < 0 || sp < eq)) ? trimmed.substring(0, sp) : trimmed;
+            if (!id.isBlank()) {
+                result.add(Map.of("id", id, "label", id));
+            }
+        }
+        return sortedUniqueById(result);
+    }
+
+    public List<Map<String, Object>> qxlEventChains() {
+        Path file = pluginDataRoot("QuestsXL").resolve("eventChains.yml");
+        if (!Files.exists(file)) return List.of();
+        YamlConfiguration cfg = YamlConfiguration.loadConfiguration(file.toFile());
+        return cfg.getKeys(false).stream()
+                .sorted()
+                .map(id -> Map.<String, Object>of("id", id, "label", id))
+                .toList();
     }
 
     private List<Map<String, Object>> safeAssets(String source, Supplier<List<Map<String, Object>>> supplier, List<Map<String, Object>> catalogWarnings) {

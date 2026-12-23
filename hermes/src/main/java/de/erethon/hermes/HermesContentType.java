@@ -60,6 +60,8 @@ public enum HermesContentType {
     FACTIONS_CHARTERS("factionsCharters", "Town Charters", false, () -> pluginDataFolder("Factions", "war/charters.yml")),
     FACTIONS_QUARTER("factionsQuarter", "Capital Quarter", false, () -> pluginDataFolder("Factions", "war/quarter.yml")),
     FACTIONS_HOME("factionsHome", "Hearth & Residents", false, () -> pluginDataFolder("Factions", "home/home.yml")),
+    FACTIONS_TITLES("factionsTitles", "Faction Titles", false, () -> pluginDataFolder("Factions", "titles.yml")),
+    FACTIONS_HUNGER("factionsHunger", "Hunger", false, () -> pluginDataFolder("Factions", "hunger.yml")),
     DAEDALUS_MODELS("daedalusModels", "Models", true, () -> pluginDataFolder("Daedalus", "models")),
     TRANSLATIONS("translations", "Translations", false, () -> new File("plugins"));
 
@@ -108,7 +110,7 @@ public enum HermesContentType {
                     HEPHAESTUS_JOB_RECIPES, HEPHAESTUS_SHOPS, HEPHAESTUS_COSMETICS, HEPHAESTUS_SILK_DROPS -> "Hephaestus";
             case HECATE_CLASSES, HECATE_TRAITLINES, HECATE_COMBAT, HECATE_MASTERIES, HECATE_TRIALS, HECATE_TRAVEL_LOOKS -> "Hecate";
             case SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> "Spellbook";
-            case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS, FACTIONS_PALETTES, FACTIONS_WAR_UPGRADES, FACTIONS_LOGISTICS, FACTIONS_CAMPAIGN, FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME -> "Factions";
+            case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS, FACTIONS_PALETTES, FACTIONS_WAR_UPGRADES, FACTIONS_LOGISTICS, FACTIONS_CAMPAIGN, FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME, FACTIONS_TITLES, FACTIONS_HUNGER -> "Factions";
             case DAEDALUS_MODELS -> "Daedalus";
             case BALANCE_PROFILES, TRANSLATIONS -> "";
         };
@@ -162,6 +164,8 @@ public enum HermesContentType {
             case FACTIONS_CHARTERS -> "war/charters.yml";
             case FACTIONS_QUARTER -> "war/quarter.yml";
             case FACTIONS_HOME -> "home/home.yml";
+            case FACTIONS_TITLES -> "titles.yml";
+            case FACTIONS_HUNGER -> "hunger.yml";
             case FACTIONS_EDICTS -> "war/edicts.yml";
             case FACTIONS_POPULATION -> "war/population.yml";
             case DAEDALUS_MODELS -> "models/" + normalized;

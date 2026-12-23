@@ -81,6 +81,7 @@ public class InstancePersistence {
         InstanceTemplate template = new InstanceTemplate(templateId, world, new BoundingBox(
                 data.minX, data.minY, data.minZ, data.maxX, data.maxY, data.maxZ));
         template.setRentable(data.rentable);
+        template.setEntitiesOnly(data.entitiesOnly);
         if (data.blockData != null && data.blockData.length > 0) {
             template.getBaseBlocks().putAll(InstanceBlockCapture.deserializeBlockData(data.blockData));
         }
@@ -125,6 +126,7 @@ public class InstancePersistence {
         byte[] blockData = InstanceBlockCapture.serializeBlockData(new HashMap<>(template.getBaseBlocks()));
         byte[] blockEntities = InstanceBlockCapture.serializeBlockEntities(new HashMap<>(template.getBaseBlockEntities()));
         boolean rentable = template.isRentable();
+        boolean entitiesOnly = template.isEntitiesOnly();
         return CompletableFuture.runAsync(() -> {
                 dao.upsertTemplate(
                         template.getId(),
@@ -137,7 +139,8 @@ public class InstancePersistence {
                         (int) bounds.getMaxZ(),
                         blockData,
                         blockEntities,
-                        rentable
+                        rentable,
+                        entitiesOnly
                 );
 
                 // Store chunk coverage for apartment auto-load

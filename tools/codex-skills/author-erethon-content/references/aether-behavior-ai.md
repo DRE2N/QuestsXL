@@ -1,12 +1,6 @@
 # Aether behavior AI
 
-Use the current Aether checkout at `C:\Users\malte\IdeaProjects\Aether` as technical authority.
-
-Read:
-
-- `docs\behavior-ai-examples.md`
-- the Advanced Behavior AI section of `docs\npc-configuration.md`
-- `src\main\java\de\erethon\aether\ai\behavior\BehaviorLoader.java`
+Use the current Aether checkout at `sources/Aether` as technical authority, especially `src/main/java/de/erethon/aether/ai/behavior/BehaviorLoader.java`.
 
 The source loader wins when generated or copied documentation disagrees.
 
@@ -33,7 +27,7 @@ Do not add a state machine merely for format consistency. It should create an ob
 2. Use `goalProfiles` when states intentionally change movement or combat style.
 3. Add `minStateTicks`, cooldowns, or one-way health thresholds so transitions cannot thrash.
 4. Use only conditions and actions parsed by the current `BehaviorLoader`.
-5. Verify every `cast_spell` ID in the production Spellbook content or current registered library.
+5. Verify every `cast_spell` ID in `server/plugins/Spellbook/spells`.
 6. Avoid duplicating the same spell in legacy `spells` triggers and behavior actions unless both triggers are deliberate.
 7. Account for execution order: targeting, goal profiles, and approach movement run before goals; casts, retreat movement, and look actions run afterward.
 8. Keep high-frequency `onTick` actions cheap. `tickInterval: 2` is the normal default; increase it when immediate reactions are unnecessary.
@@ -42,8 +36,7 @@ Do not add a state machine merely for format consistency. It should create an ob
 
 ## Validation
 
-Hermes validation catches YAML/content-type problems but may not prove runtime behavior. After applying drafts locally:
+Hermes validation catches YAML/attribute/rank/breakbar issues but cannot prove runtime AI behavior. After applying changes locally (`.\erethon.bat reloadAether` or `.\erethon.bat reloadImageServer`):
 
-- start the skill-managed Papyrus server when needed;
-- inspect Aether startup diagnostics for unsupported behavior rows, profiles, spells, or states;
+- inspect `server/logs/latest.log` for unsupported behavior rows, profiles, spells, or states;
 - test phase transitions, target acquisition, movement ownership, cleanup, and spell cadence in-game for bosses and elites.

@@ -2,26 +2,19 @@
 
 ## QXL documentation
 
-Use the checkout at `C:\Users\malte\IdeaProjects\QuestsXL`.
+Use the checkout at `sources/QuestsXL`.
 
-- Prefer the local Hermes authoring manifest when it is available.
-- Start with `docs\agent-onboarding.md` for the content lifecycle, file layout, syntax, variables, stages, and authoring patterns.
-- Search both the repository docs and `C:\Dev\Erethon\plugins\docs\qxl` by component ID.
-- Inspect the registered implementation when documentation and validation disagree. Registrations live in `plugin\src\main\java\de\erethon\questsxl\common\QRegistries.java`.
-- Read `references\lore-and-local-docs.md` before lore, NPC, or Aether authoring.
-
-Useful searches:
-
-```powershell
-rg -n "^## |component_id|parameter_name" docs plugin\src\main\java\de\erethon\questsxl
-rg -n "existing_id_or_lore_term" C:\Dev\Erethon\plugins\docs C:\Dev\Erethon\plugins
-```
+- Prefer the local Hermes authoring manifest (`GET http://127.0.0.1:8081/api/authoring/manifest`) when available.
+- Start with `sources/QuestsXL/docs/agent-onboarding.md` for lifecycle, file layout, syntax, variables, stages, and authoring patterns.
+- Search `sources/QuestsXL/docs` and `server/plugins/docs` by component ID.
+- Inspect the registered implementation in `sources/QuestsXL/plugin/src/main/java/de/erethon/questsxl/common/QRegistries.java` when documentation and validation disagree.
+- Read [lore-and-local-docs.md](lore-and-local-docs.md) before lore, NPC, or Aether authoring.
 
 ## Primary content locations
 
-Use `C:\Dev\Erethon\.codex\erethon-dev` as the production-backed source checkout for content authoring. Synchronize it from the `dev` branch with `scripts\Sync-ErethonProductionContent.ps1`. Treat `C:\Dev\Erethon\plugins` as the applied local runtime copy.
+All content lives under `server/plugins/`:
 
-| Content | Local path below the plugin root |
+| Content | Path below `server/plugins/` |
 |---|---|
 | Quests | `QuestsXL\quests` |
 | Events | `QuestsXL\events` |
@@ -29,52 +22,52 @@ Use `C:\Dev\Erethon\.codex\erethon-dev` as the production-backed source checkout
 | Interactions | `QuestsXL\interactions` |
 | Macros | `QuestsXL\macros` |
 | Named locations | `QuestsXL\locations.yml` |
-| Incident recipes and site tags | `QuestsXL\incidents.yml` |
+| Incident recipes & site tags | `QuestsXL\incidents.yml` |
 | Event chains | `QuestsXL\eventChains.yml` |
 | Participation profiles | `QuestsXL\participationProfiles.yml` |
+| Periodic quests & Chronicle | `QuestsXL\periodicQuests.yml` |
+| Watchtowers & courses | `QuestsXL\worldPoints.yml` |
 | Aether mobs | `Aether\creatures` |
 | Hephaestus items | `Hephaestus\items` |
-
-Do not assume that the development fixture data is current production canon.
+| Hecate masteries & trials | `Hecate\masteries.yml`, `Hecate\trials.yml` |
+| Factions war & metas | `Factions\war\*.yml` |
 
 ## Aether implementation source
 
-For combat-mob behavior, use `C:\Users\malte\IdeaProjects\Aether` rather than copied production docs as the current implementation source. Read `references\aether-behavior-ai.md` before creating or revising bosses, elites, or other stateful combat mobs.
+For combat-mob behavior, use `sources/Aether` as the current implementation source. Read [aether-behavior-ai.md](aether-behavior-ai.md) before creating or revising bosses, elites, or stateful combat mobs.
 
-## Named QLocations
+## Named QLocations & world coordinates
 
-Named locations are stored in `QuestsXL\locations.yml` and exposed by local Hermes. Read `GET /api/locations` before choosing or creating an ID.
+Use `.\tools\world-query.bat` to inspect real terrain, walkable floors, placed blocks, and entities in `worlds/Erethon/dimensions/minecraft/overworld` before authoring coordinates.
+
+Named locations are stored in `server/plugins/QuestsXL/locations.yml` and exposed by local Hermes (`GET /api/locations`).
 
 - Use `event.<event-id>.center` for an event center.
 - Use `event.<event-id>.<descriptive-name>` for other event-local points.
 - Add a concise description explaining the location's gameplay purpose.
-- Use `{ref: <id>}` wherever a QLocation is accepted. Optional x/y/z values are offsets.
-- Do not invent final coordinates. Create the reference and let an in-game editor capture it with `/q event <event-id> location set <name>` or `/q location set <id>`.
-- Keep `locations.yml` in the same authored Git change as its consuming events or quests. In-game and Hermes edits save the file immediately and queue it for Hermes Git export.
-- Legacy inline locations remain valid.
+- Use `{ref: <id>}` wherever a QLocation is accepted. Optional `x`/`y`/`z` values are offsets.
+- Never invent placeholder coordinates like `(1000, 1000, 1000)` or `(9999, 1, 9999)`. Either ground coordinates with `tools/world-query.bat` or create a named location reference to be captured in-game with `/q location set <id>`.
+- Keep `locations.yml` in the same change as its consuming events or quests.
 
 ## Regional events
 
-- Declare every chain step's success and failure targets in `eventChains.yml`. Use `reset` for terminal outcomes. Remove old `start_event` actions and event-state conditions that existed only to advance the chain.
-- Point `participationProfile` at a shared profile. Supported signals include qualifying mob kills and block interactions. Remove matching scripted participation awards to avoid double credit.
-- Use `incidentSite` for recipe location slots. Populate tags using existing named locations or `/qxl incident capture <tag> <name>`. Include both the recipe and its locations in a validation bundle.
+- Declare every chain step's success and failure targets in `eventChains.yml`. Use `reset` for terminal outcomes.
+- Point `participationProfile` at a shared profile in `participationProfiles.yml`. Remove matching scripted participation awards to avoid double credit.
+- Use `incidentSite` for recipe location slots. Populate tags using existing named locations.
 - Mark a stage `validateSpawnBudget: true` when its required kills are supplied by direct, fixed `spawn_mob` actions in that stage's `onStart`.
-- Use `/qxl incident preview <recipe> <seed> [center]` and `/qxl incident test <recipe> <seed> [center]` to verify placement. Use `/qxl event <id> trace`, `complete`, `fail`, or `stage <number>` for progress and outcome checks.
-- Keep generated `event-chain-state.yml` and `event-runs.tsv` out of authoring bundles. Validate root configuration files through the standalone compiler.
+- Keep generated `event-chain-state.yml` and `event-runs.tsv` out of authoring bundles.
 
 ## Standalone QXL validation
 
-Run from the QXL repository:
+Run from `sources/QuestsXL`:
 
 ```powershell
-.\gradlew.bat :plugin:validateQxlContent `
-  -PqxlContentDir=C:\path\to\plugins\QuestsXL `
-  -PqxlValidationJson=C:\path\to\qxl-validation.json
+.\gradlew.bat --offline :plugin:validateQxlContent `
+  "-PqxlContentDir=C:\Dev\Erethon-Workspace\server\plugins\QuestsXL" `
+  "-PqxlValidationJson=C:\Dev\Erethon-Workspace\build\qxl-validation.json"
 ```
 
-The task returns a non-zero exit code when error diagnostics exist. Its JSON file is the preferred repair input.
-
-This validator is side-effect-free, but it is QXL-focused. Without a running plugin context, some external item, mob, world, and registry checks may be unavailable. Record that boundary.
+The task returns a non-zero exit code when error diagnostics exist. It checks YAML syntax, component types/scopes, stage links, event chains, incidents, spawn budgets, placeholder/out-of-bounds coordinates, out-of-range event locations, and `periodicQuests.yml` `questPool` references.
 
 ## Bundle shape for local Hermes
 
@@ -95,4 +88,4 @@ This validator is side-effect-free, but it is QXL-focused. Without a running plu
 }
 ```
 
-Supported type IDs are returned by the local authoring manifest. Do not guess them.
+Supported type IDs are returned by `GET /api/authoring/manifest`. Do not guess them.

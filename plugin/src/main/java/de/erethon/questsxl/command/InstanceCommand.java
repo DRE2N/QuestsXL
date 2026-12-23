@@ -21,7 +21,7 @@ import java.util.List;
  * Usage:
  * /qxl instance pos1 - Sets first corner of selection
  * /qxl instance pos2 - Sets second corner of selection
- * /qxl instance create <id> - Creates a template from selection
+ * /qxl instance create <id> [entities] - Creates a template from selection, "entities" keeps the blocks shared
  * /qxl instance enter <templateId> - Enters an instance
  * /qxl instance leave - Leaves current instance
  * /qxl instance reset - Resets current instance to template state
@@ -114,7 +114,7 @@ public class InstanceCommand extends ECommand {
 
     private void handleCreate(String[] args, Player player, InstanceManager manager) {
         if (args.length < 3) {
-            MessageUtil.sendMessage(player, QuestsXL.ERROR + "Usage: /qxl instance create <id>");
+            MessageUtil.sendMessage(player, QuestsXL.ERROR + "Usage: /qxl instance create <id> [entities]");
             return;
         }
 
@@ -148,10 +148,16 @@ public class InstanceCommand extends ECommand {
                 Math.max(pos1.getBlockZ(), pos2.getBlockZ())
         );
 
+        boolean entitiesOnly = args.length > 3 && args[3].equalsIgnoreCase("entities");
         try {
-            InstanceTemplate template = manager.createTemplate(templateId, pos1.getWorld(), bounds);
-            MessageUtil.sendMessage(player, "&aCreated template '&e" + templateId + "&a' with " +
-                    template.getBaseBlocks().size() + " blocks captured.");
+            InstanceTemplate template = manager.createTemplate(templateId, pos1.getWorld(), bounds, entitiesOnly);
+            if (entitiesOnly) {
+                MessageUtil.sendMessage(player, "&aCreated entities-only template '&e" + templateId
+                        + "&a'. Blocks stay in the world, only players and their mobs are instanced.");
+            } else {
+                MessageUtil.sendMessage(player, "&aCreated template '&e" + templateId + "&a' with " +
+                        template.getBaseBlocks().size() + " blocks captured.");
+            }
             MessageUtil.sendMessage(player, "&7Template will be auto-saved to database.");
 
             // Clear selections after successful creation
@@ -285,7 +291,8 @@ public class InstanceCommand extends ECommand {
         MessageUtil.sendMessage(player, "&7Templates&8: &a" + templates.size());
         for (var template : templates) {
             String rentableStatus = template.isRentable() ? " &a[rentable]" : "";
-            MessageUtil.sendMessage(player, "  &8- &e" + template.getId() + " &7(" + template.getBaseBlocks().size() + " blocks)" + rentableStatus);
+            String content = template.isEntitiesOnly() ? "entities only" : template.getBaseBlocks().size() + " blocks";
+            MessageUtil.sendMessage(player, "  &8- &e" + template.getId() + " &7(" + content + ")" + rentableStatus);
         }
 
         MessageUtil.sendMessage(player, "&7Active Instances&8: &a" + instances.size());
@@ -469,6 +476,10 @@ public class InstanceCommand extends ECommand {
 
         if (args.length == 4) {
             String action = args[1].toLowerCase();
+
+            if (action.equals("create")) {
+                return "entities".startsWith(args[3].toLowerCase()) ? List.of("entities") : List.of();
+            }
 
             if (action.equals("rentable")) {
                 List<String> options = new ArrayList<>(List.of("true", "false"));

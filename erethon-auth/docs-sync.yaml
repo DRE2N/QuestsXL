@@ -1,0 +1,96 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: docs-releases}
+spec:
+  accessModes: [ReadWriteOnce]
+  resources: {requests: {storage: 2Gi}}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata: {name: docs-sync}
+spec:
+  schedule: "*/5 * * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 2
+  failedJobsHistoryLimit: 2
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 600
+      template:
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          securityContext: {fsGroup: 1000}
+          volumes:
+          - name: ssh
+            secret: {secretName: erethon-docs-reader, defaultMode: 0440}
+          - name: work
+            emptyDir: {}
+          - name: releases
+            persistentVolumeClaim: {claimName: docs-releases}
+          initContainers:
+          - name: fetch
+            image: node:22-bookworm
+            securityContext: {runAsUser: 1000, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+            command: [sh, -ec]
+            args:
+            - |
+              cp /ssh/reader /tmp/reader
+              chmod 600 /tmp/reader
+              export GIT_SSH_COMMAND="ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=/ssh/known_hosts -i /tmp/reader"
+              repo=git@github.com:DRE2N/erethon-docs.git
+              ref=$(git ls-remote --exit-code "$repo" refs/heads/master)
+              sha=$(echo "$ref" | cut -f1)
+              if [ "$(readlink /site/current || true)" = "$sha" ]; then echo "Current $sha"; exit 0; fi
+              git clone -q --depth 1 --branch master "$repo" /work/src
+              git -C /work/src rev-parse HEAD > /work/sha
+            volumeMounts:
+            - {name: ssh, mountPath: /ssh, readOnly: true}
+            - {name: work, mountPath: /work}
+            - {name: releases, mountPath: /site, readOnly: true}
+          containers:
+          - name: build
+            image: node:22-bookworm
+            securityContext: {runAsUser: 1000, allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+            resources: {limits: {cpu: "2", memory: 2Gi}}
+            env:
+            - {name: ASTRO_TELEMETRY_DISABLED, value: "1"}
+            command: [bash, -ec]
+            args:
+            - |
+              test -f /work/sha || exit 0
+              sha=$(cat /work/sha)
+              cd /work/src
+              npm ci --legacy-peer-deps --no-audit --no-fund
+              npm run build
+              test -s dist/index.html
+              test -d dist/_astro
+              test -z "$(find dist -type l -print -quit)"
+              cd /site
+              if ! test -d "$sha"; then
+                tmp=$(mktemp -d)
+                cp -R /work/src/dist/. "$tmp/"
+                chmod -R a+rX "$tmp"
+                mv -T "$tmp" "$sha"
+              fi
+              ln -s "$sha" "next-$$"
+              mv -Tf "next-$$" current
+              echo "Published $sha"
+              find . -maxdepth 1 -regextype posix-extended -type d -regex './[0-9a-f]{40}' ! -name "$sha" -mtime +3 -exec rm -rf -- {} +
+            volumeMounts:
+            - {name: work, mountPath: /work}
+            - {name: releases, mountPath: /site}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: docs-nginx}
+data:
+  default.conf: |
+    server {
+      listen 80;
+      absolute_redirect off;
+      root /site/current;
+      location / { try_files $uri $uri/ =404; }
+      error_page 404 /404.html;
+    }

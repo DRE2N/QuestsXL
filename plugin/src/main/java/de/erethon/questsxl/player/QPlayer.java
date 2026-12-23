@@ -355,6 +355,18 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     }
 
     // Removes a quest without completing it
+    /**
+     * Drops the quest from this character's active and completed quests, as if it had never been started.
+     * Returns false when there was nothing to reset.
+     */
+    public boolean resetQuest(@NotNull QQuest quest) {
+        ActiveQuest active = getActiveQuest(quest);
+        if (active != null) endQuest(active, null);
+        boolean wasCompleted = completedQuests.remove(quest) != null;
+        plugin.getDatabaseManager().resetQuest(characterId, quest);
+        return active != null || wasCompleted;
+    }
+
     public void removeQuest(QQuest quest) {
         ActiveQuest toRemove = getActiveQuest(quest);
         if (toRemove != null) {
