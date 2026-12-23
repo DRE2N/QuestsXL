@@ -507,7 +507,7 @@ public class QxlAssetCatalogService {
     }
 
     public List<Map<String, Object>> factionsResources() {
-        return Arrays.stream(Resource.values())
+        return Resource.active().stream()
                 .map(Resource::getId)
                 .sorted()
                 .map(id -> Map.<String, Object>of("id", id, "label", id))
@@ -595,7 +595,7 @@ public class QxlAssetCatalogService {
                 "housing_patrician",
                 "housing_noblemen"
         ));
-        for (Resource resource : Resource.values()) {
+        for (Resource resource : Resource.active()) {
             attributes.add(resource.getId() + "_production");
             attributes.add(resource.getId() + "_storage");
             attributes.add(resource.getId() + "_consumption");

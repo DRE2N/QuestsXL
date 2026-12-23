@@ -2,12 +2,9 @@ import { useMemo, useState } from 'react';
 import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Tabs, Text, Title, TextInput } from '@mantine/core';
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
+import { RESOURCES, resourceProblem } from './factionsResources';
 
 type Data = Record<string, any>;
-
-const RESOURCES = ['GRAIN', 'FRUIT', 'VEGETABLES', 'FISH', 'COWS', 'PIGS', 'SHEEP', 'CHICKENS', 'BREAD', 'MEAT', 'CHEESE', 'BEER', 'WINE',
-  'IRON', 'COPPER', 'WAX', 'BARRELS', 'GOLD', 'COAL', 'STONE', 'WOOD', 'TOOLS', 'CLOTH', 'LEATHER', 'SILK', 'SPICES', 'SALT', 'JEWELRY',
-  'FURNITURE', 'BRICKS', 'GLASS', 'BOOKS', 'PAPER', 'INK', 'CANDLES', 'MITHRIL', 'HORSES', 'SIEGE_EQUIPMENT', 'WEAPONS', 'ARMOR'];
 
 const ATTRIBUTES: Record<string, string> = {
   tax_income: 'Tax income',
@@ -169,7 +166,8 @@ function validate(data: Data): string[] {
     const icon = String(entry.icon ?? 'PAPER').trim().toUpperCase().replace(/^MINECRAFT:/, '');
     if (!/^[A-Z0-9_]+$/.test(icon)) problems.push(`charters.${id}.icon: unknown material ${entry.icon}`);
     for (const [key, value] of Object.entries<any>(entry.production ?? {})) {
-      if (!RESOURCES.includes(key.toUpperCase())) problems.push(`charters.${id}.production: unknown resource ${key}`);
+      const problem = resourceProblem(key);
+      if (problem) problems.push(`charters.${id}.production: ${problem}`);
       const amount = Number(value);
       if (!(amount >= -0.9 && amount <= 2)) problems.push(`charters.${id}.production.${key} should be between -0.9 and 2.`);
     }

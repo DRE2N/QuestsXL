@@ -2,12 +2,9 @@ import { useMemo } from 'react';
 import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Tabs, Text, Title, TextInput } from '@mantine/core';
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
+import { RESOURCES, resourceProblem } from './factionsResources';
 
 type Data = Record<string, any>;
-
-const RESOURCES = ['GRAIN', 'FRUIT', 'VEGETABLES', 'FISH', 'COWS', 'PIGS', 'SHEEP', 'CHICKENS', 'BREAD', 'MEAT', 'CHEESE', 'BEER', 'WINE',
-  'IRON', 'COPPER', 'WAX', 'BARRELS', 'GOLD', 'COAL', 'STONE', 'WOOD', 'TOOLS', 'CLOTH', 'LEATHER', 'SILK', 'SPICES', 'SALT', 'JEWELRY',
-  'FURNITURE', 'BRICKS', 'GLASS', 'BOOKS', 'PAPER', 'INK', 'CANDLES', 'MITHRIL', 'HORSES', 'SIEGE_EQUIPMENT', 'WEAPONS', 'ARMOR'];
 
 /**
  * Editor for plugins/Factions/war/economy.yml: offline safety, territory upkeep, the member economy view and
@@ -191,7 +188,8 @@ function validate(data: Data): string[] {
     const used = new Set<string>();
     for (const [key, entry] of Object.entries<any>(deliveries)) {
       const where = `deliveries.${key}: `;
-      if (!RESOURCES.includes(key.toUpperCase())) problems.push(`${where}'${key}' is not a faction resource.`);
+      const problem = resourceProblem(key);
+      if (problem) problems.push(`${where}${problem}.`);
       if (!entry || typeof entry !== 'object') {
         problems.push(`${where}must be a section with item and itemsPerUnit.`);
         continue;

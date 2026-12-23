@@ -10,7 +10,10 @@ import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
 import de.erethon.questsxl.player.QPlayer;
 import net.minecraft.resources.Identifier;
+import org.bukkit.Material;
 import org.bukkit.NamespacedKey;
+import org.bukkit.block.data.Ageable;
+import org.bukkit.block.data.BlockData;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.BlockBreakEvent;
 
@@ -35,7 +38,7 @@ public class BreakBlockObjective extends QBaseObjective<BlockBreakEvent> {
     @QParamDoc(name = "block", description = "The Hephaestus ID(s) of the block(s) that need to be broken (comma-separated for multiple types).", required = true)
     private final Set<Identifier> blockIds = new HashSet<>();
 
-    @QParamDoc(name = "allowPlayerPlaced", description = "Whether blocks placed by players may count toward this objective.", def = "false")
+    @QParamDoc(name = "allowPlayerPlaced", description = "Whether blocks placed by players may count toward this objective. Fully grown crops always count, even if a player planted them.", def = "false")
     private boolean allowPlayerPlaced;
 
     @Override
@@ -58,7 +61,8 @@ public class BreakBlockObjective extends QBaseObjective<BlockBreakEvent> {
         if (blockIds.isEmpty()) {
             return;
         }
-        if (!allowPlayerPlaced && plugin.getPlayerPlacedBlockTracker().isPlayerPlaced(event.getBlock())) {
+        if (!allowPlayerPlaced && plugin.getPlayerPlacedBlockTracker().isPlayerPlaced(event.getBlock())
+                && !isRipeCrop(event.getBlock().getBlockData())) {
             return;
         }
 
@@ -79,6 +83,19 @@ public class BreakBlockObjective extends QBaseObjective<BlockBreakEvent> {
                     "goal", new QVariable(progressGoal)));
             checkCompletion(activeObjective, this, eventPlayer);
         }
+    }
+
+    /** Growing a crop takes the player's time, so a harvest is not a recycled block. */
+    private static boolean isRipeCrop(BlockData data) {
+        return data instanceof Ageable crop && isRipeCrop(data.getMaterial(), crop.getAge(), crop.getMaximumAge());
+    }
+
+    // For cacti, sugar cane or bamboo the age says nothing about ripeness, so those are not listed.
+    static boolean isRipeCrop(Material material, int age, int maximumAge) {
+        return switch (material) {
+            case WHEAT, CARROTS, POTATOES, BEETROOTS, NETHER_WART, COCOA, SWEET_BERRY_BUSH -> age >= maximumAge;
+            default -> false;
+        };
     }
 
     @Override
