@@ -816,3 +816,172 @@ body,
 .performanceGraph .msptLine {
   stroke: #ff922b;
 }
+
+.curveEditor {
+  display: grid;
+  grid-template-columns: 220px minmax(0, 1fr);
+  gap: 20px;
+}
+
+@media (max-width: 1000px) {
+  .curveEditor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+.curveTab {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  background: transparent;
+  color: #8b94a3;
+  text-align: left;
+  cursor: pointer;
+}
+
+.curveTab strong,
+.curveTab small {
+  display: block;
+}
+
+.curveTab strong {
+  color: #e5e7eb;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.curveTab small {
+  font-size: 12px;
+}
+
+.curveTab:hover {
+  background: rgba(255, 255, 255, 0.045);
+}
+
+.curveTab.active {
+  border-color: #338ced;
+  background: rgba(51, 140, 237, 0.12);
+}
+
+.curveTab.active svg {
+  color: #338ced;
+}
+
+.curveChart {
+  display: block;
+  width: 100%;
+  max-width: 900px;
+  border: 1px solid #252d39;
+  border-radius: 6px;
+  background: #0d1015;
+  user-select: none;
+}
+
+.curveChart text {
+  fill: #e5e7eb;
+  font-size: 12px;
+}
+
+.curveAxes line,
+.curveTooltip > line {
+  stroke: rgba(255, 255, 255, 0.08);
+}
+
+.curveTooltip > line {
+  stroke: rgba(255, 255, 255, 0.3);
+}
+
+.curveAxes text,
+.curveTooltip text.muted {
+  fill: #8b94a3;
+}
+
+.curveTooltip rect {
+  fill: #1a1f28;
+  stroke: #2f3846;
+}
+
+.curveTooltip circle {
+  stroke: #0d1015;
+  stroke-width: 2;
+}
+
+.curveLine,
+.curveBefore {
+  fill: none;
+  stroke-width: 2;
+  stroke-linejoin: round;
+}
+
+.curveBefore {
+  stroke: #8b94a3;
+  stroke-dasharray: 4 4;
+}
+
+.curveHandle {
+  cursor: ns-resize;
+  outline: none;
+  touch-action: none;
+}
+
+.curveHandle .dot,
+.curveHandle rect {
+  fill: #338ced;
+  stroke: #0d1015;
+  stroke-width: 2;
+}
+
+.curveHandle:hover .dot,
+.curveHandle:hover rect,
+.curveHandle:focus-visible .dot,
+.curveHandle:focus-visible rect,
+.curveHandle.active .dot,
+.curveHandle.active rect {
+  stroke: #fff;
+}
+
+.curveHandle.locked {
+  cursor: default;
+}
+
+.curveHandle.locked rect {
+  opacity: 0;
+}
+
+.curveHandle text {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.curveLegend {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #c9d0da;
+  font-size: 13px;
+}
+
+.curveLegend i {
+  width: 16px;
+  height: 2px;
+}
+
+.curveValues {
+  margin-top: 8px;
+  color: #8b94a3;
+  font-size: 13px;
+}
+
+.curveValues summary {
+  cursor: pointer;
+}
+
+.curveValues th,
+.curveValues td {
+  padding: 4px 16px 4px 0;
+  text-align: left;
+}

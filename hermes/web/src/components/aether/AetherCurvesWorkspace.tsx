@@ -3,14 +3,14 @@ import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, Scrol
 import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
+import { CurveComparison, StatCurveEditor } from '../fields/StatCurveEditor';
+import { MAX_LEVEL, attributeLabel, curveProblems, readCurve, setCurveInYaml } from '../../lib/statCurve';
 
 type Data = Record<string, any>;
 
 const CURVE_ATTRIBUTES = ['max_health', 'advantage_physical', 'advantage_magical', 'resistance_physical', 'resistance_magical'];
-const PREVIEW_LEVELS = [1, 5, 10, 15, 20];
 /** The curve's health is sized for about this many unmitigated Paladin base attacks. */
 const CURVE_BASE_ATTACKS = 12;
-const MAX_LEVEL = 20;
 
 /**
  * Editor for plugins/Aether/mob-attribute-curves.yml: level curves and mob ranks. Mirrors MobRanks.validate.
@@ -20,6 +20,7 @@ export function AetherCurvesWorkspace({ selectedPath, yaml, disabled, onYamlChan
   const data = parsed.data;
   const hints = validate(data);
   const [newRank, setNewRank] = useState('');
+  const [previewAttribute, setPreviewAttribute] = useState('max_health');
   const curves: Data = asRecord(data.attributeCurves);
   const ranks: Data = asRecord(data.ranks);
   const rankIds = Object.keys(ranks);
@@ -31,12 +32,7 @@ export function AetherCurvesWorkspace({ selectedPath, yaml, disabled, onYamlChan
     else doc.setIn(path, doc.createNode(value));
     onYamlChange(doc.toString());
   };
-  const curveValue = (attribute: string, level: number) => {
-    const curve = asRecord(curves[attribute]);
-    const base = Number(curve.base), growth = Number(curve.growth), exponent = Number(curve.exponent);
-    if (![base, growth, exponent].every(Number.isFinite)) return NaN;
-    return base * Math.pow(1 + growth * (Math.min(Math.max(level, 1), MAX_LEVEL) - 1), exponent);
-  };
+  const previewCurve = readCurve(curves[previewAttribute]);
   const multiplier = (rank: string, attribute: string) => {
     const value = asRecord(ranks[rank])[attribute];
     return typeof value === 'number' ? value : 1;
@@ -71,23 +67,7 @@ export function AetherCurvesWorkspace({ selectedPath, yaml, disabled, onYamlChan
                 <Paper p="md" withBorder className="slotBox">
                   <Stack gap="sm">
                     <Text fw={700}>Curves</Text>
-                    <Table>
-                      <Table.Thead><Table.Tr><Table.Th>Attribute</Table.Th><Table.Th>Base</Table.Th><Table.Th>Growth</Table.Th><Table.Th>Exponent</Table.Th><Table.Th>Level 1 → {MAX_LEVEL}</Table.Th></Table.Tr></Table.Thead>
-                      <Table.Tbody>
-                        {Object.keys(curves).map((attribute) => (
-                          <Table.Tr key={attribute}>
-                            <Table.Td><Text size="sm" ff="monospace">{attribute}</Text></Table.Td>
-                            {(['base', 'growth', 'exponent'] as const).map((key) => (
-                              <Table.Td key={key}>
-                                <NumberInput size="xs" value={Number(asRecord(curves[attribute])[key] ?? 0)} min={0} step={key === 'base' ? 0.1 : 0.005} decimalScale={4} disabled={disabled}
-                                  onChange={(value) => setIn(['attributeCurves', attribute, key], Number(value || 0))} />
-                              </Table.Td>
-                            ))}
-                            <Table.Td><Text size="sm">{fmt(curveValue(attribute, 1))} → {fmt(curveValue(attribute, MAX_LEVEL))}</Text></Table.Td>
-                          </Table.Tr>
-                        ))}
-                      </Table.Tbody>
-                    </Table>
+                    <StatCurveEditor curves={curves} disabled={disabled} onChange={(attribute, curve) => onYamlChange(setCurveInYaml(yaml, attribute, curve))} />
                   </Stack>
                 </Paper>
                 <Paper p="md" withBorder className="slotBox">
@@ -133,18 +113,13 @@ export function AetherCurvesWorkspace({ selectedPath, yaml, disabled, onYamlChan
                 </Paper>
                 <Paper p="md" withBorder className="slotBox">
                   <Stack gap="sm">
-                    <Text fw={700}>Health preview</Text>
-                    <Table>
-                      <Table.Thead><Table.Tr><Table.Th>Rank</Table.Th>{PREVIEW_LEVELS.map((level) => <Table.Th key={level}>Level {level}</Table.Th>)}</Table.Tr></Table.Thead>
-                      <Table.Tbody>
-                        {rankIds.map((rank) => (
-                          <Table.Tr key={rank}>
-                            <Table.Td>{rank}</Table.Td>
-                            {PREVIEW_LEVELS.map((level) => <Table.Td key={level}>{fmt(curveValue('max_health', level) * multiplier(rank, 'max_health'))}</Table.Td>)}
-                          </Table.Tr>
-                        ))}
-                      </Table.Tbody>
-                    </Table>
+                    <Group justify="space-between">
+                      <Text fw={700}>Rank preview</Text>
+                      <Select size="xs" aria-label="Stat to preview" allowDeselect={false} data={Object.keys(curves).map((attribute) => ({ value: attribute, label: attributeLabel(attribute) }))} value={previewAttribute} onChange={(value) => value && setPreviewAttribute(value)} />
+                    </Group>
+                    {previewCurve && rankIds.length > 0
+                      ? <CurveComparison name={attributeLabel(previewAttribute)} curve={previewCurve} series={rankIds.map((rank) => ({ label: rank, multiplier: multiplier(rank, previewAttribute) }))} />
+                      : <Text size="sm" c="dimmed">Add a rank and a valid curve to compare them.</Text>}
                   </Stack>
                 </Paper>
               </Stack>
@@ -162,17 +137,8 @@ export function AetherCurvesWorkspace({ selectedPath, yaml, disabled, onYamlChan
 function validate(data: Data): string[] {
   const hints: string[] = [];
   const curves = data.attributeCurves;
-  if (!curves || typeof curves !== 'object') hints.push('Expected an attributeCurves section.');
-  else {
-    for (const [attribute, raw] of Object.entries(curves)) {
-      const curve = asRecord(raw);
-      const values = ['base', 'growth', 'exponent'].map((key) => curve[key]);
-      if (!values.every((value) => typeof value === 'number' && Number.isFinite(value))
-          || curve.base < 0 || curve.growth < 0 || curve.exponent <= 0 || (attribute === 'max_health' && curve.base <= 0)) {
-        hints.push(`Invalid base, growth, or exponent for ${attribute}.`);
-      }
-    }
-  }
+  if (!curves) hints.push('Expected an attributeCurves section.');
+  hints.push(...curveProblems(curves));
   const ranks = data.ranks;
   if (ranks == null) {
     if (data.defaultRank != null) hints.push('defaultRank is set but there is no ranks section.');

@@ -149,7 +149,8 @@ public class PlayerListener extends AbstractListener {
             return;
         }
         InstancedArea activeInstance = plugin.getInstanceManager().getActiveInstance(qp);
-        if (activeInstance != null) {
+        // A cutscene camera may fly outside the instance, the player returns to their spot afterwards
+        if (activeInstance != null && !plugin.getAnimationManager().isPlaying(player)) {
             Location destination = event.getTo();
             var template = activeInstance.getTemplate();
             if (destination.getWorld() != template.getWorld()

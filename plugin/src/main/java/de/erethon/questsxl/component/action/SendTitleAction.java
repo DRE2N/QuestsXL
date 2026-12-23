@@ -25,7 +25,7 @@ import net.kyori.adventure.title.Title;
 )
 public class SendTitleAction extends QBaseAction {
 
-    @QParamDoc(name = "title", description = "The title to send — supports %variables%", required = true)
+    @QParamDoc(name = "title", description = "Optional large title. Omit for a subtitle-only prompt.", def = "")
     String rawTitle;
     @QParamDoc(name = "subtitle", description = "The subtitle to send — supports %variables%", def = " ")
     String rawSubtitle;
@@ -43,7 +43,7 @@ public class SendTitleAction extends QBaseAction {
         String resolvedTitle = ctx != null ? ctx.resolveString(rawTitle) : rawTitle;
         String resolvedSubtitle = ctx != null ? ctx.resolveString(rawSubtitle) : rawSubtitle;
         execute(quester, (QPlayer player) -> {
-            Component title = QTranslatable.fromString(resolvedTitle).get();
+            Component title = resolvedTitle.isBlank() ? Component.empty() : QTranslatable.fromString(resolvedTitle).get();
             Component subtitle = QTranslatable.fromString(resolvedSubtitle).get();
             player.getPlayer().showTitle(Title.title(title, subtitle));
         });

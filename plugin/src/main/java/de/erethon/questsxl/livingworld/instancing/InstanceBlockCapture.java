@@ -136,10 +136,18 @@ public class InstanceBlockCapture {
                 dos.writeInt(pos.getZ());
 
                 // Serialize block state using Codec
-                CompoundTag stateTag = (CompoundTag) BlockState.CODEC
+                Tag encoded = BlockState.CODEC
                         .encodeStart(registryOps, state)
                         .resultOrPartial(error -> {})
                         .orElseGet(CompoundTag::new);
+                // Blocks without properties encode as a bare name, the file format needs the compound form
+                CompoundTag stateTag;
+                if (encoded instanceof CompoundTag compound) {
+                    stateTag = compound;
+                } else {
+                    stateTag = new CompoundTag();
+                    stateTag.put("Name", encoded);
+                }
 
                 NbtIo.write(stateTag, dos);
             }

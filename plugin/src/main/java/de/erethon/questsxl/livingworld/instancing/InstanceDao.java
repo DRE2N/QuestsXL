@@ -16,15 +16,16 @@ public interface InstanceDao {
     // ==================== Template Operations ====================
 
     @SqlUpdate("""
-        INSERT INTO q_instance_templates (template_id, world_name, min_x, min_y, min_z, max_x, max_y, max_z, block_data, block_entities, rentable)
-        VALUES (:templateId, :worldName, :minX, :minY, :minZ, :maxX, :maxY, :maxZ, :blockData, :blockEntities, :rentable)
+        INSERT INTO q_instance_templates (template_id, world_name, min_x, min_y, min_z, max_x, max_y, max_z, block_data, block_entities, rentable, entities_only)
+        VALUES (:templateId, :worldName, :minX, :minY, :minZ, :maxX, :maxY, :maxZ, :blockData, :blockEntities, :rentable, :entitiesOnly)
         ON CONFLICT (template_id) DO UPDATE SET
             world_name = :worldName,
             min_x = :minX, min_y = :minY, min_z = :minZ,
             max_x = :maxX, max_y = :maxY, max_z = :maxZ,
             block_data = :blockData,
             block_entities = :blockEntities,
-            rentable = :rentable
+            rentable = :rentable,
+            entities_only = :entitiesOnly
     """)
     void upsertTemplate(
             @Bind("templateId") String templateId,
@@ -37,11 +38,12 @@ public interface InstanceDao {
             @Bind("maxZ") int maxZ,
             @Bind("blockData") byte[] blockData,
             @Bind("blockEntities") byte[] blockEntities,
-            @Bind("rentable") boolean rentable
+            @Bind("rentable") boolean rentable,
+            @Bind("entitiesOnly") boolean entitiesOnly
     );
 
     @SqlQuery("""
-        SELECT world_name, min_x, min_y, min_z, max_x, max_y, max_z, block_data, block_entities, rentable
+        SELECT world_name, min_x, min_y, min_z, max_x, max_y, max_z, block_data, block_entities, rentable, entities_only
         FROM q_instance_templates
         WHERE template_id = :templateId
     """)
@@ -177,6 +179,7 @@ public interface InstanceDao {
         public byte[] blockData;
         public byte[] blockEntities;
         public boolean rentable;
+        public boolean entitiesOnly;
     }
 
     class InstanceStateData {

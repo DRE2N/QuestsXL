@@ -18,6 +18,8 @@ import { FactionsChartersWorkspace } from '../factions/FactionsChartersWorkspace
 import { FactionsHomeWorkspace } from '../factions/FactionsHomeWorkspace';
 import { FactionsQuarterWorkspace } from '../factions/FactionsQuarterWorkspace';
 import { FactionsEdictsWorkspace } from '../factions/FactionsEdictsWorkspace';
+import { FactionsTitlesWorkspace } from '../factions/FactionsTitlesWorkspace';
+import { FactionsHungerWorkspace } from '../factions/FactionsHungerWorkspace';
 import { FactionsPopulationWorkspace } from '../factions/FactionsPopulationWorkspace';
 import { HecateCombatWorkspace } from '../hecate/HecateCombatWorkspace';
 import { HecateTrialsWorkspace } from '../hecate/HecateTrialsWorkspace';
@@ -97,6 +99,12 @@ export function VisualWorkspace({ doc, sourceJump, selectedPath, selectedItem, s
   }
   if (selectedType === 'factionsQuarter') {
     return <FactionsQuarterWorkspace selectedPath={selectedPath} yaml={yaml} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'factionsTitles') {
+    return <FactionsTitlesWorkspace selectedPath={selectedPath} yaml={yaml} disabled={!canEdit} onYamlChange={onYamlChange} />;
+  }
+  if (selectedType === 'factionsHunger') {
+    return <FactionsHungerWorkspace selectedPath={selectedPath} yaml={yaml} disabled={!canEdit} onYamlChange={onYamlChange} />;
   }
   if (selectedType === 'factionsHome') {
     return <FactionsHomeWorkspace selectedPath={selectedPath} yaml={yaml} disabled={!canEdit} onYamlChange={onYamlChange} />;

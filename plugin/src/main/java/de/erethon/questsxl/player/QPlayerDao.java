@@ -27,6 +27,9 @@ public interface QPlayerDao {
     @SqlUpdate("INSERT INTO q_character_completed_quests (character_id, quest_id, completed_at) VALUES (?, ?, ?) ON CONFLICT (character_id, quest_id) DO UPDATE SET completed_at = GREATEST(q_character_completed_quests.completed_at, EXCLUDED.completed_at)")
     void addCompletedQuest(UUID characterId, String questId, long completedAt);
 
+    @SqlUpdate("DELETE FROM q_character_completed_quests WHERE character_id = ? AND quest_id = ?")
+    void removeCompletedQuest(UUID characterId, String questId);
+
     // Score Operations
     @SqlQuery("SELECT score_name, score_value FROM q_character_scores WHERE character_id = ?")
     List<ScoreData> getScores(UUID characterId);

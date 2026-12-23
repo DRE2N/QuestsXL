@@ -51,7 +51,7 @@ public final class SidebarFont {
      * Names like "[Daily] Cut Wood" put the kind of quest first. In the sidebar the name leads,
      * and the kind follows in a quiet colour.
      */
-    static Component heading(Component name, TextColor color) {
+    static net.kyori.adventure.text.TextComponent heading(Component name, TextColor color) {
         String text = PlainTextComponentSerializer.plainText().serialize(name).trim();
         int end = text.startsWith("[") ? text.indexOf(']') : -1;
         if (end <= 1 || end == text.length() - 1) {

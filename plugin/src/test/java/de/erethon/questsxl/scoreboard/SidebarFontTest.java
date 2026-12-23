@@ -30,4 +30,15 @@ class SidebarFontTest {
         assertEquals("Harvest", PlainTextComponentSerializer.plainText().serialize(
                 SidebarFont.heading(Component.text("Harvest"), TextColor.color(0x7FD99A))));
     }
+
+    @Test
+    void wrapsWithoutLosingWordsOrSplittingTheCounter() {
+        String text = "Clear the rats by the village granary (0/5)";
+        var rows = SidebarText.wrap(text);
+        assertEquals(text, String.join(" ", rows));
+        org.junit.jupiter.api.Assertions.assertTrue(rows.size() > 1 && rows.getLast().endsWith("(0/5)"));
+        String token = "W".repeat(55);
+        assertEquals(token, String.join("", SidebarText.wrap(token)));
+        assertEquals(java.util.List.of("one", "two"), SidebarText.wrap("one\ntwo"));
+    }
 }

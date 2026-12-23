@@ -29,8 +29,8 @@ The response combines:
 - schema version;
 - supported content types;
 - registered QXL components and parameters;
-- live mobs, items, quests, events, dialogues, worlds, materials, spells, and related assets;
-- safe authoring capabilities and route templates.
+- live mobs, items, quests, events, dialogues, worlds, materials, spells, Factions regions/alliances/metas, Hecate trials/masteries, `worldPoints`, `explorationSets`, `eventChains`, and related assets;
+- safe authoring capabilities and route templates;
 - the current file-backed `QuestsXL/locations.yml` registry.
 
 Use this response instead of copying component or asset lists into prompts.
@@ -59,12 +59,12 @@ location:
 
 Successful writes update `plugins/QuestsXL/locations.yml` atomically and queue the file for Hermes Git export. The registry is authored configuration and is intentionally independent from the local runtime database.
 
-The bundled helper exposes the same workflow:
+Example with PowerShell (`Invoke-RestMethod`):
 
 ```powershell
-.\scripts\Invoke-LocalHermesAuthoring.ps1 -Action ListLocations -LocationId event.Arvisburg_
-.\scripts\Invoke-LocalHermesAuthoring.ps1 -Action SaveLocation -LocationId event.Arvisburg_OverchargedWarden.center -World Erethon -X 120.5 -Y 64 -Z -80.5 -Description "Copper warden event center"
-.\scripts\Invoke-LocalHermesAuthoring.ps1 -Action DeleteLocation -LocationId event.Arvisburg_OverchargedWarden.center
+Invoke-RestMethod "http://127.0.0.1:8081/api/locations?prefix=event.Arvisburg_"
+Invoke-RestMethod -Method Post "http://127.0.0.1:8081/api/locations" -ContentType "application/json" -Body '{"id":"event.Arvisburg_OverchargedWarden.center","world":"Erethon","x":120.5,"y":64,"z":-80.5,"description":"Copper warden event center"}'
+Invoke-RestMethod -Method Delete "http://127.0.0.1:8081/api/locations?id=event.Arvisburg_OverchargedWarden.center"
 ```
 
 ## Validate a bundle

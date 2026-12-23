@@ -1,0 +1,120 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: erethon-auth}
+spec:
+  replicas: 1
+  selector: {matchLabels: {app: erethon-auth}}
+  template:
+    metadata: {labels: {app: erethon-auth}}
+    spec:
+      automountServiceAccountToken: false
+      containers:
+      - name: auth
+        image: oven/bun:1.3.5-slim
+        command: [bun, /app/erethon-auth/server.ts]
+        envFrom: [{secretRef: {name: erethon-auth}}]
+        readinessProbe:
+          httpGet: {path: /ready, port: 3000}
+          periodSeconds: 5
+        securityContext:
+          runAsUser: 1000
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities: {drop: [ALL]}
+        resources:
+          limits: {cpu: "1", memory: 256Mi}
+        volumeMounts: [{name: app, mountPath: /app}]
+      volumes:
+      - name: app
+        configMap:
+          name: erethon-auth
+          items:
+          - {key: server.ts, path: erethon-auth/server.ts}
+          - {key: password.ts, path: hermes/web/password.ts}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: erethon-auth}
+spec:
+  selector: {app: erethon-auth}
+  ports: [{port: 80, targetPort: 3000}]
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: erethon-auth
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+spec:
+  ingressClassName: traefik
+  tls:
+  - hosts: [erethon.de, erethon.net]
+    secretName: erethon-web-tls
+  rules:
+  - host: erethon.de
+    http: &routes
+      paths:
+      - path: /_auth
+        pathType: Prefix
+        backend:
+          service: {name: erethon-auth, port: {number: 80}}
+  - host: erethon.net
+    http: *routes
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: docs-auth}
+spec:
+  forwardAuth:
+    address: http://erethon-auth.erethon.svc.cluster.local/check
+    authRequestHeaders: [Cookie]
+    trustForwardHeader: false
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: docs-strip}
+spec:
+  stripPrefix:
+    prefixes: [/docs]
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: docs-private}
+spec:
+  headers:
+    customRequestHeaders:
+      Cookie: ""
+      Authorization: ""
+    customResponseHeaders:
+      Cache-Control: "private, no-store"
+      X-Robots-Tag: "noindex, nofollow"
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: docs-https}
+spec:
+  redirectScheme:
+    scheme: https
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: docs-https
+  annotations:
+    traefik.ingress.kubernetes.io/router.entrypoints: web
+    traefik.ingress.kubernetes.io/router.middlewares: erethon-docs-https@kubernetescrd
+spec:
+  ingressClassName: traefik
+  rules:
+  - host: erethon.de
+    http: &routes
+      paths:
+      - path: /docs
+        pathType: Prefix
+        backend: &auth
+          service: {name: erethon-auth, port: {number: 80}}
+      - path: /_auth
+        pathType: Prefix
+        backend: *auth
+  - host: erethon.net
+    http: *routes

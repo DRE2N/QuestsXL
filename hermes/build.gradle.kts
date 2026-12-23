@@ -8,7 +8,7 @@ plugins {
     id("net.minecrell.plugin-yml.bukkit")
 }
 
-val papyrusVersion = "26.3-SNAPSHOT"
+val papyrusVersion = "26.4.1-SNAPSHOT"
 val hermesWebImage = providers.gradleProperty("hermesWebImage")
     .orElse(providers.environmentVariable("HERMES_WEB_IMAGE"))
     .orElse("ghcr.io/malfrador/hermes-web:latest")
@@ -18,7 +18,7 @@ dependencies {
     compileOnly(project(":plugin"))
     compileOnly("de.erethon.hecate:Hecate:1.3-SNAPSHOT")
     compileOnly("de.erethon.aether:Aether:1.0.2-SNAPSHOT")
-    compileOnly("de.erethon.hephaestus:Hephaestus:26.3-SNAPSHOT")
+    compileOnly("de.erethon.hephaestus:Hephaestus:26.4.1-SNAPSHOT")
     compileOnly("de.erethon.factions:Factions:1.0-SNAPSHOT")
     compileOnly("de.erethon:Daedalus:1.4-SNAPSHOT")
     compileOnly("com.fastasyncworldedit:FastAsyncWorldEdit-Core:2.3.0") { isTransitive = false }
@@ -75,6 +75,7 @@ tasks {
         inputs.file(webEditorDir.file("tsconfig.json"))
         inputs.file(webEditorDir.file("vite.config.ts"))
         inputs.file(webEditorDir.file("server.ts"))
+        inputs.file(webEditorDir.file("password.ts"))
         inputs.dir(webEditorDir.dir("src"))
         doNotTrackState("Docker image builds are side effects outside Gradle's output tracking.")
     }

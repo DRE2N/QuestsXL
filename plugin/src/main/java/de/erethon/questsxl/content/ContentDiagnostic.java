@@ -18,4 +18,9 @@ public record ContentDiagnostic(
         return new ContentDiagnostic(code, DiagnosticSeverity.ERROR, message, null, source.kind(), source.id(),
                 source.path(), path, null, null, null, null);
     }
+
+    public static ContentDiagnostic warning(String code, String message, ContentSource source, String path) {
+        return new ContentDiagnostic(code, DiagnosticSeverity.WARNING, message, null, source.kind(), source.id(),
+                source.path(), path, null, null, null, null);
+    }
 }

@@ -1,3 +1,4 @@
+import { emptyTitleSet } from './factionTitles';
 import { isMap, isScalar, parseDocument, stringify } from 'yaml';
 import type { Catalog, ComponentEntry, ComponentParam, ContentType, EditorKind, EntryCategory, QxlDocument, QxlEntry, QxlInteraction, QxlStage, RewardSlot, Selection } from '../api/types';
 
@@ -831,6 +832,12 @@ function starterYaml(type: string, path: string, catalog: Catalog) {
   if (type === 'factionsGear') {
     return stringify({ enabled: true, baselineItemLevel: 30, liftLowerGear: true, capOrbs: true });
   }
+  if (type === 'factionsHunger') {
+    return stringify({ rate: 0.25, offInWarZones: true });
+  }
+  if (type === 'factionsTitles') {
+    return stringify({ alliances: { default: emptyTitleSet() } });
+  }
   if (type === 'factionsPopulation') {
     return stringify({
       activeDays: 14,
@@ -1015,13 +1022,13 @@ function syntheticParam(name: string, description: string, javaType: string, edi
 
 function typeOptions(types: ContentType[]) {
   const hephaestusIds = ['hephaestusItems', 'hephaestusUpgrades', 'hephaestusJobs', 'hephaestusVanillaRecipes', 'hephaestusJobRecipes', 'hephaestusShops', 'hephaestusCosmetics', 'hephaestusSilkDrops'];
-  const groupedTypeIds = ['aetherMobs', 'aetherCurves', 'daedalusModels', ...hephaestusIds, 'hecateClasses', 'hecateTraitlines', 'hecateCombat', 'hecateMasteries', 'hecateTrials', 'hecateTravelLooks', 'spellbookSpells', 'spellbookTraits', 'spellbookEffects', 'factionsBuildings', 'factionsPalettes', 'factionsWarUpgrades', 'factionsLogistics', 'factionsCampaign', 'factionsScoring', 'factionsEdicts', 'factionsPopulation', 'factionsGear', 'factionsMetas', 'factionsLandsturm', 'factionsEconomy', 'factionsCharters', 'factionsQuarter', 'factionsHome', 'translations'];
+  const groupedTypeIds = ['aetherMobs', 'aetherCurves', 'daedalusModels', ...hephaestusIds, 'hecateClasses', 'hecateTraitlines', 'hecateCombat', 'hecateMasteries', 'hecateTrials', 'hecateTravelLooks', 'spellbookSpells', 'spellbookTraits', 'spellbookEffects', 'factionsBuildings', 'factionsPalettes', 'factionsWarUpgrades', 'factionsLogistics', 'factionsCampaign', 'factionsScoring', 'factionsEdicts', 'factionsPopulation', 'factionsGear', 'factionsMetas', 'factionsLandsturm', 'factionsEconomy', 'factionsCharters', 'factionsQuarter', 'factionsHome', 'factionsTitles', 'factionsHunger', 'translations'];
   const qxl = types.filter((type) => !groupedTypeIds.includes(type.id)).map((type) => ({ value: type.id, label: type.label }));
   const aether = types.filter((type) => ['aetherMobs', 'aetherCurves', 'daedalusModels'].includes(type.id)).map((type) => ({ value: type.id, label: type.id === 'daedalusModels' ? 'Daedalus Models' : type.label }));
   const hephaestus = types.filter((type) => hephaestusIds.includes(type.id)).map((type) => ({ value: type.id, label: type.label.replace(/^Hephaestus\s+/, '') }));
   const hecate = types.filter((type) => ['hecateClasses', 'hecateTraitlines', 'hecateCombat', 'hecateMasteries', 'hecateTrials', 'hecateTravelLooks'].includes(type.id)).map((type) => ({ value: type.id, label: type.label }));
   const spellbook = types.filter((type) => ['spellbookSpells', 'spellbookTraits', 'spellbookEffects'].includes(type.id)).map((type) => ({ value: type.id, label: type.label }));
-  const factionLabels: Record<string, string> = { factionsBuildings: 'Buildings', factionsPalettes: 'Build Palettes', factionsWarUpgrades: 'War Upgrades', factionsLogistics: 'War Logistics', factionsCampaign: 'War Campaign', factionsScoring: 'War Scoring', factionsEdicts: 'Imperial Edicts', factionsPopulation: 'Alliance Balance', factionsGear: 'War Gear', factionsEconomy: 'Economy Rules', factionsCharters: 'Town Charters', factionsQuarter: 'Capital Quarter', factionsHome: 'Hearth & Residents', factionsLandsturm: 'Landsturm & Mercenaries', factionsMetas: 'World Bosses' };
+  const factionLabels: Record<string, string> = { factionsBuildings: 'Buildings', factionsPalettes: 'Build Palettes', factionsWarUpgrades: 'War Upgrades', factionsLogistics: 'War Logistics', factionsCampaign: 'War Campaign', factionsScoring: 'War Scoring', factionsEdicts: 'Imperial Edicts', factionsPopulation: 'Alliance Balance', factionsGear: 'War Gear', factionsEconomy: 'Economy Rules', factionsCharters: 'Town Charters', factionsQuarter: 'Capital Quarter', factionsHome: 'Hearth & Residents', factionsTitles: 'Faction Titles', factionsHunger: 'Hunger', factionsLandsturm: 'Landsturm & Mercenaries', factionsMetas: 'World Bosses' };
   const factions = types.filter((type) => type.id in factionLabels).map((type) => ({ value: type.id, label: factionLabels[type.id] }));
   const shared = types.filter((type) => type.id === 'translations').map((type) => ({ value: type.id, label: type.label }));
   return [

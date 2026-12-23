@@ -49,6 +49,9 @@ export function HephaestusSilkDropsEditor({ data, disabled, assets, onFieldChang
       <ChanceInput label="Default chance" description="Chance used when a block has no override. A successful roll replaces its normal drops when mined without Silk Touch."
         value={data.defaultChance} placeholder="0.05" disabled={disabled}
         onChange={(value) => onFieldChange('$patch', { defaultChance: value })} />
+      <ChanceInput label="Sapling chance" description="Share of saplings from leaves that are kept, for broken and decaying leaves. 1 is vanilla."
+        value={data.saplingChance} placeholder="0.5" disabled={disabled}
+        onChange={(value) => onFieldChange('$patch', { saplingChance: value })} />
       <EntryList entries={asRecord(data.blocks)} disabled={disabled} label="Minecraft block ID" noun="block"
         suggestions={[...new Set(blocks)]} validId={(id) => /^minecraft:[a-z0-9_/.-]+$/.test(id)}
         initialValue={() => ({})} onChange={(entries) => onFieldChange('blocks', entries)}

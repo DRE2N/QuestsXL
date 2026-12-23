@@ -9,6 +9,14 @@ import { HephaestusCosmeticsEditor, HephaestusSilkDropsEditor } from './hephaest
 import { HephaestusJobEditor, HephaestusJobRecipeEditor, HephaestusShopEditor, HephaestusUpgradeEditor, HephaestusVanillaRecipeEditor } from './hephaestus/HephaestusContentEditors';
 import { HecateTraitSlotsEditor } from './hecate/HecateTraitSlotsEditor';
 import { HecateTraitlineLevelsEditor } from './hecate/HecateTraitlineLevelsEditor';
+import { StatCurveEditor } from './fields/StatCurveEditor';
+import { curveProblems, setCurveInYaml } from '../lib/statCurve';
+import type { StatCurve } from '../lib/statCurve';
+
+const CLASS_CURVE_ATTRIBUTES = [
+  'max_health', 'advantage_physical', 'advantage_magical', 'resistance_physical', 'resistance_magical', 'penetration_physical', 'penetration_magical',
+  'stat_health_regen', 'stat_healingpower', 'stat_crit_chance', 'stat_crit_damage', 'stat_cdr', 'stat_tenacity', 'stat_energy', 'stat_energy_regen'
+].map((attribute) => `minecraft:${attribute}`);
 
 export function StructuredContentWorkspace({ selectedType, selectedPath, yaml, assets, onChange, disabled }: { selectedType: string; selectedPath: string; yaml: string; assets: AssetCatalog; onChange: (yaml: string) => void; disabled: boolean }) {
   const parsed = useMemo(() => parseStructuredYaml(yaml), [yaml]);
@@ -86,7 +94,7 @@ export function StructuredContentInspector({ selectedType, yaml, disabled, asset
   if (selectedType === 'hephaestusVanillaRecipes') return <HephaestusVanillaRecipeEditor data={parsed.data} disabled={disabled} assets={assets} onFieldChange={update} />;
   if (selectedType === 'hephaestusJobRecipes') return <HephaestusJobRecipeEditor data={parsed.data} disabled={disabled} assets={assets} onFieldChange={update} />;
   if (selectedType === 'hephaestusShops') return <HephaestusShopEditor data={parsed.data} disabled={disabled} assets={assets} onFieldChange={update} />;
-  if (selectedType === 'hecateClasses') return <HecateClassEditor data={parsed.data} disabled={disabled} assets={assets} onFieldChange={update} />;
+  if (selectedType === 'hecateClasses') return <HecateClassEditor data={parsed.data} disabled={disabled} assets={assets} onFieldChange={update} onCurveChange={(attribute, curve) => onChange(setCurveInYaml(yaml, attribute, curve))} />;
   if (selectedType === 'hecateTraitlines') return <HecateTraitlineEditor data={parsed.data} disabled={disabled} assets={assets} onFieldChange={update} />;
   if (selectedType === 'spellbookSpells') return <SpellbookSpellEditor data={parsed.data} disabled={disabled} assets={assets} onFieldChange={update} />;
   if (selectedType === 'spellbookTraits') return <SpellbookDataEditor title="Spellbook trait" data={parsed.data} disabled={disabled} onFieldChange={update} />;
@@ -94,7 +102,7 @@ export function StructuredContentInspector({ selectedType, yaml, disabled, asset
   return <Text c="dimmed">No structured editor for this content type.</Text>;
 }
 
-function HecateClassEditor({ data, disabled, assets, onFieldChange }: { data: Record<string, any>; disabled: boolean; assets: AssetCatalog; onFieldChange: (field: string, value: unknown) => void }) {
+function HecateClassEditor({ data, disabled, assets, onFieldChange, onCurveChange }: { data: Record<string, any>; disabled: boolean; assets: AssetCatalog; onFieldChange: (field: string, value: unknown) => void; onCurveChange: (attribute: string, curve: StatCurve | undefined) => void }) {
   const errors = validateHecateClass(data);
   return (
     <Stack gap="sm">
@@ -113,6 +121,13 @@ function HecateClassEditor({ data, disabled, assets, onFieldChange }: { data: Re
           <Text fw={700}>Traitlines</Text>
           <ValueField label="defaultTraitline" description="Starting traitline for new characters in this class." error={errors.defaultTraitline} value={data.defaultTraitline || data.defaultDiscipline} kind="traitline" disabled={disabled} assets={assets} onChange={(value) => onFieldChange(data.defaultDiscipline != null ? 'defaultDiscipline' : 'defaultTraitline', value)} />
           <ValueField label="traitlines" description="Traitlines available to this class." value={data.traitlines || data.disciplines || []} kind="traitlineList" disabled={disabled} assets={assets} onChange={(value) => onFieldChange(data.disciplines != null ? 'disciplines' : 'traitlines', value)} />
+        </Stack>
+      </Paper>
+      <Paper p="md" withBorder className="slotBox">
+        <Stack gap="sm">
+          <Text fw={700}>Stat curves</Text>
+          <Text size="sm" c="dimmed">Base stats by character level. A curve replaces the traitline's level bonuses for that stat.</Text>
+          <StatCurveEditor curves={asRecord(data.attributeCurves)} disabled={disabled} addable={CLASS_CURVE_ATTRIBUTES} onChange={onCurveChange} />
         </Stack>
       </Paper>
       <Paper p="md" withBorder className="slotBox">
@@ -147,6 +162,7 @@ function HecateTraitlineEditor({ data, disabled, assets, onFieldChange }: { data
           <Text fw={700}>Spells and traits</Text>
           <ValueField label="spells" description="All spells learnable through this traitline." value={data.spells || []} kind="spellList" disabled={disabled} assets={assets} onChange={(value) => onFieldChange('spells', value)} />
           <ValueField label="defaultSpellSlots" description="Skill bar order from hotbar slot 1. Leave the ultimate out; it takes the next free slot." value={data.defaultSpellSlots || []} kind="spellList" disabled={disabled} assets={assets} onChange={(value) => onFieldChange('defaultSpellSlots', value)} />
+          <ValueField label="spellUnlockLevels" description="Level required by spell ID. Use levels 1–4 in hotbar order and 5 for the ultimate." value={data.spellUnlockLevels || {}} kind="raw" disabled={disabled} onChange={(value) => onFieldChange('spellUnlockLevels', value)} />
           <ValueField label="ultimate" description="Sits on the first hotbar slot after the skills, with the windup and shared cooldown from Combat Tuning." value={data.ultimate || ''} kind="spell" disabled={disabled} assets={assets} onChange={(value) => onFieldChange('ultimate', value || undefined)} />
           {data.ultimate && (data.defaultSpellSlots || []).includes(data.ultimate) && <Text size="xs" c="orange">The ultimate is also listed in defaultSpellSlots; it is only shown on its own slot after the skills.</Text>}
           <ValueField label="innateTraits" description="Traits granted automatically." value={data.innateTraits || []} kind="traitList" disabled={disabled} assets={assets} onChange={(value) => onFieldChange('innateTraits', value)} />
@@ -162,6 +178,7 @@ function HecateTraitlineEditor({ data, disabled, assets, onFieldChange }: { data
           <ValueField label="energySymbol" description="Short resource symbol." value={data.energySymbol || ''} disabled={disabled} onChange={(value) => onFieldChange('energySymbol', value)} />
           <ValueField label="armorTags" description="Required or supported armor tags." value={data.armorTags || []} kind="raw" disabled={disabled} onChange={(value) => onFieldChange('armorTags', value)} />
           <ValueField label="weaponTags" description="Required or supported weapon tags." value={data.weaponTags || []} kind="raw" disabled={disabled} onChange={(value) => onFieldChange('weaponTags', value)} />
+          <ValueField label="accessoryTags" description="Item tags of rings and necklaces this discipline can wear. Leave empty to allow all." value={data.accessoryTags || []} kind="raw" disabled={disabled} onChange={(value) => onFieldChange('accessoryTags', value)} />
           <HecateTraitlineLevelsEditor value={data.levels != null ? data.levels : data.characterLevels || {}} assets={assets} disabled={disabled} onChange={(value) => onFieldChange(data.levels != null ? 'levels' : 'characterLevels', value)} />
         </Stack>
       </Paper>
@@ -595,6 +612,8 @@ function validateHecateClass(data: Record<string, any>) {
   const errors: Record<string, string> = {};
   if (!data.displayName) errors.displayName = 'Required. The class needs a player-facing name.';
   if (!String(data.defaultTraitline || data.defaultDiscipline || '').trim()) errors.defaultTraitline = 'Recommended. New characters need a starting traitline.';
+  const curves = curveProblems(data.attributeCurves);
+  if (curves.length > 0) errors.attributeCurves = curves.join(' ');
   return errors;
 }
 

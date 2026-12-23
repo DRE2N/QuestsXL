@@ -179,6 +179,13 @@ public class InstancedArea {
     }
 
     /**
+     * Checks if a position is within the instance's area, also for entities-only instances.
+     */
+    public boolean isInArea(BlockPos pos) {
+        return template.isInArea(pos);
+    }
+
+    /**
      * Checks if a position has been modified from the template.
      */
     public boolean isModified(BlockPos pos) {

@@ -173,6 +173,8 @@ public class QRegistries {
         ACTIONS.register("score", ScoreAction::new);
         ACTIONS.register("message", SendMessageAction::new);
         ACTIONS.register("title", SendTitleAction::new);
+        ACTIONS.register("enter_combat_mode", de.erethon.questsxl.component.action.EnterCombatModeAction::new);
+        ACTIONS.register("leave_combat_mode", de.erethon.questsxl.component.action.LeaveCombatModeAction::new);
         ACTIONS.register("set_block", SetBlockAction::new);
         ACTIONS.register("set_tracked_event", SetTrackedEventAction::new);
         ACTIONS.register("set_tracked_quest", SetTrackedQuestAction::new);
@@ -258,6 +260,7 @@ public class QRegistries {
         OBJECTIVES.register("jump", JumpObjective::new);
         OBJECTIVES.register("combat_mode", de.erethon.questsxl.component.objective.CombatModeObjective::new);
         OBJECTIVES.register("dodge", de.erethon.questsxl.component.objective.DodgeObjective::new);
+        OBJECTIVES.register("cast_skill", de.erethon.questsxl.component.objective.CastSkillObjective::new);
         OBJECTIVES.register("leave_region", LeaveRegionObjective::new);
         OBJECTIVES.register("location", LocationObjective::new);
         OBJECTIVES.register("login", LoginObjective::new);

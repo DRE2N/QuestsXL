@@ -62,4 +62,82 @@ class WorldContentChecksTest {
         var result = compiler.compile(List.of(locations, incidents));
         assertEquals(List.of(), result.diagnostics());
     }
+
+    @Test
+    void reportsPlaceholderOutOfBoundsAndOutOfRangeCoordinates() {
+        var compiler = new ContentCompiler(new ContentValidatorRegistry());
+        var event = new ContentSource(ContentKind.EVENT, "broken_start", "events/broken_start.yml", """
+                startLocation:
+                  world: Erethon
+                  x: 1000
+                  y: 1000
+                  z: 1000
+                range: 32
+                stages:
+                  - id: 0
+                    objectives:
+                      - key: far_block
+                        type: block_interact
+                        location: {x: 9999, y: 1, z: 9999}
+                      - key: high_block
+                        type: block_interact
+                        location: {x: 1010, y: 1024, z: 1010}
+                      - key: mountain
+                        type: block_interact
+                        location: {x: 1010, y: 658, z: 1010}
+                """);
+        var farObjective = new ContentSource(ContentKind.EVENT, "far_event", "events/far_event.yml", """
+                startLocation:
+                  world: Erethon
+                  x: 4200
+                  y: 64
+                  z: -3300
+                range: 32
+                stages:
+                  - id: 0
+                    objectives:
+                      - key: return_far
+                        type: location
+                        location: {x: 4800, y: 64, z: -3300}
+                """);
+        var result = compiler.compile(List.of(event, farObjective));
+        assertEquals(List.of(
+                        "QXL-PLACEHOLDER-COORDINATES",
+                        "QXL-PLACEHOLDER-COORDINATES",
+                        "QXL-INVALID-COORDINATES",
+                        "QXL-LOCATION-OUT-OF-RANGE"),
+                result.diagnostics().stream().map(ContentDiagnostic::code).toList());
+    }
+
+    @Test
+    void reportsUnresolvedListEventReferencesAndMissingPeriodicPoolQuests() {
+        var compiler = new ContentCompiler(new ContentValidatorRegistry());
+        var quest = new ContentSource(ContentKind.QUEST, "CompleteWorldEvents", "quests/DailyQuests/CompleteWorldEvents.yml", """
+                stages:
+                  - id: 0
+                    objectives:
+                      - key: complete_event
+                        type: complete_event
+                        event:
+                          - Existing_Event
+                          - Missing_Event
+                """);
+        var existingEvent = new ContentSource(ContentKind.EVENT, "Existing_Event", "events/Existing_Event.yml",
+                "stages: [{id: 0}]");
+        var periodic = new ContentSource(ContentKind.QUEST, "periodicQuests", "periodicQuests.yml", """
+                daily:
+                  questPool:
+                    - CompleteWorldEvents
+                    - MissingDailyQuest
+                chronicle:
+                  enabled: true
+                  markScore: chronicle_marks
+                """);
+        var result = compiler.compile(List.of(quest, existingEvent, periodic));
+        var unresolved = result.diagnostics().stream()
+                .filter(d -> d.code().equals("QXL-UNRESOLVED-REFERENCE"))
+                .map(ContentDiagnostic::referenceTarget)
+                .toList();
+        assertEquals(List.of("Missing_Event", "MissingDailyQuest"), unresolved);
+    }
 }

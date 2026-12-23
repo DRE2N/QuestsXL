@@ -11,13 +11,13 @@ plugins {
     id("net.minecrell.plugin-yml.bukkit")
 }
 
-val papyrusVersion = "26.3-SNAPSHOT"
+val papyrusVersion = "26.4.1-SNAPSHOT"
 
 dependencies {
     api(project(":language"))
     paperweight.devBundle("de.erethon.papyrus", papyrusVersion) { isChanging = true }
     compileOnly("de.erethon.aergia:Aergia:1.0.1") { isTransitive = false }
-    compileOnly("de.erethon.hephaestus:Hephaestus:26.3-SNAPSHOT")
+    compileOnly("de.erethon.hephaestus:Hephaestus:26.4.1-SNAPSHOT")
     compileOnly("com.fastasyncworldedit:FastAsyncWorldEdit-Core:2.3.0") { isTransitive = false }
     compileOnly("com.fastasyncworldedit:FastAsyncWorldEdit-Bukkit:2.3.0") { isTransitive = false }
     compileOnly("com.github.MilkBowl:VaultAPI:1.7") { isTransitive = false }
@@ -102,7 +102,7 @@ tasks {
             val temporary = File(target.parentFile, target.name + ".download")
             temporary.delete()
             try {
-                uri("https://github.com/DRE2N/Papyrus/releases/download/latest/papyrus-paperclip-26.3.jar")
+                uri("https://github.com/DRE2N/Papyrus/releases/download/latest/papyrus-paperclip-26.4.1.jar")
                     .toURL().openStream().use { input ->
                         temporary.outputStream().use { output ->
                             input.copyTo(output)

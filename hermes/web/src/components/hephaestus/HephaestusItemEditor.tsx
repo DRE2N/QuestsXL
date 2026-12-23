@@ -16,7 +16,7 @@ export function HephaestusItemEditor({ data, disabled, assets, onFieldChange }: 
           <ValueField label="baseItem" description="Vanilla item this custom item is based on. Search materials or type a full minecraft id." error={errors.baseItem} value={data.baseItem} kind="material" disabled={disabled} assets={assets} onChange={(value) => onFieldChange('baseItem', value)} />
           <TagsInput
             label="tags"
-            description="Searchable/category tags used by UI and filters. Type a tag and press Enter."
+            description="Searchable/category tags used by UI and filters. Type a tag and press Enter. Items tagged ring or necklace fit the jewellery slots."
             error={errors.tags}
             value={tagList(data.tags)}
             disabled={disabled}

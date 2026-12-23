@@ -52,7 +52,7 @@ allprojects {
     }
 }
 
-val papyrusVersion = "26.3-SNAPSHOT"
+val papyrusVersion = "26.4.1-SNAPSHOT"
 
 subprojects {
     apply(plugin = "java-library")

@@ -141,6 +141,7 @@ public class QDatabaseManager extends EDatabaseManager {
                     """);
         }
         handle.execute("ALTER TABLE q_character_instances ADD COLUMN IF NOT EXISTS dropped_items BYTEA");
+        handle.execute("ALTER TABLE q_instance_templates ADD COLUMN IF NOT EXISTS entities_only BOOLEAN NOT NULL DEFAULT FALSE");
     }
 
     private void applyMigrations(org.jdbi.v3.core.Handle handle, int currentVersion) {
@@ -493,6 +494,8 @@ public class QDatabaseManager extends EDatabaseManager {
             data.maxZ = rs.getInt("max_z");
             data.blockData = rs.getBytes("block_data");
             data.blockEntities = rs.getBytes("block_entities");
+            data.rentable = rs.getBoolean("rentable");
+            data.entitiesOnly = rs.getBoolean("entities_only");
             return data;
         });
 
@@ -664,6 +667,18 @@ public class QDatabaseManager extends EDatabaseManager {
             dao.removeActiveQuest(characterId, questId);
             dao.removeAllCharacterObjectivesForCompletable(characterId, type, questId);
             if (completedAt != null) dao.addCompletedQuest(characterId, questId, completedAt);
+        })).whenComplete((ignored, error) -> logQuestWriteError(questId, error));
+    }
+
+    /** Removes every stored trace of the quest for this character, so it can be started fresh. */
+    public CompletableFuture<Void> resetQuest(UUID characterId, QQuest quest) {
+        String questId = quest.getName();
+        String type = getCompletableType(quest);
+        return enqueueWrite(characterKey(characterId), () -> jdbi.useTransaction(handle -> {
+            QPlayerDao dao = handle.attach(QPlayerDao.class);
+            dao.removeActiveQuest(characterId, questId);
+            dao.removeAllCharacterObjectivesForCompletable(characterId, type, questId);
+            dao.removeCompletedQuest(characterId, questId);
         })).whenComplete((ignored, error) -> logQuestWriteError(questId, error));
     }
 

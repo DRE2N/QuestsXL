@@ -41,6 +41,7 @@ public class InstanceManager {
      * Registered templates by ID.
      */
     private final Map<String, InstanceTemplate> templates = new ConcurrentHashMap<>();
+    private final CompletableFuture<Void> templatesLoaded = new CompletableFuture<>();
 
     /**
      * Active instances by their unique ID.
@@ -120,6 +121,7 @@ public class InstanceManager {
     private void loadAllTemplatesFromDatabase() {
         if (instanceDao == null) {
             QuestsXL.log("[InstanceManager] No database connection, skipping template loading");
+            finishTemplateLoading();
             return;
         }
 
@@ -145,14 +147,32 @@ public class InstanceManager {
                 plugin.getApartmentService().refreshTemplateIndex();
             }
             QuestsXL.log("[InstanceManager] Loaded " + templates.size() + " templates");
+            finishTemplateLoading();
             return null;
         })).exceptionally(error -> {
             QuestsXL.log("[InstanceManager] Error loading templates from database: " + error.getMessage());
+            finishTemplateLoading();
             return null;
         });
     }
 
     private record TemplateLoad(String id, InstanceDao.TemplateData data) { }
+
+    /**
+     * Completes on the main thread once the stored templates are registered, or failed to load.
+     * Code that creates a built-in template has to wait for this, or it would duplicate a stored one.
+     */
+    public CompletableFuture<Void> whenTemplatesLoaded() {
+        return templatesLoaded;
+    }
+
+    private void finishTemplateLoading() {
+        if (Bukkit.isPrimaryThread()) {
+            templatesLoaded.complete(null);
+        } else {
+            Bukkit.getScheduler().runTask(plugin, () -> templatesLoaded.complete(null));
+        }
+    }
 
     // ==================== Template Management ====================
 
@@ -201,18 +221,30 @@ public class InstanceManager {
      * @return The created template
      */
     public InstanceTemplate createTemplate(String id, World world, BoundingBox bounds) {
+        return createTemplate(id, world, bounds, false);
+    }
+
+    /**
+     * @param entitiesOnly instance only players and their mobs and leave the blocks in the shared world
+     */
+    public InstanceTemplate createTemplate(String id, World world, BoundingBox bounds, boolean entitiesOnly) {
         if (templates.containsKey(id)) {
             throw new IllegalArgumentException("Template with ID '" + id + "' already exists");
         }
 
         InstanceTemplate template = new InstanceTemplate(id, world, bounds);
-        template.captureFromWorld();
-        InstancePhysicalWorld.overlaySnapshot(template, templates.values());
-        templates.put(id, template);
-        InstancePhysicalWorld.clear(template);
-
-        QuestsXL.log("Created instance template '" + id + "' with " +
-                     template.getBaseBlocks().size() + " blocks");
+        if (entitiesOnly) {
+            template.setEntitiesOnly(true);
+            templates.put(id, template);
+            QuestsXL.log("Created entities-only instance template '" + id + "'");
+        } else {
+            template.captureFromWorld();
+            InstancePhysicalWorld.overlaySnapshot(template, templates.values());
+            templates.put(id, template);
+            InstancePhysicalWorld.clear(template);
+            QuestsXL.log("Created instance template '" + id + "' with " +
+                         template.getBaseBlocks().size() + " blocks");
+        }
 
         // Auto-save template to database
         if (instanceDao != null) {
@@ -279,7 +311,7 @@ public class InstanceManager {
             templates.remove(id, template);
             pendingLoads.entrySet().removeIf(entry -> entry.getKey().endsWith(":" + id));
             saveChains.entrySet().removeIf(entry -> entry.getKey().endsWith(":" + id));
-            InstancePhysicalWorld.restore(template, templates.values());
+            if (!template.isEntitiesOnly()) InstancePhysicalWorld.restore(template, templates.values());
             if (plugin.getApartmentService() != null) {
                 plugin.getApartmentService().refreshTemplateIndex();
             }
