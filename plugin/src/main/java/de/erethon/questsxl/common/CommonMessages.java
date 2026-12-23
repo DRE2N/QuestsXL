@@ -73,8 +73,6 @@ public class CommonMessages {
         registerMessage("explorer.progress", Locale.GERMAN, "<arg:0> von <arg:1>");
         registerMessage("explorer.distance", Locale.ENGLISH, "<arg:0> m");
         registerMessage("explorer.distance", Locale.GERMAN, "<arg:0> m");
-        registerMessage("explorer.back", Locale.ENGLISH, "All areas");
-        registerMessage("explorer.back", Locale.GERMAN, "Alle Gebiete");
         registerMessage("explorer.unknown", Locale.ENGLISH, "Undiscovered place");
         registerMessage("explorer.unknown", Locale.GERMAN, "Unentdeckter Ort");
         registerMessage("explorer.unknown.hint", Locale.ENGLISH, "A watchtower nearby may show you where it is.");
@@ -117,20 +115,12 @@ public class CommonMessages {
         registerMessage("gui.quest.title", Locale.GERMAN, "Quests");
         registerMessage("gui.quest.empty", Locale.ENGLISH, "No active quests");
         registerMessage("gui.quest.empty", Locale.GERMAN, "Keine aktiven Quests");
-        registerMessage("gui.quest.tracked", Locale.ENGLISH, "✔ Tracked");
-        registerMessage("gui.quest.tracked", Locale.GERMAN, "✔ Getrackt");
         registerMessage("gui.quest.click.track", Locale.ENGLISH, "Click to track");
         registerMessage("gui.quest.click.track", Locale.GERMAN, "Klicken zum Tracken");
         registerMessage("gui.quest.click.untrack", Locale.ENGLISH, "Click to untrack");
         registerMessage("gui.quest.click.untrack", Locale.GERMAN, "Klicken zum Entracken");
         registerMessage("gui.quest.objective.more", Locale.ENGLISH, "  …");
         registerMessage("gui.quest.objective.more", Locale.GERMAN, "  …");
-        registerMessage("gui.quest.nav.prev", Locale.ENGLISH, "◀ Previous page");
-        registerMessage("gui.quest.nav.prev", Locale.GERMAN, "◀ Vorherige Seite");
-        registerMessage("gui.quest.nav.next", Locale.ENGLISH, "Next page ▶");
-        registerMessage("gui.quest.nav.next", Locale.GERMAN, "Nächste Seite ▶");
-        registerMessage("gui.quest.nav.page", Locale.ENGLISH, "Page <arg:0> / <arg:1>");
-        registerMessage("gui.quest.nav.page", Locale.GERMAN, "Seite <arg:0> / <arg:1>");
         registerMessage("gui.quest.nav.count", Locale.ENGLISH, "<arg:0> active quests");
         registerMessage("gui.quest.nav.count", Locale.GERMAN, "<arg:0> aktive Quests");
 
@@ -203,8 +193,6 @@ public class CommonMessages {
         registerMessage("chronicle.button.close", Locale.GERMAN, "Schließen");
         registerMessage("chronicle.button.more", Locale.ENGLISH, "More…");
         registerMessage("chronicle.button.more", Locale.GERMAN, "Mehr…");
-        registerMessage("chronicle.button.back", Locale.ENGLISH, "Back");
-        registerMessage("chronicle.button.back", Locale.GERMAN, "Zurück");
         registerMessage("chronicle.button.offer", Locale.ENGLISH, "<arg:0> <dark_gray>- <gold><arg:1> marks");
         registerMessage("chronicle.button.offer", Locale.GERMAN, "<arg:0> <dark_gray>- <gold><arg:1> Marken");
         registerMessage("chronicle.shop.title", Locale.ENGLISH, "Chronicle offers");

@@ -101,8 +101,6 @@ public final class ExplorerDialog {
         }
         dialog.slot("heading", rows.isEmpty() ? text("empty." + tab).color(MUTED)
                 : set != null ? name(set.displayName().get()).color(LIGHT) : text("tab." + tab).color(LIGHT));
-        dialog.slot("back-label", set == null ? Component.empty() : text("back").color(GOLD));
-        if (set != null) dialog.action("back", clicked -> open(clicked, PLACES, null, 0));
 
         for (int index = 0; index < ROWS; index++) {
             int position = shown * ROWS + index;
@@ -124,7 +122,8 @@ public final class ExplorerDialog {
         dialog.slot("next-label", shown == pages - 1 ? Component.empty() : Component.text("›", GOLD));
         if (shown > 0) dialog.action("previous", clicked -> open(clicked, tab, area, shown - 1));
         if (shown < pages - 1) dialog.action("next", clicked -> open(clicked, tab, area, shown + 1));
-        dialog.show(player);
+        // An area is a step of its own, so the arrow leads from its places back to all areas.
+        dialog.route(set == null ? "explorer" : "explorer-area", clicked -> open(clicked, tab, area, shown)).show(player);
     }
 
     private void header(Rhea.DialogBuilder dialog) {

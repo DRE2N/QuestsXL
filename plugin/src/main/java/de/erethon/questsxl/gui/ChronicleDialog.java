@@ -57,7 +57,7 @@ public final class ChronicleDialog {
             buttons.add(button(player, Component.translatable("qxl.chronicle.button.reroll.weekly", questName(quest)),
                     p -> reroll(qPlayer, quest, false)));
         }
-        show(player, Component.translatable("qxl.chronicle.title"), body, buttons);
+        show(player, Component.translatable("qxl.chronicle.title"), body, buttons, p -> open(qPlayer));
     }
 
     public static void openShop(QPlayer qPlayer) {
@@ -74,8 +74,7 @@ public final class ChronicleDialog {
             buttons.add(button(player, Component.translatable("qxl.chronicle.button.offer", offer.name().get(),
                     Component.text(offer.price())), p -> buy(qPlayer, offer)));
         }
-        buttons.add(button(player, Component.translatable("qxl.chronicle.button.back"), p -> open(qPlayer)));
-        show(player, Component.translatable("qxl.chronicle.shop.title"), body, buttons);
+        show(player, Component.translatable("qxl.chronicle.shop.title"), body, buttons, p -> openShop(qPlayer));
     }
 
     private static void buy(QPlayer qPlayer, ChronicleSettings.Offer offer) {
@@ -123,7 +122,7 @@ public final class ChronicleDialog {
         return manager.getNextWeeklyReset().toLocalDate().toEpochDay() / 7;
     }
 
-    private static Component questName(QQuest quest) {
+    static Component questName(QQuest quest) {
         return quest.displayName() != null ? quest.displayName().get() : Component.text(quest.getName());
     }
 
@@ -132,14 +131,14 @@ public final class ChronicleDialog {
         return new RheaPrompt.Choice(printable(text), text, onClick, false);
     }
 
-    private static void show(Player player, Component title, List<Component> body, List<RheaPrompt.Choice> buttons) {
+    static void show(Player player, Component title, List<Component> body, List<RheaPrompt.Choice> buttons, Consumer<Player> reopen) {
         if (prompt == null) prompt = new RheaPrompt(QuestsXL.get(), new Rhea(QuestsXL.get()), "rhea/templates");
         RheaPrompt.Labels labels = new RheaPrompt.Labels(
-                localize(player, Component.translatable("qxl.chronicle.title")),
+                localize(player, title),
                 localize(player, Component.translatable("qxl.chronicle.button.close")),
                 printable(localize(player, Component.translatable("qxl.chronicle.button.more"))));
         prompt.show(player, labels, printable(localize(player, title)),
-                body.stream().map(component -> printable(localize(player, component))).toList(), buttons);
+                body.stream().map(component -> printable(localize(player, component))).toList(), buttons, reopen);
     }
 
     /** Painted windows measure their text, so anything the client would resolve itself becomes plain text. */

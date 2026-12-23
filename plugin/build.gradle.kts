@@ -14,6 +14,8 @@ plugins {
 val papyrusVersion = "26.4.1-SNAPSHOT"
 
 dependencies {
+    // First, because the Hecate jar brings an older copy of the same classes
+    compileOnly("de.erethon.rhea:Rhea:0.1.0-SNAPSHOT")
     api(project(":language"))
     paperweight.devBundle("de.erethon.papyrus", papyrusVersion) { isChanging = true }
     compileOnly("de.erethon.aergia:Aergia:1.0.1") { isTransitive = false }

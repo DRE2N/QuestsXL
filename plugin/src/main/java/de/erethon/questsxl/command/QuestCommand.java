@@ -4,7 +4,7 @@ import de.erethon.bedrock.chat.MessageUtil;
 import de.erethon.bedrock.command.ECommand;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.component.objective.QObjective;
-import de.erethon.questsxl.gui.QuestGUI;
+import de.erethon.questsxl.gui.QuestLogDialog;
 import de.erethon.questsxl.player.QPlayer;
 import de.erethon.questsxl.quest.ActiveQuest;
 import org.bukkit.command.CommandSender;
@@ -31,7 +31,7 @@ public class QuestCommand extends ECommand {
         Player player = (Player) commandSender;
         QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(player);
         if (args.length > 1 && args[1].equalsIgnoreCase("gui")) {
-            new QuestGUI(qPlayer).open();
+            QuestLogDialog.open(qPlayer);
             return;
         }
         if (args.length > 1 && args[1].equalsIgnoreCase("track")) {
