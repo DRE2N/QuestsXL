@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { Badge, Box, Button, Divider, Group, Paper, ScrollArea, Stack, Tabs, Text } from '@mantine/core';
+import { Badge, Box, Button, Divider, Group, Paper, ScrollArea, Stack, Tabs, Text, Title } from '@mantine/core';
 import { IconPlus } from '@tabler/icons-react';
 import type { AssetCatalog, Catalog, ContentItem, QxlDocument, QxlEntry, Selection } from '../../api/types';
 import { AetherMobWorkspace } from '../aether/AetherMobWorkspace';
@@ -150,7 +150,7 @@ export function VisualWorkspace({ doc, sourceJump, selectedPath, selectedItem, s
     <Box p="lg">
       <Group justify="space-between" mb="md">
         <Box>
-          <Text fw={700} size="lg">{selectedPath || 'No content selected'}</Text>
+          <Title order={2}>{selectedPath || 'No content selected'}</Title>
           <Text c="dimmed" size="sm">Editing QComponent</Text>
         </Box>
         <Group gap="xs">

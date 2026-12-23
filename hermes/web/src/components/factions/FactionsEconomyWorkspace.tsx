@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Tabs, Text, TextInput } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Tabs, Text, Title, TextInput } from '@mantine/core';
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 
@@ -46,7 +46,7 @@ export function FactionsEconomyWorkspace({ selectedPath, yaml, disabled, onYamlC
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>
-            <Text fw={700} size="lg">{selectedPath || 'economy.yml'}</Text>
+            <Title order={2}>{selectedPath || 'economy.yml'}</Title>
             <Text c="dimmed" size="sm">Town economy rules</Text>
           </Box>
           <Group gap="xs">

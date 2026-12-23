@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ActionIcon, Alert, Badge, Box, Button, Group, MultiSelect, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Tabs, TagsInput, Text, TextInput, Textarea } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Group, MultiSelect, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Tabs, TagsInput, Text, Title, TextInput, Textarea } from '@mantine/core';
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 
@@ -72,7 +72,7 @@ export function FactionsHomeWorkspace({ selectedPath, yaml, disabled, onYamlChan
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>
-            <Text fw={700} size="lg">{selectedPath || 'home.yml'}</Text>
+            <Title order={2}>{selectedPath || 'home.yml'}</Title>
             <Text c="dimmed" size="sm">Hearth &amp; residents</Text>
           </Box>
           <Group gap="xs">

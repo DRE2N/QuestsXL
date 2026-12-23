@@ -13,7 +13,7 @@ import {
   Select,
   Stack,
   Table,
-  Text,
+  Text, Title,
   TextInput
 } from '@mantine/core';
 import { IconCalculator, IconRefresh, IconScale, IconTransform } from '@tabler/icons-react';
@@ -189,7 +189,7 @@ export function BalanceWorkspace({ canEdit, contentAccess, overlays }: {
     <Box p="lg">
       <Group justify="space-between" mb="md">
         <Box>
-          <Group gap="xs"><IconScale size={22} /><Text fw={700} size="lg">Combat Balance</Text></Group>
+          <Group gap="xs"><IconScale size={22} /><Title order={2}>Combat Balance</Title></Group>
           <Text c="dimmed" size="sm">Cross-file Spellbook, Aether, Hecate, and Hephaestus values</Text>
         </Box>
         <Group gap="xs">

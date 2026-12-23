@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Alert, Badge, Box, Group, NumberInput, Paper, ScrollArea, SimpleGrid, Stack, Tabs, Text } from '@mantine/core';
+import { Alert, Badge, Box, Group, NumberInput, Paper, ScrollArea, SimpleGrid, Stack, Tabs, Text, Title } from '@mantine/core';
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 
@@ -74,7 +74,7 @@ export function FactionsScoringWorkspace({ selectedPath, yaml, disabled, onYamlC
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>
-            <Text fw={700} size="lg">{selectedPath || 'scoring.yml'}</Text>
+            <Title order={2}>{selectedPath || 'scoring.yml'}</Title>
             <Text c="dimmed" size="sm">Which actions earn war score during scoring windows</Text>
           </Box>
           <Group gap="xs">

@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Alert, Badge, Box, Group, NumberInput, Paper, ScrollArea, SegmentedControl, SimpleGrid, Stack, Switch, Tabs, Text } from '@mantine/core';
+import { Alert, Badge, Box, Group, NumberInput, Paper, ScrollArea, SegmentedControl, SimpleGrid, Stack, Switch, Tabs, Text, Title } from '@mantine/core';
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 
@@ -66,7 +66,7 @@ export function HecateCombatWorkspace({ selectedPath, yaml, disabled, onYamlChan
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>
-            <Text fw={700} size="lg">{selectedPath || 'combat.yml'}</Text>
+            <Title order={2}>{selectedPath || 'combat.yml'}</Title>
             <Text c="dimmed" size="sm">Dodge, endurance and ultimates in combat mode</Text>
           </Box>
           <Group gap="xs">

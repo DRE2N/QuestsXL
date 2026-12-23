@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Alert, Badge, Box, Group, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Tabs, Text, TextInput } from '@mantine/core';
+import { Alert, Badge, Box, Group, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Tabs, Text, Title, TextInput } from '@mantine/core';
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 
@@ -38,7 +38,7 @@ export function FactionsQuarterWorkspace({ selectedPath, yaml, disabled, onYamlC
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>
-            <Text fw={700} size="lg">{selectedPath || 'quarter.yml'}</Text>
+            <Title order={2}>{selectedPath || 'quarter.yml'}</Title>
             <Text c="dimmed" size="sm">The season winner's quarter in the capital</Text>
           </Box>
           <Group gap="xs">

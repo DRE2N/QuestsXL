@@ -33,9 +33,11 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
+import java.nio.file.attribute.BasicFileAttributes;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.LinkedHashSet;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -44,6 +46,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ForkJoinPool;
+import java.util.stream.Stream;
 
 public class HermesContentService {
 
@@ -54,25 +58,31 @@ public class HermesContentService {
     private final Path draftRoot;
     private final Path backupRoot;
     private final ContentCompiler qxlCompiler = new ContentCompiler();
+    private final HermesContentCounts counts = new HermesContentCounts(
+            Arrays.stream(HermesContentType.values()).filter(type -> type.visibleInWebEditor() && type.directory()).toList(),
+            this::countItems, ForkJoinPool.commonPool());
 
     public HermesContentService(Hermes plugin) {
         this.plugin = plugin;
         this.qxl = QuestsXL.get();
         this.draftRoot = plugin.getDataFolder().toPath().resolve("web-drafts");
         this.backupRoot = plugin.getDataFolder().toPath().resolve("web-backups");
+        counts.refreshIfOutdated();
     }
 
     public List<Map<String, Object>> listTypes() {
+        counts.refreshIfOutdated();
         List<Map<String, Object>> result = new ArrayList<>();
         for (HermesContentType type : HermesContentType.values()) {
             if (!type.visibleInWebEditor()) {
                 continue;
             }
-            result.add(Map.of(
-                    "id", type.id(),
-                    "label", type.label(),
-                    "directory", type.directory()
-            ));
+            Map<String, Object> dto = new LinkedHashMap<>();
+            dto.put("id", type.id());
+            dto.put("label", type.label());
+            dto.put("directory", type.directory());
+            counts.get(type).ifPresent(count -> dto.put("count", count));
+            result.add(dto);
         }
         return result;
     }
@@ -112,6 +122,29 @@ public class HermesContentService {
     }
 
     public List<Map<String, Object>> listItems(HermesContentType type) throws IOException {
+        List<Map<String, Object>> items = readItems(type);
+        counts.set(type, items.size());
+        return items;
+    }
+
+    private int countItems(HermesContentType type) throws IOException {
+        if (isVirtualHephaestusType(type)) {
+            return listVirtualHephaestusItems(type).size();
+        }
+        Path root = requireRoot(type);
+        if (!Files.exists(root)) {
+            return 0;
+        }
+        try (var files = contentFiles(type, root)) {
+            return Math.toIntExact(files.count());
+        }
+    }
+
+    private static Stream<Path> contentFiles(HermesContentType type, Path root) throws IOException {
+        return Files.find(root, Integer.MAX_VALUE, (path, attributes) -> attributes.isRegularFile() && matchesContentExtension(type, path));
+    }
+
+    private List<Map<String, Object>> readItems(HermesContentType type) throws IOException {
         if (type == HermesContentType.TRANSLATIONS) {
             return listTranslationItems();
         }
@@ -128,10 +161,8 @@ public class HermesContentService {
         if (!Files.exists(root)) {
             Files.createDirectories(root);
         }
-        try (var stream = Files.walk(root)) {
-            stream.filter(Files::isRegularFile)
-                    .filter(path -> matchesContentExtension(type, path))
-                    .sorted(Comparator.comparing(path -> root.relativize(path).toString()))
+        try (var stream = contentFiles(type, root)) {
+            stream.sorted(Comparator.comparing(path -> root.relativize(path).toString()))
                     .forEach(path -> result.add(itemDto(type, normalize(root.relativize(path)), path, true)));
         }
         return result;
@@ -2310,12 +2341,12 @@ public class HermesContentService {
         dto.put("path", displayPath);
         dto.put("id", idFromPath(displayPath));
         dto.put("exists", exists);
-        if (Files.exists(path)) {
-            try {
-                dto.put("updatedAt", Files.getLastModifiedTime(path).toInstant().toString());
-                dto.put("size", Files.size(path));
-            } catch (IOException ignored) {
-            }
+        try {
+            // One lookup for both values: with thousands of files on a mounted folder each extra one adds seconds.
+            BasicFileAttributes attributes = Files.readAttributes(path, BasicFileAttributes.class);
+            dto.put("updatedAt", attributes.lastModifiedTime().toInstant().toString());
+            dto.put("size", attributes.size());
+        } catch (IOException ignored) {
         }
         return dto;
     }

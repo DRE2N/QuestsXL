@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react';
-import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, Stack, Tabs, Table, Text, TextInput, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, Stack, Tabs, Table, Text, Title, TextInput, Tooltip } from '@mantine/core';
 import { IconChevronDown, IconChevronRight, IconCopy, IconPlus, IconTrash } from '@tabler/icons-react';
 import { parseDocument, stringify } from 'yaml';
 import type { AssetCatalog } from '../../api/types';
@@ -89,7 +89,7 @@ export function ExplorablesWorkspace({ selectedPath, yaml, assets, disabled, onY
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>
-            <Text fw={700} size="lg">{selectedPath || 'explorables.yml'}</Text>
+            <Title order={2}>{selectedPath || 'explorables.yml'}</Title>
             <Text c="dimmed" size="sm">{rows.filter((row) => row.type === 'poi').length} points, {rows.filter((row) => row.type === 'lootChest').length} loot chests, {rows.filter((row) => row.type === 'waypoint').length} waypoints, {sets.length} sets</Text>
           </Box>
           <Group gap="xs">

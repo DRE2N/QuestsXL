@@ -27,12 +27,12 @@ export function CheckMessageCard({ message, onNavigate }: { message: CheckMessag
   const color = passed ? 'green' : severity === 'warning' ? 'yellow' : severity === 'info' ? 'blue' : 'red';
   const position = message.line ? `Line ${message.line}${message.column ? `:${message.column}` : ''}` : '';
   return (
-    <Paper p="sm" withBorder style={{ borderLeft: `3px solid var(--mantine-color-${color}-6)` }}>
+    <Paper p="sm" withBorder style={{ borderColor: `var(--mantine-color-${color}-7)` }}>
       <Stack gap={6}>
         <Group justify="space-between" align="start" gap="xs">
           <Box>
             <Group gap="xs">
-              <Text fw={700} c={color}>{message.title || 'Check failed'}</Text>
+              <Text fw={600} c={color}>{message.title || 'Check failed'}</Text>
               {!passed && <Badge size="xs" color={color} variant="light">{severity}</Badge>}
               {message.code && message.code !== message.title && <Badge size="xs" variant="outline">{message.code}</Badge>}
             </Group>

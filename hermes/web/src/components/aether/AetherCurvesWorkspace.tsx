@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, Stack, Table, Tabs, Text, TextInput } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, Stack, Table, Tabs, Text, Title, TextInput } from '@mantine/core';
 import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
@@ -47,7 +47,7 @@ export function AetherCurvesWorkspace({ selectedPath, yaml, disabled, onYamlChan
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>
-            <Text fw={700} size="lg">{selectedPath || 'mob-attribute-curves.yml'}</Text>
+            <Title order={2}>{selectedPath || 'mob-attribute-curves.yml'}</Title>
             <Text c="dimmed" size="sm">Level curves and ranks for Aether mobs</Text>
           </Box>
           <Group gap="xs">

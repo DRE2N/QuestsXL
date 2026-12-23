@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, Stack, Table, Tabs, Text, TextInput, Textarea } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, Stack, Table, Tabs, Text, Title, TextInput, Textarea } from '@mantine/core';
 import { IconArrowDown, IconArrowUp, IconCopy, IconPlus, IconTrash } from '@tabler/icons-react';
 import { parseDocument, stringify } from 'yaml';
 import type { AssetCatalog, AssetOption, Catalog, QxlEntry } from '../../api/types';
@@ -46,7 +46,7 @@ export function AetherMobWorkspace({ selectedPath, yaml, catalog, assets, disabl
     <Box p="lg">
       <Group justify="space-between" mb="md">
         <Box>
-          <Text fw={700} size="lg">{selectedPath || 'New Aether mob'}</Text>
+          <Title order={2}>{selectedPath || 'New Aether mob'}</Title>
           <Text c="dimmed" size="sm">Aether creature editor</Text>
         </Box>
         <Group gap="xs">
@@ -778,7 +778,7 @@ function GoalProfilesEditor({ behavior, assets, disabled, onChange }: { behavior
 }
 
 function SectionTitle({ title, description }: { title: string; description: string }) {
-  return <Box><Text fw={700} size="lg">{title}</Text><Text size="sm" c="dimmed">{description}</Text></Box>;
+  return <Box><Title order={2}>{title}</Title><Text size="sm" c="dimmed">{description}</Text></Box>;
 }
 
 function ValidationSummary({ errors }: { errors: Record<string, string> }) {

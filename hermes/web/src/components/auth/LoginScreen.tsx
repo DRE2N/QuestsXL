@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Box, Button, Code, Group, MantineProvider, Paper, PasswordInput, Stack, Tabs, Text, TextInput, ThemeIcon } from '@mantine/core';
-import { IconSettings } from '@tabler/icons-react';
+import { Box, Button, Code, Group, MantineProvider, Paper, PasswordInput, Stack, Tabs, Text, TextInput, Title } from '@mantine/core';
 import { api } from '../../api/client';
+import { theme } from '../../theme';
 
 type AuthResult = { success: boolean; message: string; token?: string };
 
@@ -13,6 +13,7 @@ export function LoginScreen({ onLogin, error, serverPanel }: { onLogin: () => vo
   const [setupMessage, setSetupMessage] = useState('');
   const [localError, setLocalError] = useState(error);
   const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState<string | null>('login');
   useEffect(() => { setLocalError(error); }, [error]);
   const login = async () => {
     setBusy(true);
@@ -50,12 +51,12 @@ export function LoginScreen({ onLogin, error, serverPanel }: { onLogin: () => vo
     }
   };
   return (
-    <MantineProvider defaultColorScheme="dark">
+    <MantineProvider theme={theme} forceColorScheme="dark">
       <Box className="loginShell">
-        <Paper p="xl" w={serverPanel ? 920 : 380} maw="calc(100vw - 32px)" withBorder>
+        <Paper p="xl" w={tab === 'server' ? 920 : 400} maw="calc(100vw - 32px)" withBorder>
           <Stack>
-            <Group><ThemeIcon color="teal"><IconSettings size={18} /></ThemeIcon><Text fw={700}>Erethon</Text></Group>
-            <Tabs defaultValue="login">
+            <Group gap="sm"><img src="https://erethon.de/favicon_32.png" alt="" className="brandIcon" /><Title order={1} size="h2">Erethon</Title></Group>
+            <Tabs value={tab} onChange={setTab}>
               <Tabs.List grow>
                 <Tabs.Tab value="login">Log in</Tabs.Tab>
                 <Tabs.Tab value="setup">Set password</Tabs.Tab>
@@ -78,7 +79,7 @@ export function LoginScreen({ onLogin, error, serverPanel }: { onLogin: () => vo
               </Tabs.Panel>
               {serverPanel && <Tabs.Panel value="server" pt="md">{serverPanel}</Tabs.Panel>}
             </Tabs>
-            {localError && <Text c="red" size="sm">{localError}</Text>}
+            {localError && localError !== 'Not authenticated' && <Text c="red" size="sm">{localError}</Text>}
           </Stack>
         </Paper>
       </Box>

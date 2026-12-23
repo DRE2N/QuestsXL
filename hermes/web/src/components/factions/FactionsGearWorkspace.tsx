@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Alert, Badge, Box, Group, NumberInput, Paper, ScrollArea, SimpleGrid, Stack, Switch, Tabs, Text } from '@mantine/core';
+import { Alert, Badge, Box, Group, NumberInput, Paper, ScrollArea, SimpleGrid, Stack, Switch, Tabs, Text, Title } from '@mantine/core';
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 
@@ -42,7 +42,7 @@ export function FactionsGearWorkspace({ selectedPath, yaml, disabled, onYamlChan
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>
-            <Text fw={700} size="lg">{selectedPath || 'gear.yml'}</Text>
+            <Title order={2}>{selectedPath || 'gear.yml'}</Title>
             <Text c="dimmed" size="sm">Gear stats in war zones</Text>
           </Box>
           <Group gap="xs">

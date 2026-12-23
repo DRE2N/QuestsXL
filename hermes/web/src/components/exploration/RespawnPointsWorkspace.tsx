@@ -1,4 +1,4 @@
-import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, Stack, Tabs, Text, TextInput, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, Stack, Tabs, Text, Title, TextInput, Tooltip } from '@mantine/core';
 import { IconCopy, IconPlus, IconTrash } from '@tabler/icons-react';
 import { parseDocument, stringify } from 'yaml';
 import type { AssetCatalog } from '../../api/types';
@@ -33,7 +33,7 @@ export function RespawnPointsWorkspace({ selectedPath, yaml, assets, disabled, o
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>
-            <Text fw={700} size="lg">{selectedPath || 'respawnPoints.yml'}</Text>
+            <Title order={2}>{selectedPath || 'respawnPoints.yml'}</Title>
             <Text c="dimmed" size="sm">{rows.length} respawn points / waypoints</Text>
           </Box>
           <Group gap="xs">

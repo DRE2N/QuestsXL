@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ActionIcon, Alert, Badge, Box, Button, Code, Group, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Tabs, Text, TextInput, Textarea, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Code, Group, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Tabs, Text, Title, TextInput, Textarea, Tooltip } from '@mantine/core';
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 import type { AssetCatalog } from '../../api/types';
@@ -31,7 +31,7 @@ export function WorldPointsWorkspace({ selectedPath, yaml, disabled, onYamlChang
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>
-            <Text fw={700} size="lg">{selectedPath || 'worldPoints.yml'}</Text>
+            <Title order={2}>{selectedPath || 'worldPoints.yml'}</Title>
             <Text c="dimmed" size="sm">Watchtowers, flight and riding courses, explorer titles</Text>
           </Box>
           <Group gap="xs">

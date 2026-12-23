@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Alert, Badge, Box, Button, Collapse, Group, MultiSelect, NumberInput, Paper, ScrollArea, Select, Stack, Table, Tabs, Text, TextInput } from '@mantine/core';
+import { Alert, Badge, Box, Button, Collapse, Group, MultiSelect, NumberInput, Paper, ScrollArea, Select, Stack, Table, Tabs, Text, Title, TextInput } from '@mantine/core';
 import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { parseDocument, stringify } from 'yaml';
 import type { AssetCatalog } from '../../api/types';
@@ -52,7 +52,7 @@ export function FactionsBuildingWorkspace({ selectedPath, yaml, assets, disabled
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>
-            <Text fw={700} size="lg">{selectedPath || 'New building'}</Text>
+            <Title order={2}>{selectedPath || 'New building'}</Title>
             <Text c="dimmed" size="sm">Factions building definition</Text>
           </Box>
           <Group gap="xs">

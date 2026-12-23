@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Badge, Group, Paper, SegmentedControl, Table, Text, TextInput } from '@mantine/core';
+import { Badge, Group, Paper, SegmentedControl, Table, Text, TextInput, Title } from '@mantine/core';
 import { api } from '../../api/client';
 
 type TelemetryRow = {
@@ -52,11 +52,11 @@ export function EventTelemetryPanel() {
   const flagged = (summary?.events || []).filter((row) => row.flags.length > 0).length;
 
   return (
-    <Paper withBorder p="md" radius="md">
-      <Group justify="space-between" mb="sm">
+    <Paper withBorder p="md">
+      <Group justify="space-between" align="start" mb="sm">
         <div>
-          <Text fw={700}>Event telemetry</Text>
-          <Text size="xs" c="dimmed">
+          <Title order={3}>Event telemetry</Title>
+          <Text size="xs" c="dimmed" maw={760}>
             {summary ? `${summary.rows} runs, ${summary.events.length} events and incident recipes, ${flagged} flagged. ` : ''}
             Flagged: success below {Math.round((summary?.flagSuccessRate ?? 0.4) * 100)} % (at least {summary?.flagMinRuns ?? 5} runs) or median duration above {Math.round((summary?.flagMedianSeconds ?? 900) / 60)} min. Duration, participants and fail stage are recorded for runs since this update.
           </Text>
@@ -70,7 +70,7 @@ export function EventTelemetryPanel() {
       {!error && rows.length === 0 && <Text size="sm" c="dimmed">No event runs recorded in this period.</Text>}
       {rows.length > 0 && (
         <Table.ScrollContainer minWidth={900}>
-          <Table striped highlightOnHover verticalSpacing={4} fz="xs">
+          <Table highlightOnHover verticalSpacing={4} fz="xs">
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>Event</Table.Th>

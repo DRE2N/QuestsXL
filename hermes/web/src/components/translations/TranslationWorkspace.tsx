@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { ActionIcon, Badge, Box, Button, Group, Paper, ScrollArea, Select, Stack, Tabs, Text, TextInput, Tooltip } from '@mantine/core';
+import { ActionIcon, Badge, Box, Button, Group, Paper, ScrollArea, Select, Stack, Tabs, Text, Title, TextInput, Tooltip } from '@mantine/core';
 import { IconCopy, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { parseDocument, stringify } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
@@ -108,7 +108,7 @@ export function TranslationWorkspace({ selectedPath, yaml, baseYaml, disabled, o
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>
-            <Text fw={700} size="lg">{parsed.plugin || selectedPath || 'Translations'}</Text>
+            <Title order={2}>{parsed.plugin || selectedPath || 'Translations'}</Title>
             <Text c="dimmed" size="sm">{parsed.rows.length} translation keys</Text>
           </Box>
           <Group gap="xs">

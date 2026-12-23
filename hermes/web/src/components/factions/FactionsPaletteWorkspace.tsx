@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Alert, Badge, Box, Group, MultiSelect, NumberInput, Paper, ScrollArea, Select, Stack, Tabs, Text, TextInput } from '@mantine/core';
+import { Alert, Badge, Box, Group, MultiSelect, NumberInput, Paper, ScrollArea, Select, Stack, Tabs, Text, Title, TextInput } from '@mantine/core';
 import { parseDocument, stringify } from 'yaml';
 import type { AssetCatalog } from '../../api/types';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
@@ -35,7 +35,7 @@ export function FactionsPaletteWorkspace({ selectedPath, yaml, assets, disabled,
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>
-            <Text fw={700} size="lg">{selectedPath || 'New build palette'}</Text>
+            <Title order={2}>{selectedPath || 'New build palette'}</Title>
             <Text c="dimmed" size="sm">Blocks members can take from the Builder's Depot (/f depot)</Text>
           </Box>
           <Group gap="xs">

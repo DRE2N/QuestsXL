@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Badge, Box, Button, Code, Divider, Group, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Text, TextInput, Textarea } from '@mantine/core';
+import { Badge, Box, Button, Code, Divider, Group, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Text, TextInput, Textarea, Title, UnstyledButton } from '@mantine/core';
 import { IconCopy, IconMapPin, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react';
 import { api } from '../../api/client';
 import type { AssetOption, NamedLocation } from '../../api/types';
@@ -125,8 +125,7 @@ export function NamedLocationsWorkspace({ canEdit, worlds }: { canEdit: boolean;
       <Stack gap="lg">
         <Group justify="space-between" align="flex-end">
           <Box>
-            <Text size="xs" c="dimmed" tt="uppercase" fw={700}>QuestsXL Content · locations.yml</Text>
-            <Text fw={800} size="32px">Named locations</Text>
+            <Title order={1}>Named locations</Title>
             <Text c="dimmed">Reusable positions for events, actions, objectives</Text>
           </Box>
           <Group>
@@ -143,9 +142,9 @@ export function NamedLocationsWorkspace({ canEdit, worlds }: { canEdit: boolean;
               </Box>
               <Divider />
               <ScrollArea h={600}>
-                <Stack gap="xs" p="sm">
+                <Stack gap={2} p="xs">
                   {filtered.map((location) => (
-                    <Paper key={location.id} p="sm" withBorder className="categoryCard clickable" onClick={() => choose(location)}>
+                    <UnstyledButton key={location.id} className={`pickRow ${location.id === selectedId ? 'active' : ''}`} onClick={() => choose(location)}>
                       <Group justify="space-between" wrap="nowrap">
                         <Box>
                           <Group gap="xs">
@@ -154,11 +153,11 @@ export function NamedLocationsWorkspace({ canEdit, worlds }: { canEdit: boolean;
                           </Group>
                           <Text size="sm" c="dimmed" lineClamp={1}>{location.description || (location.set ? 'No description' : 'Referenced by content')}</Text>
                         </Box>
-                        <Badge variant="light" color={location.set ? 'blue' : 'yellow'}>
+                        <Badge color={location.set ? 'gray' : 'yellow'}>
                           {location.set ? location.world : 'Not set'}
                         </Badge>
                       </Group>
-                    </Paper>
+                    </UnstyledButton>
                   ))}
                   {filtered.length === 0 && <Text c="dimmed" ta="center" py="xl">No locations match.</Text>}
                 </Stack>
@@ -219,7 +218,7 @@ export function NamedLocationsWorkspace({ canEdit, worlds }: { canEdit: boolean;
               <Paper p="sm" withBorder>
                 <Text size="sm" fw={600}>Use from YAML</Text>
                 <Code block>{`location:\n  ref: ${draft.id || 'event.example.center'}`}</Code>
-                <Text size="xs" c="dimmed" mt="xs">In game: <Code>/q location set {draft.id || '&lt;id&gt;'}</Code></Text>
+                <Text size="xs" c="dimmed" mt="xs">In game: <Code>/q location set {draft.id || '<id>'}</Code></Text>
               </Paper>
               {message && <Text size="sm" c={message.startsWith('Saved') || message.startsWith('Copied') || message.startsWith('Deleted') ? 'green' : 'red'}>{message}</Text>}
               <Group justify="space-between">

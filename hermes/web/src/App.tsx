@@ -10,6 +10,7 @@ import {
   Collapse,
   Divider,
   Group,
+  Loader,
   MantineProvider,
   Modal,
   Paper,
@@ -19,22 +20,19 @@ import {
   Tabs,
   Text,
   TextInput,
-  ThemeIcon,
   Tooltip
 } from '@mantine/core';
 import {
   IconAlertTriangle,
-  IconCircleCheck,
-  IconDeviceFloppy,
-  IconEye,
   IconGitBranch,
   IconPlus,
   IconReload,
-  IconScale,
   IconSearch,
   IconSettings,
-  IconUpload
+  IconUpload,
+  IconUsers
 } from '@tabler/icons-react';
+import { theme } from './theme';
 import { api } from './api/client';
 import type { AssetCatalog, Catalog, ComponentEntry, ComponentParam, ContentItem, ContentType, EditorKind, EntryCategory, QxlDocument, QxlEntry, QxlInteraction, QxlStage, RewardSlot, Selection, VariableOption, WebUser } from './api/types';
 import type { AddTarget } from './model/qxlDocument';
@@ -88,6 +86,7 @@ type GitStatus = {
   warnings?: CheckMessage[];
 };
 type ContentStatus = 'clean' | 'staged' | 'invalid' | 'published';
+const STATUS_LABELS: Record<ContentStatus, string> = { clean: 'No changes', staged: 'Draft', invalid: 'Check failed', published: 'Published' };
 type EditBuffer = {
   type: string;
   path: string;
@@ -156,6 +155,9 @@ export default function App() {
   const [serverOpen, setServerOpen] = useState(initialRoute.view === 'server');
   const [locationsOpen, setLocationsOpen] = useState(initialRoute.view === 'locations');
   const [balanceOpen, setBalanceOpen] = useState(initialRoute.view === 'balance');
+  // True from the moment a file or content type is requested until its data is on screen.
+  const [contentLoading, setContentLoading] = useState(Boolean(initialRoute.type || initialRoute.path));
+  const [mobilePane, setMobilePane] = useState<'files' | 'editor' | 'inspector'>('editor');
   const [gitOpen, setGitOpen] = useState(false);
   const [usersOpen, setUsersOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
@@ -165,6 +167,7 @@ export default function App() {
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
   const contentNavigation = useRef(0);
   const daedalusUploadInput = useRef<HTMLInputElement | null>(null);
+  const view = serverOpen ? 'server' : locationsOpen ? 'locations' : balanceOpen ? 'balance' : dashboardOpen ? 'dashboard' : 'content';
   const canEdit = me?.role === 'EDITOR' || me?.role === 'ADMIN';
   const isAuthor = me?.role === 'AUTHOR';
   const canAuthorType = isAuthor && Boolean(reviewQueue?.settings.types.includes(selectedType));
@@ -214,6 +217,14 @@ export default function App() {
     }
   };
 
+  const refreshTypes = async () => {
+    try {
+      setTypes(await api<ContentType[]>('/api/content/types'));
+    } catch {
+      // Keep the known types; this only refreshes the numbers in the overview.
+    }
+  };
+
   const loadGitStatus = async () => {
     try {
       const loaded = await api<GitStatus>('/api/git/status');
@@ -232,6 +243,8 @@ export default function App() {
   };
 
   const updateCurrentYaml = (next: string, nextStatus: ContentStatus = 'staged') => {
+    // No buffer yet means the file is still loading; staging now would replace it with an empty document.
+    if (selectedPath && selectedType !== 'daedalusModels' && !buffers[bufferKey(selectedType, selectedPath)]) return;
     setYaml(next);
     setStatus(nextStatus);
     if (!selectedPath || selectedType === 'daedalusModels') return;
@@ -306,6 +319,15 @@ export default function App() {
   const loadItems = async (type = selectedType) => {
     if (!me) return;
     const request = ++contentNavigation.current;
+    setContentLoading(true);
+    try {
+      await loadItemsFor(request, type);
+    } finally {
+      if (request === contentNavigation.current) setContentLoading(false);
+    }
+  };
+
+  const loadItemsFor = async (request: number, type: string) => {
     const loaded = type === 'daedalusModels' ? await api<ContentItem[]>('/api/files/daedalusModels') : await api<ContentItem[]>(`/api/content/${type}`);
     if (request !== contentNavigation.current) return;
     setItems(loaded);
@@ -360,7 +382,13 @@ export default function App() {
       }
       return;
     }
-    const data = await api<{ yaml: string; draft?: { exists: boolean; yaml?: string } }>(`/api/content/${type}/read?path=${encodeURIComponent(path)}`);
+    setContentLoading(true);
+    let data: { yaml: string; draft?: { exists: boolean; yaml?: string } };
+    try {
+      data = await api(`/api/content/${type}/read?path=${encodeURIComponent(path)}`);
+    } finally {
+      if (request === contentNavigation.current) setContentLoading(false);
+    }
     if (request !== contentNavigation.current) return;
     const nextYaml = data.draft?.exists && data.draft.yaml != null ? data.draft.yaml : data.yaml;
     const nextStatus: ContentStatus = data.draft?.exists ? 'staged' : 'clean';
@@ -389,10 +417,23 @@ export default function App() {
   };
 
   useEffect(() => { loadSession(); }, []);
+  const countsPending = types.some((type) => type.directory && type.count == null);
+  useEffect(() => {
+    if (!me || view !== 'dashboard' || !countsPending) return;
+    // Right after a server start the first count is still running.
+    const timer = window.setTimeout(() => void refreshTypes(), 1500);
+    return () => window.clearTimeout(timer);
+  }, [me, view, types]);
   useEffect(() => {
     if (!me) return;
     loadGitStatus().catch(console.error);
-    if (!dashboardOpen && !serverOpen && !locationsOpen && !balanceOpen) loadItems(selectedType).catch(console.error);
+    if (view === 'content') {
+      loadItems(selectedType).catch(console.error);
+    } else {
+      // Drop responses for a file that was still loading when its view was left.
+      ++contentNavigation.current;
+      setContentLoading(false);
+    }
   }, [me, selectedType, dashboardOpen, serverOpen, locationsOpen, balanceOpen]);
   useEffect(() => {
     if (!me) return;
@@ -412,16 +453,22 @@ export default function App() {
       setLocationsOpen(false);
       setBalanceOpen(false);
       setDashboardOpen(false);
+      if (nextType !== selectedType) {
+        setItems([]);
+        setYaml('');
+        setStatus('clean');
+      }
+      setContentLoading(true);
       setSelectedType(nextType);
       setSelectedPath(route.path || '');
       setSelection({ kind: 'root' });
-      if (nextType === selectedType) {
+      if (nextType === selectedType && view === 'content') {
         loadItems(nextType).catch(console.error);
       }
     };
     window.addEventListener('popstate', onPopState);
     return () => window.removeEventListener('popstate', onPopState);
-  }, [me, selectedType, selectedPath]);
+  }, [me, view, selectedType, selectedPath]);
 
   const doc = useMemo(() => parseQxlDocument(yaml, selectedType, catalog), [yaml, selectedType, catalog]);
   const filteredItems = items.filter((item) => `${item.id} ${item.path}`.toLowerCase().includes(search.toLowerCase()));
@@ -804,26 +851,28 @@ export default function App() {
   };
 
   const openContentType = async (type: string) => {
+    const reload = view === 'content' && type === selectedType;
     ++contentNavigation.current;
+    setContentLoading(true);
+    setItems([]);
     setServerOpen(false);
     setLocationsOpen(false);
     setBalanceOpen(false);
     setDashboardOpen(false);
-    try {
-      setAssets(await api<AssetCatalog>('/api/assets'));
-    } catch {
-      // Keep the last usable catalog; opening content should not be blocked by an optional refresh.
-    }
     setSelectedPath('');
     setSelectedType(type);
     setSelection({ kind: 'root' });
     setYaml('');
     setStatus('clean');
     writeRouteToUrl(type, '', false);
-    if (type === selectedType) await loadItems(type);
+    // The picker catalog takes about a second, so it refreshes alongside. On failure the last one stays in use.
+    void api<AssetCatalog>('/api/assets').then(setAssets).catch(() => undefined);
+    // Otherwise the effect on view and type loads the files.
+    if (reload) await loadItems(type);
   };
 
   const openDashboard = () => {
+    void refreshTypes();
     setServerOpen(false);
     setLocationsOpen(false);
     setBalanceOpen(false);
@@ -867,42 +916,47 @@ export default function App() {
   const showGitButton = me.role === 'ADMIN' || Boolean(gitStatus?.enabled);
 
   return (
-    <MantineProvider defaultColorScheme="dark">
-      <AppShell header={{ height: 54 }} navbar={dashboardOpen || serverOpen || locationsOpen || balanceOpen ? undefined : { width: 300, breakpoint: 'sm' }} aside={dashboardOpen || serverOpen || locationsOpen || balanceOpen || structuredContent ? undefined : { width: 460, breakpoint: 'md' }} padding={0}>
+    <MantineProvider theme={theme} forceColorScheme="dark">
+      <AppShell
+        header={{ height: { base: view === 'content' ? 100 : 54, md: 54 } }}
+        navbar={view === 'content' ? { width: 280, breakpoint: 'md', collapsed: { mobile: mobilePane !== 'files' } } : undefined}
+        aside={view === 'content' && !structuredContent ? { width: 420, breakpoint: 'md', collapsed: { mobile: mobilePane !== 'inspector' } } : undefined}
+        padding={0}
+      >
         <AppShell.Header className="topbar">
-          <Group h="100%" px="md" justify="space-between">
-            <Group gap="sm" className="brandButton" onClick={openDashboard}>
-              <img src="https://erethon.de/favicon_32.png" alt="" className="brandIcon" />
-              <Text fw={700}>Erethon</Text>
-              <Badge color={statusColor(status)} variant="light">{status}</Badge>
-              {changedCount > 0 && <Badge color="yellow" variant="light">{changedCount} edited</Badge>}
-              {!dashboardOpen && doc.parseError && <Badge color="red" variant="light">YAML parse error</Badge>}
+          <Group h="100%" px="md" gap={0} justify="space-between">
+            <Group gap="md" h={53} wrap="nowrap">
+              <button type="button" className="brandButton" aria-label="Erethon overview" onClick={openDashboard}>
+                <img src="https://erethon.de/favicon_32.png" alt="" className="brandIcon" />
+                <span>Erethon</span>
+              </button>
+              <nav className="topNav" aria-label="Main">
+                {([['dashboard', 'Overview', openDashboard], ['content', 'Content', () => void openContentType(selectedType)], ['locations', 'Locations', openLocations], ['balance', 'Balance', openBalance], ['server', 'Server', openServer]] as const).map(([id, label, open]) => (
+                  <button key={id} type="button" className="topNavLink" aria-current={view === id ? 'page' : undefined} onClick={() => { if (view !== id) open(); }}>{label}</button>
+                ))}
+              </nav>
             </Group>
-            <Group gap="xs">
-              <Button size="xs" variant={balanceOpen ? 'filled' : 'subtle'} leftSection={<IconScale size={16} />} onClick={openBalance}>Balance</Button>
-              {!dashboardOpen && !serverOpen && !locationsOpen && !balanceOpen && <>
-              {showGitButton && <Button size="xs" variant="light" onClick={() => { setGitOpen(true); void loadGitStatus(); }}>Git{gitStatus?.dirtyFiles?.length ? ` ${gitStatus.dirtyFiles.length}` : ''}</Button>}
-              <Tooltip label="Validate"><ActionIcon variant="subtle" onClick={validate}><IconCircleCheck size={18} /></ActionIcon></Tooltip>
-              <Tooltip label={changedCount > 1 ? `Save ${changedCount} drafts` : 'Save draft'}><ActionIcon variant="subtle" disabled={!canEdit} onClick={saveDraft}><IconDeviceFloppy size={18} /></ActionIcon></Tooltip>
-              {(canEdit || isAuthor) && <Button size="xs" variant="light" onClick={() => setReviewOpen(true)}>{canEdit ? `Review${pendingReviews ? ` ${pendingReviews}` : ''}` : 'Submissions'}</Button>}
-              {isAuthor ? <Button size="xs" leftSection={<IconUpload size={16} />} disabled={!canAuthorType || !selectedPath} onClick={() => void submitForReview()}>Submit for review</Button> :
-              <Button size="xs" leftSection={<IconUpload size={16} />} disabled={!canEdit} onClick={openPublish}>{isDaedalus ? 'Reload' : changedCount > 1 ? `Publish all (${changedCount})` : 'Publish'}</Button>}
-              <Tooltip label={me.role === 'ADMIN' ? `Manage users as ${me.playerName || me.playerId}` : `${me.playerName || me.playerId} (${me.role})`}>
-                {me.role === 'ADMIN' ? (
-                  <ActionIcon variant="light" onClick={() => { setUsersOpen(true); void loadUsers(); }}><IconEye size={18} /></ActionIcon>
-                ) : (
-                  <ThemeIcon variant="light"><IconEye size={18} /></ThemeIcon>
-                )}
-              </Tooltip>
-              </>}
-            </Group>
+            {view === 'content' && <Group gap={6} wrap="nowrap" className="headerActions">
+              <Button size="xs" hiddenFrom="md" variant={mobilePane === 'files' ? 'light' : 'subtle'} onClick={() => setMobilePane(mobilePane === 'files' ? 'editor' : 'files')}>Files</Button>
+              {!structuredContent && <Button size="xs" hiddenFrom="md" variant={mobilePane === 'inspector' ? 'light' : 'subtle'} onClick={() => setMobilePane(mobilePane === 'inspector' ? 'editor' : 'inspector')}>Inspector</Button>}
+              {doc.parseError ? <Badge color="red">YAML error</Badge> : status !== 'clean' && <Badge color={statusColor(status)}>{STATUS_LABELS[status]}</Badge>}
+              {showGitButton && <Button size="xs" variant="subtle" onClick={() => { setGitOpen(true); void loadGitStatus(); }}>Git{gitStatus?.dirtyFiles?.length ? ` (${gitStatus.dirtyFiles.length})` : ''}</Button>}
+              {(canEdit || isAuthor) && <Button size="xs" variant="subtle" onClick={() => setReviewOpen(true)}>{canEdit ? `Review${pendingReviews ? ` (${pendingReviews})` : ''}` : 'Submissions'}</Button>}
+              <Button size="xs" variant="subtle" onClick={validate}>Validate</Button>
+              <Button size="xs" variant="light" disabled={!canEdit} onClick={saveDraft}>{changedCount > 1 ? `Save ${changedCount} drafts` : 'Save draft'}</Button>
+              {isAuthor ? <Button size="xs" disabled={!canAuthorType || !selectedPath} onClick={() => void submitForReview()}>Submit for review</Button> :
+              <Button size="xs" disabled={!canEdit} onClick={openPublish}>{isDaedalus ? 'Reload' : changedCount > 1 ? `Publish all (${changedCount})` : 'Publish'}</Button>}
+              {me.role === 'ADMIN' && <Tooltip label={`Manage users as ${me.playerName || me.playerId}`}>
+                <ActionIcon variant="subtle" aria-label="Manage users" onClick={() => { setUsersOpen(true); void loadUsers(); }}><IconUsers size={18} /></ActionIcon>
+              </Tooltip>}
+            </Group>}
           </Group>
         </AppShell.Header>
 
-        {!dashboardOpen && !serverOpen && !locationsOpen && !balanceOpen && <AppShell.Navbar className="sidebar">
+        {view === 'content' && <AppShell.Navbar className="sidebar">
           <Stack gap="xs" p="sm">
-            <Select value={selectedType} onChange={(value) => { void openContentType(value || 'quests'); }} data={typeOptions(types)} />
-            <TextInput leftSection={<IconSearch size={16} />} placeholder="Search content" value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
+            <Select aria-label="Content type" searchable allowDeselect={false} maxDropdownHeight={480} value={selectedType} onChange={(value) => { void openContentType(value || 'quests'); }} data={typeOptions(types)} />
+            <TextInput leftSection={<IconSearch size={16} />} aria-label="Search files" placeholder={items.length ? `Search ${items.length} ${items.length === 1 ? 'file' : 'files'}` : 'Search files'} value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
             <Button variant="light" leftSection={<IconPlus size={16} />} disabled={!canEdit && !canAuthorType} onClick={() => isDaedalus ? daedalusUploadInput.current?.click() : setNewOpen(true)}>{isDaedalus ? 'Upload model' : 'New content'}</Button>
             {isDaedalus && <input ref={daedalusUploadInput} hidden type="file" accept=".bbmodel" onChange={(event) => void uploadDaedalusModel(event.currentTarget.files?.[0] || null)} />}
           </Stack>
@@ -912,7 +966,8 @@ export default function App() {
             selectedPath={selectedPath}
             canManageFiles={canManageFiles}
             dirtyPaths={dirtyPaths}
-            onOpen={(item) => openItem(selectedType, item.path)}
+            loading={contentLoading}
+            onOpen={(item) => { setMobilePane('editor'); void openItem(selectedType, item.path); }}
             onRevert={revertContent}
             onMove={beginMove}
             onDelete={setDeleteTarget}
@@ -927,8 +982,9 @@ export default function App() {
             : balanceOpen
             ? <BalanceWorkspace canEdit={canEdit} contentAccess={{ load: loadSecondaryContent, update: updateSecondaryContent }} overlays={changedBuffers.map(({ type, path, yaml, baseYaml }) => ({ type, path, yaml, baseYaml }))} />
             : dashboardOpen
-            ? <Dashboard types={types} onOpenType={openContentType} onOpenServer={openServer} onOpenLocations={openLocations} />
-            : <>
+            ? <Dashboard types={types} onOpenType={openContentType} onOpenServer={openServer} />
+            : <div className="contentStage" aria-busy={contentLoading}>
+                {contentLoading && <div className={`contentLoading ${yaml ? 'quick' : ''}`} role="status" aria-label="Loading content"><Loader size="sm" /></div>}
                 {structuredContent && currentMessages.length > 0 && (
                   <Box p="md" pb={0}>
                     <Paper p="sm" withBorder>
@@ -939,10 +995,11 @@ export default function App() {
                   </Box>
                 )}
                 <VisualWorkspace doc={doc} sourceJump={sourceJump} selectedPath={selectedPath} selectedItem={selectedItem} selection={selection} onSelect={setSelection} canEdit={canEdit} catalog={catalog} yaml={yaml} baseYaml={baseYaml} selectedType={selectedType} onYamlChange={(next) => updateCurrentYaml(next)} assets={assets} contentAccess={{ load: loadSecondaryContent, update: updateSecondaryContent }} onAddStage={() => mutateDoc((draft) => addStage(draft))} onAddInteraction={() => mutateDoc((draft) => addInteraction(draft))} onRefreshItems={() => refreshItems(selectedType)} onOpenPath={(path) => openItem(selectedType, path)} onChecks={(checks) => { setMessages(checks.length > 0 ? checks : [{ title: 'Operation completed', message: 'No validation messages were reported.', location: selectedPath }]); if (checks.length > 0) setAsideTab('errors'); }} />
-              </>}
+              </div>}
         </AppShell.Main>
 
-        {!dashboardOpen && !serverOpen && !locationsOpen && !balanceOpen && !structuredContent && <AppShell.Aside className="inspector">
+        {view === 'content' && !structuredContent && <AppShell.Aside className="inspector">
+          {contentLoading && <div className={`contentLoading ${yaml ? 'quick' : ''}`} />}
           <Tabs value={editableVisual ? asideTab : 'catalog'} onChange={(value) => setAsideTab(value || 'inspect')} h="100%">
             <Tabs.List>
               {editableVisual && <Tabs.Tab value="inspect" leftSection={<IconSettings size={15} />}>Inspect</Tabs.Tab>}
@@ -1142,7 +1199,7 @@ function PublishModal({ opened, onClose, buffers, types, publishing, onOpen, onR
                 <Box>
                   <Group gap="xs">
                     <Badge variant="light">{typeLabels.get(buffer.type) || buffer.type}</Badge>
-                    <Badge color={statusColor(buffer.status)} variant="light">{buffer.status}</Badge>
+                    <Badge color={statusColor(buffer.status)}>{STATUS_LABELS[buffer.status]}</Badge>
                   </Group>
                   <Code>{buffer.path}</Code>
                 </Box>

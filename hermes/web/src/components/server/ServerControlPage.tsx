@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { ActionIcon, Badge, Box, Button, Code, Collapse, Group, NumberInput, Paper, PasswordInput, ScrollArea, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
+import { ActionIcon, Badge, Box, Button, Code, Collapse, Group, NumberInput, Paper, PasswordInput, ScrollArea, Select, SimpleGrid, Stack, Text, TextInput, Title } from '@mantine/core';
 import { IconCopy, IconPlayerPlay, IconPlayerStop, IconRefresh, IconReload } from '@tabler/icons-react';
 import { Terminal } from '@xterm/xterm';
 import { FitAddon } from '@xterm/addon-fit';
@@ -199,7 +199,7 @@ export function ServerControlPage({ compact = false }: { compact?: boolean }) {
       convertEol: true,
       fontFamily: 'JetBrains Mono, Consolas, monospace',
       fontSize: 13,
-      theme: { background: '#090b10', foreground: '#dbe4ff' }
+      theme: { background: '#0e0d0d', foreground: '#cfcbc5', cursor: '#dcb04f', selectionBackground: '#5d451b' }
     });
     const fit = new FitAddon();
     next.loadAddon(fit);
@@ -323,8 +323,7 @@ export function ServerControlPage({ compact = false }: { compact?: boolean }) {
       <Stack gap="lg">
         <Group justify="space-between" align="end">
           <Box>
-            <Text size="xs" c="dimmed" tt="uppercase" fw={700}>Hermes Control</Text>
-            <Text fw={800} size={compact ? '24px' : '32px'}>{selectedServer?.label || 'Minecraft server'}</Text>
+            <Title order={compact ? 2 : 1}>{selectedServer?.label || 'Minecraft server'}</Title>
           </Box>
           <Group gap="xs">
             <Select
@@ -366,14 +365,14 @@ export function ServerControlPage({ compact = false }: { compact?: boolean }) {
         <Paper p="md" withBorder>
           <Group justify="space-between" mb="md">
             <Box>
-              <Text fw={700}>Lifecycle</Text>
+              <Title order={3}>Lifecycle</Title>
               <Text size="sm" c="dimmed">{status?.image || 'No image reported'}</Text>
             </Box>
             <Group>
               <Button variant="light" leftSection={<IconRefresh size={16} />} onClick={loadStatus}>Refresh</Button>
               <Button color="green" leftSection={<IconPlayerPlay size={16} />} loading={busy === 'start'} disabled={!selectedServerId} onClick={() => void control('start')}>Start</Button>
               <Button color="yellow" variant="light" leftSection={<IconReload size={16} />} loading={busy === 'restart'} disabled={!status?.desiredReplicas && !status?.pod} onClick={() => void control('restart')}>Restart</Button>
-              <Button color="red" leftSection={<IconPlayerStop size={16} />} loading={busy === 'stop'} disabled={!status?.desiredReplicas && !status?.pod} onClick={() => void control('stop')}>Stop</Button>
+              <Button color="red" variant="light" leftSection={<IconPlayerStop size={16} />} loading={busy === 'stop'} disabled={!status?.desiredReplicas && !status?.pod} onClick={() => void control('stop')}>Stop</Button>
             </Group>
           </Group>
           <SimpleGrid cols={{ base: 1, md: 3 }}>
@@ -385,7 +384,7 @@ export function ServerControlPage({ compact = false }: { compact?: boolean }) {
 
         <Paper p="md" withBorder>
           <Group justify="space-between" mb="sm">
-            <Text fw={700}>Console</Text>
+            <Title order={3}>Console</Title>
             <Badge color={online ? 'green' : 'gray'} variant="light">{online ? 'connected' : 'offline'}</Badge>
           </Group>
           <Box ref={terminalHost} className="terminalHost" />
@@ -394,7 +393,7 @@ export function ServerControlPage({ compact = false }: { compact?: boolean }) {
         <Paper p="md" withBorder>
           <Group justify="space-between" mb="sm">
             <Box>
-              <Text fw={700}>Logs</Text>
+              <Title order={3}>Logs</Title>
               <Text size="sm" c="dimmed">Kubernetes pod logs</Text>
             </Box>
             <Group>
@@ -419,8 +418,8 @@ export function ServerControlPage({ compact = false }: { compact?: boolean }) {
 function Metric({ label, value, detail }: { label: string; value: string; detail: string }) {
   return (
     <Paper p="md" withBorder>
-      <Text size="xs" c="dimmed" tt="uppercase" fw={700}>{label}</Text>
-      <Text fw={800} size="xl">{value}</Text>
+      <Text size="sm" c="dimmed">{label}</Text>
+      <Text fw={600} size="lg" truncate>{value}</Text>
       <Text size="sm" c="dimmed" truncate>{detail}</Text>
     </Paper>
   );

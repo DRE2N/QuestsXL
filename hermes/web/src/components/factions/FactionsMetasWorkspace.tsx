@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Tabs, TagsInput, Text, TextInput, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Tabs, TagsInput, Text, Title, TextInput, Tooltip } from '@mantine/core';
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 
@@ -45,7 +45,7 @@ export function FactionsMetasWorkspace({ selectedPath, yaml, disabled, onYamlCha
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>
-            <Text fw={700} size="lg">{selectedPath || 'metas.yml'}</Text>
+            <Title order={2}>{selectedPath || 'metas.yml'}</Title>
             <Text c="dimmed" size="sm">World bosses on a timetable</Text>
           </Box>
           <Group gap="xs">

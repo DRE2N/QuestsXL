@@ -1,5 +1,5 @@
 import { useRef, useState } from 'react';
-import { Alert, Badge, Box, Button, Code, Group, Paper, Stack, Table, Text, TextInput } from '@mantine/core';
+import { Alert, Badge, Box, Button, Code, Group, Paper, Stack, Table, Text, Title, TextInput } from '@mantine/core';
 import { IconDownload, IconRefresh, IconTrash, IconUpload } from '@tabler/icons-react';
 import { api, apiRaw } from '../../api/client';
 import type { ContentItem, DaedalusModelItem } from '../../api/types';
@@ -80,7 +80,7 @@ export function DaedalusModelsWorkspace({ selectedPath, selectedItem, disabled, 
     <Box p="lg">
       <Group justify="space-between" mb="md">
         <Box>
-          <Text fw={700} size="lg">{selectedPath || 'Daedalus models'}</Text>
+          <Title order={2}>{selectedPath || 'Daedalus models'}</Title>
           <Text c="dimmed" size="sm">Upload, validate, download, rename, and delete Blockbench model files.</Text>
         </Box>
         <Group gap="xs">

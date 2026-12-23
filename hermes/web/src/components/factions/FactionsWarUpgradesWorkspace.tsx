@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ActionIcon, Alert, Badge, Box, Button, Group, MultiSelect, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Tabs, Text } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Group, MultiSelect, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Tabs, Text, Title } from '@mantine/core';
 import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { parseDocument } from 'yaml';
 import type { AssetCatalog } from '../../api/types';
@@ -49,7 +49,7 @@ export function FactionsWarUpgradesWorkspace({ selectedPath, yaml, assets, disab
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>
-            <Text fw={700} size="lg">{selectedPath || 'upgrades.yml'}</Text>
+            <Title order={2}>{selectedPath || 'upgrades.yml'}</Title>
             <Text c="dimmed" size="sm">Front depots, supplies and objective upgrade costs (/f objective upgrade, /f objective supply)</Text>
           </Box>
           <Group gap="xs">

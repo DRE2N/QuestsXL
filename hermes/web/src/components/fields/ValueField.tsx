@@ -234,7 +234,8 @@ export function MiniMessageField({ label, value, description, error, disabled, c
 
   useEffect(() => {
     if (!editor) return;
-    editor.setEditable(!disabled);
+    // Without the second argument Tiptap reports an update, which would mark an untouched file as edited.
+    editor.setEditable(!disabled, false);
   }, [disabled, editor]);
 
   useEffect(() => {

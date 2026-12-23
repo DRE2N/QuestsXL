@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, Stack, Tabs, Text, Textarea, TextInput, Tooltip } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, Stack, Tabs, Text, Title, Textarea, TextInput, Tooltip } from '@mantine/core';
 import { IconArrowDown, IconArrowUp, IconPlus, IconTrash } from '@tabler/icons-react';
 import { parseDocument, stringify } from 'yaml';
 import type { AssetCatalog, Catalog, EntryCategory, QxlEntry, VariableOption } from '../../api/types';
@@ -74,7 +74,7 @@ export function DialogueWorkspace({ selectedPath, yaml, catalog, assets, disable
     <Box p="lg">
       <Group justify="space-between" mb="md">
         <Box>
-          <Text fw={700} size="lg">{selectedPath || 'New dialogue'}</Text>
+          <Title order={2}>{selectedPath || 'New dialogue'}</Title>
           <Text c="dimmed" size="sm">Dialogue graph editor</Text>
         </Box>
         <Group gap="xs">

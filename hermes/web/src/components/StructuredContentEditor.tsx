@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, Stack, Table, Tabs, Text, TextInput, Textarea } from '@mantine/core';
+import { Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, Stack, Table, Tabs, Text, Title, TextInput, Textarea } from '@mantine/core';
 import { parseDocument, stringify } from 'yaml';
 import type { AssetCatalog, ComponentParam } from '../api/types';
 import { RawYamlEditor } from './fields/RawYamlEditor';
@@ -18,7 +18,7 @@ export function StructuredContentWorkspace({ selectedType, selectedPath, yaml, a
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>
-            <Text fw={700} size="lg">{selectedPath || `New ${title}`}</Text>
+            <Title order={2}>{selectedPath || `New ${title}`}</Title>
             <Text c="dimmed" size="sm">Structured {title.toLowerCase()}</Text>
           </Box>
           <Badge variant="outline">{selectedType}</Badge>

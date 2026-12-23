@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Alert, Badge, Box, Group, NumberInput, Paper, ScrollArea, SimpleGrid, Stack, Tabs, Text, Textarea } from '@mantine/core';
+import { Alert, Badge, Box, Group, NumberInput, Paper, ScrollArea, SimpleGrid, Stack, Tabs, Text, Title, Textarea } from '@mantine/core';
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 
@@ -56,7 +56,7 @@ export function FactionsPopulationWorkspace({ selectedPath, yaml, disabled, onYa
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>
-            <Text fw={700} size="lg">{selectedPath || 'population.yml'}</Text>
+            <Title order={2}>{selectedPath || 'population.yml'}</Title>
             <Text c="dimmed" size="sm">Alliance chooser, free switch and recruit bonus</Text>
           </Box>
           <Group gap="xs">

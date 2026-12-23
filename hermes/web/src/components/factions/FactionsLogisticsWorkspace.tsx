@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, SimpleGrid, Stack, Tabs, Text } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, SimpleGrid, Stack, Tabs, Text, Title } from '@mantine/core';
 import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
@@ -83,7 +83,7 @@ export function FactionsLogisticsWorkspace({ selectedPath, yaml, disabled, onYam
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>
-            <Text fw={700} size="lg">{selectedPath || 'logistics.yml'}</Text>
+            <Title order={2}>{selectedPath || 'logistics.yml'}</Title>
             <Text c="dimmed" size="sm">Automatic supply caravans, raids, escorts and the war chest</Text>
           </Box>
           <Group gap="xs">

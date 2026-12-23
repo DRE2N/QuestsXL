@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Alert, Badge, Box, Button, Group, NavLink, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Tabs, Text, TextInput, Textarea } from '@mantine/core';
+import { Alert, Badge, Box, Button, Group, NavLink, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Tabs, Text, Title, TextInput, Textarea } from '@mantine/core';
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 
@@ -59,7 +59,7 @@ export function FactionsEdictsWorkspace({ selectedPath, yaml, disabled, onYamlCh
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>
-            <Text fw={700} size="lg">{selectedPath || 'edicts.yml'}</Text>
+            <Title order={2}>{selectedPath || 'edicts.yml'}</Title>
             <Text c="dimmed" size="sm">The edicts the season winner votes on for its reign over Theanor</Text>
           </Box>
           <Group gap="xs">
