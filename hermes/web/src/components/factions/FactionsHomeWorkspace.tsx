@@ -15,7 +15,16 @@ const SETTINGS: Array<{ path: [string, string]; label: string; description: stri
   { path: ['rested', 'maxMinutes'], label: 'Minutes at most', description: 'Limit for furnishings; residents can add to it', fallback: 60, min: 1, max: 240 },
   { path: ['rested', 'minutesPerFurnishing'], label: 'Minutes for each furnishing', description: 'For every different kind at home', fallback: 3, min: 0, max: 60 },
   { path: ['rested', 'recovery'], label: 'Endurance recovery', description: 'Factor outside combat, 1.5 = 50 % faster', fallback: 1.5, min: 1, max: 3, step: 0.1 },
-  { path: ['rested', 'professionXp'], label: 'Profession experience', description: '0.1 = 10 % more', fallback: 0.1, min: 0, max: 1, step: 0.05 },
+  { path: ['rested', 'minutesPerCompanion'], label: 'Minutes for each companion', description: 'For everyone else resting at the same fire', fallback: 5, min: 0, max: 60 },
+  { path: ['rested', 'maxCompanions'], label: 'Companions at most', description: 'More than this do not count', fallback: 4, min: 0, max: 20 },
+  { path: ['rested', 'experiencePerMinute'], label: 'Boosted experience per minute', description: '10 = a 30 minute rest boosts the next 300 experience', fallback: 10, min: 0, max: 1000, step: 1 },
+  { path: ['rested', 'experienceBonus'], label: 'Experience bonus', description: 'On the boosted amount, 0.5 = 50 % more', fallback: 0.5, min: 0, max: 2, step: 0.05 },
+  { path: ['rested', 'digSpeed'], label: 'Dig speed', description: '0.15 = blocks break 15 % faster', fallback: 0.15, min: 0, max: 1, step: 0.05 },
+];
+
+const SWITCHES: Array<{ path: [string, string]; label: string }> = [
+  { path: ['hearth', 'refillHunger'], label: 'Fires refill hunger while resting' },
+  { path: ['rested', 'noHunger'], label: 'The rested do not get hungry' },
 ];
 
 const PERKS = [
@@ -140,6 +149,10 @@ export function FactionsHomeWorkspace({ selectedPath, yaml, disabled, onYamlChan
                 <Paper p="md" withBorder className="slotBox">
                   <Stack gap="sm">
                     <Switch label="Resting enabled" checked={data.enabled !== false} disabled={disabled} onChange={(event) => setIn(['enabled'], event.currentTarget.checked)} />
+                    {SWITCHES.map(({ path, label }) => (
+                      <Switch key={path.join('.')} label={label} checked={data[path[0]]?.[path[1]] !== false} disabled={disabled} onChange={(event) => setIn(path, event.currentTarget.checked)} />
+                    ))}
+                    <Text size="sm" c="dimmed">A rest boosts part of the experience earned next, in combat, quests and professions. It does not run out with time, and only new rest time adds to it. Nothing here applies while a war is fought.</Text>
                     <SimpleGrid cols={{ base: 1, sm: 2, md: 4 }}>
                       {SETTINGS.map(({ path, label, description, fallback, min, max, step }) => (
                         <NumberInput key={path.join('.')} label={label} description={description} value={Number(data[path[0]]?.[path[1]] ?? fallback)} min={min} max={max} step={step ?? 1} decimalScale={step ? 2 : 0} disabled={disabled}
@@ -195,6 +208,10 @@ function validate(data: Data): string[] {
     if (typeof number !== 'number' || !(number >= min && number <= max)) problems.push(`${path} must be a number from ${min} to ${max}.`);
   };
   SETTINGS.forEach(({ path, fallback, min, max }) => range(path.join('.'), data[path[0]]?.[path[1]], fallback, min, max));
+  SWITCHES.forEach(({ path }) => {
+    const value = data[path[0]]?.[path[1]];
+    if (value !== undefined && typeof value !== 'boolean') problems.push(`${path.join('.')} must be true or false.`);
+  });
   if (Number(data.rested?.maxMinutes ?? 60) < Number(data.rested?.baseMinutes ?? 30)) problems.push('rested.maxMinutes must not be shorter than rested.baseMinutes.');
   for (const [id, entry] of Object.entries<any>(section(data.furnishings))) {
     if (!String(entry?.name?.en ?? '').trim()) problems.push(`furnishings.${id}.name.en is missing.`);

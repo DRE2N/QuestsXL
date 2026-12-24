@@ -805,8 +805,11 @@ function starterYaml(type: string, path: string, catalog: Catalog) {
   if (type === 'factionsHome') {
     return stringify({
       enabled: true,
-      hearth: { restSeconds: 12, radius: 5, furnishingRadius: 10 },
-      rested: { baseMinutes: 30, maxMinutes: 60, minutesPerFurnishing: 3, recovery: 1.5, professionXp: 0.1 },
+      hearth: { restSeconds: 12, radius: 5, furnishingRadius: 10, refillHunger: true },
+      rested: {
+        baseMinutes: 30, maxMinutes: 60, minutesPerFurnishing: 3, minutesPerCompanion: 5, maxCompanions: 4, recovery: 1.5,
+        experiencePerMinute: 10, experienceBonus: 0.5, digSpeed: 0.15, noHunger: true
+      },
       furnishings: { bed: { name: { en: 'Bed', de: 'Bett' }, blocks: ['*_bed'] } },
       residents: {}
     });
