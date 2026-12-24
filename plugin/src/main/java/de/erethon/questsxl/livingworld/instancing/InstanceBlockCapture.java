@@ -1,6 +1,7 @@
 package de.erethon.questsxl.livingworld.instancing;
 
-import com.mojang.serialization.Codec;
+import com.mojang.serialization.DynamicOps;
+import de.erethon.questsxl.QuestsXL;
 import net.minecraft.core.BlockPos;
 import net.minecraft.core.SectionPos;
 import net.minecraft.core.registries.BuiltInRegistries;
@@ -135,20 +136,7 @@ public class InstanceBlockCapture {
                 dos.writeInt(pos.getY());
                 dos.writeInt(pos.getZ());
 
-                // Serialize block state using Codec
-                Tag encoded = BlockState.CODEC
-                        .encodeStart(registryOps, state)
-                        .resultOrPartial(error -> {})
-                        .orElseGet(CompoundTag::new);
-                // Blocks without properties encode as a bare name, the file format needs the compound form
-                CompoundTag stateTag;
-                if (encoded instanceof CompoundTag compound) {
-                    stateTag = compound;
-                } else {
-                    stateTag = new CompoundTag();
-                    stateTag.put("Name", encoded);
-                }
-
+                CompoundTag stateTag = encodeState(registryOps, state);
                 NbtIo.write(stateTag, dos);
             }
 
@@ -186,11 +174,7 @@ public class InstanceBlockCapture {
 
                 CompoundTag stateTag = NbtIo.read(dis);
 
-                // Deserialize block state using Codec
-                BlockState state = BlockState.CODEC
-                        .parse(registryOps, stateTag)
-                        .resultOrPartial(error -> {})
-                        .orElse(Blocks.AIR.defaultBlockState());
+                BlockState state = decodeState(registryOps, stateTag);
 
                 blocks.put(pos, state);
             }
@@ -267,5 +251,31 @@ public class InstanceBlockCapture {
         ServerLevel level = ((CraftWorld) world).getHandle();
         return level.getBlockState(pos);
     }
-}
 
+    static CompoundTag encodeState(DynamicOps<Tag> ops, BlockState state) {
+        Tag encoded = BlockState.CODEC.encodeStart(ops, state)
+                .getOrThrow(error -> new IllegalStateException("Cannot save block state " + state + ": " + error));
+        if (encoded instanceof CompoundTag compound) {
+            return compound;
+        }
+        // Default states encode as a bare name, the file format needs the compound form
+        CompoundTag stateTag = new CompoundTag();
+        stateTag.put("id", encoded);
+        return stateTag;
+    }
+
+    static BlockState decodeState(DynamicOps<Tag> ops, CompoundTag stateTag) {
+        CompoundTag tag = stateTag;
+        // Older saves use the names from before 26.4
+        if (!tag.contains("id") && tag.contains("Name")) {
+            tag = new CompoundTag();
+            tag.put("id", stateTag.get("Name"));
+            if (stateTag.contains("Properties")) {
+                tag.put("properties", stateTag.get("Properties"));
+            }
+        }
+        return BlockState.CODEC.parse(ops, tag)
+                .resultOrPartial(error -> QuestsXL.get().getLogger().warning("Cannot read saved block state " + stateTag + ": " + error))
+                .orElse(Blocks.AIR.defaultBlockState());
+    }
+}

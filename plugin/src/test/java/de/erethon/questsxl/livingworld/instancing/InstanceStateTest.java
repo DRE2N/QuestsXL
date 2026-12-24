@@ -1,11 +1,15 @@
 package de.erethon.questsxl.livingworld.instancing;
 
 import net.minecraft.core.BlockPos;
+import net.minecraft.core.Direction;
 import net.minecraft.core.SectionPos;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.nbt.NbtOps;
 import net.minecraft.SharedConstants;
 import net.minecraft.server.Bootstrap;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.block.state.properties.BlockStateProperties;
 import it.unimi.dsi.fastutil.shorts.Short2ObjectLinkedOpenHashMap;
 import org.bukkit.util.BoundingBox;
 import org.junit.jupiter.api.Test;
@@ -63,5 +67,37 @@ class InstanceStateTest {
                     section.minBlockZ() + ((packed >> 4) & 15));
             assertEquals(state, decoded.get(expectedPosition));
         });
+    }
+
+    @Test
+    void savedBlockStatesSurviveTheRoundTrip() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        BlockState planks = Blocks.SPRUCE_PLANKS.defaultBlockState();
+        BlockState stairs = Blocks.OAK_STAIRS.defaultBlockState()
+                .setValue(BlockStateProperties.HORIZONTAL_FACING, Direction.WEST);
+
+        for (BlockState state : new BlockState[]{planks, stairs}) {
+            assertEquals(state, InstanceBlockCapture.decodeState(NbtOps.INSTANCE,
+                    InstanceBlockCapture.encodeState(NbtOps.INSTANCE, state)));
+        }
+    }
+
+    @Test
+    void savesWithTheOldBlockNamesStillLoad() {
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();
+        CompoundTag planks = new CompoundTag();
+        planks.putString("Name", "minecraft:spruce_planks");
+        CompoundTag stairs = new CompoundTag();
+        stairs.putString("Name", "minecraft:oak_stairs");
+        CompoundTag properties = new CompoundTag();
+        properties.putString("facing", "west");
+        stairs.put("Properties", properties);
+
+        assertEquals(Blocks.SPRUCE_PLANKS.defaultBlockState(),
+                InstanceBlockCapture.decodeState(NbtOps.INSTANCE, planks));
+        assertEquals(Direction.WEST, InstanceBlockCapture.decodeState(NbtOps.INSTANCE, stairs)
+                .getValue(BlockStateProperties.HORIZONTAL_FACING));
     }
 }
