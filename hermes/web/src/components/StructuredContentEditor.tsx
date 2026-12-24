@@ -466,65 +466,6 @@ function SpellbookDataEditor({ title, data, disabled, onFieldChange }: { title: 
   );
 }
 
-function DialogueEditor({ data, disabled, assets, onChange }: { data: Record<string, any>; disabled: boolean; assets: AssetCatalog; onChange: (data: Record<string, any>) => void }) {
-  const stages = asRecord(data.stages);
-  const errors = validateDialogue(data);
-  const update = (patch: Record<string, unknown>) => onChange({ ...data, ...patch });
-  const updateStage = (stageId: string, patch: Record<string, unknown>) => onChange({ ...data, stages: { ...stages, [stageId]: { ...asRecord(stages[stageId]), ...patch } } });
-  const addStage = () => {
-    const nextId = nextNumericKey(Object.keys(stages));
-    updateStage(nextId, { id: `stage_${nextId}`, messages: ['en=New message;de=Neue Nachricht'], autoNext: false, options: [] });
-  };
-  return (
-    <Stack gap="sm">
-      <Text fw={700}>Dialogue</Text>
-      <ValidationSummary errors={errors} />
-      <Paper p="md" withBorder className="slotBox">
-        <Stack gap="sm">
-          <Text fw={700}>Root</Text>
-          <ValueField label="sender" description="Speaker name. Use en=...; de=... or a sender translation section in raw YAML." value={translatableFrom(data.sender)} kind="translatable" disabled={disabled} onChange={(value) => update({ sender: value })} />
-          <ValueField label="npcId" description="Optional Aether NPC id that starts this dialogue on click." value={data.npcId} kind="mob" disabled={disabled} assets={assets} onChange={(value) => update({ npcId: value })} />
-          <ValueField label="canStartFromNPC" description="If false, this dialogue can only be started by actions/scripts." value={data.canStartFromNPC ?? true} kind="boolean" disabled={disabled} onChange={(value) => update({ canStartFromNPC: value })} />
-        </Stack>
-      </Paper>
-      <Group justify="space-between">
-        <Text fw={700}>Stages</Text>
-        <Button size="xs" variant="light" disabled={disabled} onClick={addStage}>Add stage</Button>
-      </Group>
-      {Object.entries(stages).sort(([left], [right]) => Number(left) - Number(right)).map(([stageId, raw]) => {
-        const stage = asRecord(raw);
-        return (
-          <Paper key={stageId} p="md" withBorder className="slotBox">
-            <Stack gap="sm">
-              <Group align="end">
-                <NumberInput label="Index" description="Numeric stage key referenced by next=..." value={Number(stageId)} disabled />
-                <TextInput label="id" description="Human-readable stage id used for debugging." value={String(stage.id || '')} disabled={disabled} onChange={(event) => updateStage(stageId, { id: event.currentTarget.value })} />
-              </Group>
-              <MiniMessageLinesField label="messages" description="One message per line. Optional delay: append |20 for 20 ticks." value={stage.messages} disabled={disabled} onChange={(value) => updateStage(stageId, { messages: value })} />
-              <ValueField label="autoNext" description="Automatically continue to the next stage after messages finish." value={stage.autoNext ?? true} kind="boolean" disabled={disabled} onChange={(value) => updateStage(stageId, { autoNext: value })} />
-              <Textarea label="options" description="One option per line. Format: text=en=...;de=...|hint=en=...;de=...|next=1|default=true|actions=message: message=..." value={stringList(stage.options).join('\n')} disabled={disabled} autosize minRows={3} onChange={(event) => updateStage(stageId, { options: event.currentTarget.value.split('\n').filter(Boolean) })} />
-              <ValueField label="conditions" description="Optional QXL conditions required before this stage can start." value={stage.conditions || {}} kind="raw" disabled={disabled} onChange={(value) => updateStage(stageId, { conditions: value })} />
-              <ValueField label="actions" description="Optional QXL actions run when this stage starts." value={stage.actions || {}} kind="raw" disabled={disabled} onChange={(value) => updateStage(stageId, { actions: value })} />
-            </Stack>
-          </Paper>
-        );
-      })}
-    </Stack>
-  );
-}
-
-function MiniMessageLinesField({ label, value, description, disabled, onChange }: { label: string; value: unknown; description?: string; disabled: boolean; onChange: (value: string[]) => void }) {
-  return (
-    <MiniMessageField
-      label={label}
-      description={description}
-      value={stringList(value).join('\n')}
-      disabled={disabled}
-      onChange={(next) => onChange(String(next ?? '').split('\n').filter(Boolean))}
-    />
-  );
-}
-
 function AetherMobEditor({ data, disabled, assets, onFieldChange }: { data: Record<string, any>; disabled: boolean; assets: AssetCatalog; onFieldChange: (field: string, value: unknown) => void }) {
   const errors = validateAetherMob(data);
   return (
@@ -593,19 +534,6 @@ function ValidationSummary({ errors }: { errors: Record<string, string> }) {
       <Stack gap={2}>{values.map(([field, message]) => <Text key={field} size="sm"><b>{field}</b>: {message}</Text>)}</Stack>
     </Alert>
   );
-}
-
-function validateDialogue(data: Record<string, any>) {
-  const errors: Record<string, string> = {};
-  const stages = asRecord(data.stages);
-  if (Object.keys(stages).length === 0) errors.stages = 'At least one stage is required.';
-  if (!stages['0']) errors.stages = 'Stage 0 is required as the dialogue entry point.';
-  for (const [id, raw] of Object.entries(stages)) {
-    const stage = asRecord(raw);
-    if (!stage.id) errors[`stages.${id}.id`] = 'Stage id is required.';
-    if (stringList(stage.messages).length === 0) errors[`stages.${id}.messages`] = 'At least one message is required.';
-  }
-  return errors;
 }
 
 function validateHecateClass(data: Record<string, any>) {
@@ -769,12 +697,6 @@ function applyCustomFields(data: Record<string, any>, value: unknown, known: str
     if (known.includes(key)) continue;
     onFieldChange(key, fieldValue);
   }
-}
-
-function nextNumericKey(existing: string[]) {
-  let index = 0;
-  while (existing.includes(String(index))) index++;
-  return String(index);
 }
 
 function parseStructuredYaml(yaml: string): { data: Record<string, any>; error?: string } {

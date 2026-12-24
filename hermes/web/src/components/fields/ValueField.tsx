@@ -9,15 +9,14 @@ import { TextStyle } from '@tiptap/extension-text-style';
 import Underline from '@tiptap/extension-underline';
 import { useEditor } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
-import { parseDocument, stringify } from 'yaml';
 import type { AssetCatalog, AssetOption, ComponentParam, EditorKind, VariableOption } from '../../api/types';
 import { variableToken } from '../../catalog/variables';
 import { htmlToMiniMessage, miniMessageToTiptapDoc } from '../../lib/minimessagePreview';
 
 const UNSET_PLACEHOLDER = 'Not set';
 
-export function ValueField({ label, value, description, error, kind, param, disabled, onChange, assets = emptyAssets(), variables = [] }: { label: string; value: unknown; description?: string; error?: string; kind?: EditorKind; param?: ComponentParam; disabled: boolean; onChange: (value: unknown) => void; assets?: AssetCatalog; variables?: VariableOption[] }) {
-  const lower = label.toLowerCase();
+export function ValueField({ name, label, value, description, error, kind, param, disabled, onChange, assets = emptyAssets(), variables = [] }: { /** Decides the kind of field if the label is a readable one. */ name?: string; label: string; value: unknown; description?: string; error?: string; kind?: EditorKind; param?: ComponentParam; disabled: boolean; onChange: (value: unknown) => void; assets?: AssetCatalog; variables?: VariableOption[] }) {
+  const lower = (param?.name ?? name ?? label).toLowerCase();
   const currentValue = value ?? defaultDisplayValue(param);
   const inferred = kind || (typeof currentValue === 'boolean' ? 'boolean' : typeof currentValue === 'number' || ['x', 'y', 'z', 'range', 'radius', 'cooldown', 'goal', 'amount', 'duration'].includes(lower) ? 'number' : 'string');
   if (inferred === 'location') return <LocationField label={label} value={currentValue} description={description} error={error} disabled={disabled} assets={assets} onChange={onChange} />;
@@ -30,7 +29,7 @@ export function ValueField({ label, value, description, error, kind, param, disa
   if (inferred === 'enum') return <EnumField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={param?.options || []} onChange={onChange} />;
   if (inferred === 'duration' || inferred === 'ticksDuration') return <DurationField label={label} value={currentValue} description={description} error={error} disabled={disabled} baseUnit={inferred === 'ticksDuration' ? 'ticks' : 'seconds'} variables={param?.supportsVariables ? variables : []} onChange={onChange} />;
   if (inferred === 'translatable') return <TranslatableField label={label} value={currentValue} description={description} error={error} disabled={disabled} variables={variables} onChange={onChange} />;
-  if (inferred === 'minimessage') return <MiniMessageField label={label} value={currentValue} description={description} error={error} disabled={disabled} compact={isCompactMiniMessageLabel(label)} variables={variables} onChange={onChange} />;
+  if (inferred === 'minimessage') return <MiniMessageField label={label} value={currentValue} description={description} error={error} disabled={disabled} compact={isCompactMiniMessageLabel(param?.name ?? name ?? label)} variables={variables} onChange={onChange} />;
   if (inferred === 'json') return <JsonTextField label={label} value={currentValue} description={description} error={error} disabled={disabled} onChange={onChange} />;
   if (inferred === 'boolean') return param?.supportsVariables ? <BooleanExpressionField label={label} description={description} error={error} value={currentValue} disabled={disabled} variables={variables} onChange={onChange} /> : <Checkbox label={label} description={description} error={error} checked={Boolean(currentValue)} disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />;
   if (inferred === 'number') return param?.supportsVariables ? <NumberExpressionField label={label} placeholder={UNSET_PLACEHOLDER} description={description} error={error} value={currentValue} disabled={disabled} variables={variables} onChange={onChange} /> : <NumberInput label={label} description={description} error={error} value={currentValue == null || currentValue === '' ? '' : Number(currentValue)} placeholder={UNSET_PLACEHOLDER} disabled={disabled} onChange={(next) => onChange(next === '' ? undefined : Number(next))} />;
@@ -89,7 +88,7 @@ function EnumField({ label, value, description, error, disabled, options, onChan
 function DurationField({ label, value, description, error, disabled, baseUnit, variables = [], onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; baseUnit: 'seconds' | 'ticks'; variables?: VariableOption[]; onChange: (value: unknown) => void }) {
   const variableValue = typeof value === 'string' && value.includes('%');
   const [expressionMode, setExpressionMode] = useState(variableValue);
-  const [unit, setUnit] = useState<'seconds' | 'minutes' | 'hours' | 'ticks'>(baseUnit === 'ticks' ? 'ticks' : 'seconds');
+  const [unit, setUnit] = useState(() => readableUnit(value, baseUnit));
   if (expressionMode) {
     return (
       <Stack gap={4}>
@@ -119,6 +118,13 @@ function DurationField({ label, value, description, error, disabled, baseUnit, v
       {variables.length > 0 && <Button size="compact-xs" variant="subtle" disabled={disabled} onClick={() => setExpressionMode(true)}>Use variable/expression</Button>}
     </Stack>
   );
+}
+
+/** The largest unit that shows the value as a whole number. */
+function readableUnit(value: unknown, baseUnit: 'seconds' | 'ticks'): 'seconds' | 'minutes' | 'hours' | 'ticks' {
+  const number = Number(value);
+  if (baseUnit === 'ticks') return number > 0 && number % 20 === 0 ? 'seconds' : 'ticks';
+  return number > 0 && number % 3600 === 0 ? 'hours' : number > 0 && number % 60 === 0 ? 'minutes' : 'seconds';
 }
 
 function LocationField({ label, value, description, error, disabled, assets, onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; assets: AssetCatalog; onChange: (value: unknown) => void }) {
@@ -541,23 +547,11 @@ function serializeTranslatable(value: { en: string; de: string; raw?: string }) 
   return parts.length > 0 ? parts.join('; ') : value.raw || '';
 }
 
-function parseLooseValue(text: string): unknown {
-  try {
-    return parseDocument(text).toJS();
-  } catch {
-    return text;
-  }
-}
-
 function parseScalar(text: string): unknown {
   if (text === 'true') return true;
   if (text === 'false') return false;
   if (text.trim() !== '' && !Number.isNaN(Number(text))) return Number(text);
   return text;
-}
-
-function asRecord(value: unknown): Record<string, unknown> {
-  return isPlainObject(value) ? value : {};
 }
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {

@@ -6,6 +6,9 @@ import type { AssetCatalog, Catalog, EntryCategory, QxlEntry, VariableOption } f
 import { allVariableOptions } from '../../catalog/variables';
 import { ValueField } from '../fields/ValueField';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
+import { createNames, describeEntry, plainText, type Names } from '../../model/describe';
+import { PhraseView } from '../qxl/graph/StepList';
+import { StepIcon } from '../qxl/graph/stepIcons';
 import { QxlSlotEditor } from '../qxl/QxlSlotEditor';
 import { NamedTemplateEditor } from '../qxl/NamedTemplateEditor';
 import { parseEntryCollection as parseComponentCollection, serializeEntries as serializeComponentCollection } from '../../model/qxlDocument';
@@ -59,6 +62,7 @@ export function DialogueWorkspace({ selectedPath, yaml, catalog, assets, disable
   const selected = normalizeSelection(selection, doc);
   const errors = validateDialogue(doc);
   const variables = useMemo(() => allVariableOptions(catalog), [catalog]);
+  const names = useMemo(() => createNames(assets, ''), [assets]);
 
   const commit = (next: DialogueDocument, nextSelection = selected) => {
     onYamlChange(patchYaml(yaml, serializeDialogueDocument(doc, catalog), serializeDialogueDocument(next, catalog)));
@@ -102,6 +106,7 @@ export function DialogueWorkspace({ selectedPath, yaml, catalog, assets, disable
                       key={stage.key}
                       stage={stage}
                       doc={doc}
+                      names={names}
                       selection={selected}
                       onSelect={setSelection}
                       onMutate={mutate}
@@ -142,7 +147,7 @@ function DialogueRootCard({ doc, selected, onSelect }: { doc: DialogueDocument; 
   );
 }
 
-function StageCard({ stage, doc, selection, onSelect, onMutate, disabled }: { stage: DialogueStage; doc: DialogueDocument; selection: DialogueSelection; onSelect: (selection: DialogueSelection) => void; onMutate: (mutator: (draft: DialogueDocument) => DialogueSelection | void) => void; disabled: boolean }) {
+function StageCard({ stage, doc, names, selection, onSelect, onMutate, disabled }: { stage: DialogueStage; doc: DialogueDocument; names: Names; selection: DialogueSelection; onSelect: (selection: DialogueSelection) => void; onMutate: (mutator: (draft: DialogueDocument) => DialogueSelection | void) => void; disabled: boolean }) {
   return (
     <Paper className={`dialogueStageCard clickable ${selection.kind === 'stage' && selection.stageKey === stage.key ? 'selectedNode' : ''}`} withBorder onClick={() => onSelect({ kind: 'stage', stageKey: stage.key })}>
       <Group justify="space-between" mb="sm">
@@ -153,16 +158,19 @@ function StageCard({ stage, doc, selection, onSelect, onMutate, disabled }: { st
         <Badge size="sm" variant="light">{stage.options.length} options</Badge>
       </Group>
       <Stack gap={6}>
+        <DialogueSteps label="Only if" entries={stage.conditions} names={names} />
         {stage.messages.map((message, index) => (
           <button key={`message-${index}`} type="button" className={`dialogueNode message ${selection.kind === 'message' && selection.stageKey === stage.key && selection.index === index ? 'selectedNode' : ''}`} onClick={(event) => { event.stopPropagation(); onSelect({ kind: 'message', stageKey: stage.key, index }); }}>
-            <span>{dialogueTextPreview(message.text) || 'Empty message'}</span>
+            <span>{plainText(message.text) || 'Empty message'}</span>
             {message.delay !== '' && <small>{message.delay} ticks</small>}
           </button>
         ))}
+        <DialogueSteps label="Then" entries={stage.actions} names={names} />
         {stage.options.map((option, index) => (
           <button key={`option-${index}`} type="button" className={`dialogueNode option ${selection.kind === 'option' && selection.stageKey === stage.key && selection.index === index ? 'selectedNode' : ''}`} onClick={(event) => { event.stopPropagation(); onSelect({ kind: 'option', stageKey: stage.key, index }); }}>
-            <span>{option.text || 'Empty option'}</span>
-            <small>{option.next ? `-> stage ${option.next}` : '-> End'}{option.default ? ' default' : ''}</small>
+            <span>{plainText(option.text) || 'Empty option'}</span>
+            <small>→ {option.next ? stageLabel(doc, option.next) : 'End of the dialogue'}{option.default ? ', default' : ''}</small>
+            <DialogueSteps entries={option.actions} names={names} />
           </button>
         ))}
       </Stack>
@@ -170,15 +178,18 @@ function StageCard({ stage, doc, selection, onSelect, onMutate, disabled }: { st
         <Button size="compact-xs" variant="subtle" disabled={disabled} onClick={(event) => { event.stopPropagation(); onMutate((draft) => addMessage(draft, stage.key)); }}>Message</Button>
         <Button size="compact-xs" variant="subtle" disabled={disabled} onClick={(event) => { event.stopPropagation(); onMutate((draft) => addOption(draft, stage.key)); }}>Option</Button>
       </Group>
-      <div className="dialogueBranchList">
-        {stage.options.map((option, index) => (
-          <div key={`branch-${index}`} className="dialogueBranch">
-            <span>{index + 1}</span>
-            <b>{option.next ? stageLabel(doc, option.next) : 'End dialogue'}</b>
-          </div>
-        ))}
-      </div>
     </Paper>
+  );
+}
+
+/** What a stage or option checks and does, in words. It is edited in the panel next to it. */
+function DialogueSteps({ label, entries, names }: { label?: string; entries: QxlEntry[]; names: Names }) {
+  if (entries.length === 0) return null;
+  return (
+    <span className="dialogueSteps">
+      {label && <small>{label}</small>}
+      {entries.map((entry) => <span key={entry.id}><StepIcon category={entry.category} type={entry.type} /><PhraseView phrase={describeEntry(entry, names).title} /></span>)}
+    </span>
   );
 }
 
@@ -610,18 +621,6 @@ function moveItem<T>(items: T[], index: number, direction: number) {
 function stageLabel(doc: DialogueDocument, key: string) {
   const stage = doc.stages.find((item) => item.key === key);
   return stage ? `Stage ${stage.key}: ${stage.id}` : `Missing stage ${key}`;
-}
-
-function dialogueTextPreview(value: unknown) {
-  const text = translatableFrom(value);
-  const localized: Record<string, string> = {};
-  for (const part of text.split(';')) {
-    const index = part.indexOf('=');
-    if (index <= 0) continue;
-    const locale = part.slice(0, index).trim();
-    if (locale === 'en' || locale === 'de') localized[locale] = part.slice(index + 1).trim();
-  }
-  return localized.en || localized.de || text;
 }
 
 function dialogueNpcOptionLabel(option: { id: string; label?: string; displayName?: string; displayType?: string; category?: string }) {

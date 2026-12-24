@@ -964,13 +964,6 @@ function serializeLootItem(row: LootItemRow) {
   return `${row.item};${row.chance}`;
 }
 
-function parseScalarValue(value: string): unknown {
-  if (value === 'true') return true;
-  if (value === 'false') return false;
-  if (value.trim() !== '' && !Number.isNaN(Number(value))) return Number(value);
-  return value;
-}
-
 function setPathValue(target: Record<string, any>, path: string, value: unknown) {
   const parts = path.split('.');
   let current = target;

@@ -1,0 +1,352 @@
+.graph {
+  --step-action: var(--mantine-color-grape-4);
+  --step-objective: var(--mantine-color-gold-4);
+  --step-condition: var(--mantine-color-teal-4);
+  --graph-width: 640px;
+  position: relative;
+  padding: 2px 12px 120px 2px;
+}
+
+.graph h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.graphFold {
+  position: absolute;
+  top: 8px;
+  right: 12px;
+  z-index: 1;
+}
+
+.graphCard {
+  max-width: var(--graph-width);
+  padding: 12px 14px 14px;
+  border: 1px solid var(--mantine-color-dark-5);
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-dark-7);
+}
+
+.graphCard:not(:last-child) {
+  margin-bottom: 0;
+}
+
+.graphCard.selected {
+  border-color: var(--mantine-color-gold-4);
+}
+
+.graphCard.success > header > svg,
+.graphOutcomes .finish svg {
+  color: var(--mantine-color-teal-4);
+}
+
+.graphCard.failure > header > svg,
+.graphOutcomes .fail svg {
+  color: var(--mantine-color-red-5);
+}
+
+.graphCard > header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.graphCard > p {
+  margin: 4px 0 0;
+  color: var(--mantine-color-dark-1);
+  font-size: 14px;
+}
+
+.graphConnector {
+  display: flex;
+  align-items: center;
+  min-height: 22px;
+  margin-left: 24px;
+  padding: 6px 0 6px 16px;
+  border-left: 2px solid var(--mantine-color-dark-4);
+}
+
+.graphStage {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 8px 14px;
+}
+
+.graphStage > .graphCard {
+  flex: 1 1 420px;
+}
+
+.graphOutcomes {
+  flex: 0 1 270px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: grid;
+  gap: 6px;
+}
+
+.graphOutcomes button {
+  display: flex;
+  gap: 8px;
+  width: 100%;
+  padding: 7px 9px;
+  border: 0;
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-dark-7);
+  color: var(--mantine-color-dark-0);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.35;
+  text-align: left;
+  cursor: pointer;
+}
+
+.graphOutcomes button:hover {
+  background: var(--mantine-color-dark-6);
+}
+
+.graphOutcomes svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+  color: var(--mantine-color-blue-4);
+}
+
+.graphEnds,
+.rewardTiers {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(270px, 1fr));
+  align-items: start;
+  gap: 12px;
+}
+
+.graphRewards {
+  display: grid;
+  gap: 10px;
+  margin-top: 24px;
+}
+
+.graph > .graphCard + .graphCard,
+.graph > .graphCard + .mantine-Button-root {
+  margin-top: 12px;
+}
+
+.stepList {
+  margin-top: 10px;
+}
+
+.stepList > header {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  color: var(--mantine-color-dark-1);
+  font-size: 13px;
+}
+
+.stepList ol {
+  display: grid;
+  gap: 3px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.stepList.action { --step-color: var(--step-action, var(--mantine-color-grape-4)); }
+.stepList.objective { --step-color: var(--step-objective, var(--mantine-color-gold-4)); }
+.stepList.condition { --step-color: var(--step-condition, var(--mantine-color-teal-4)); }
+
+.stepRow {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 5px 6px 5px 9px;
+  border: 1px solid transparent;
+  border-radius: var(--mantine-radius-sm);
+  background: var(--mantine-color-dark-6);
+  cursor: pointer;
+}
+
+.stepRow:hover {
+  border-color: var(--mantine-color-dark-3);
+}
+
+.stepRow.selected {
+  border-color: var(--mantine-color-gold-4);
+}
+
+.stepRow > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  color: var(--step-color);
+}
+
+.stepRow.watcher > svg {
+  opacity: .6;
+}
+
+.stepText {
+  flex: 1;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--mantine-color-dark-1);
+  font: inherit;
+  font-size: 14px;
+  line-height: 1.45;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+
+.stepText b {
+  color: var(--mantine-color-gray-1);
+  font-weight: 600;
+}
+
+.stepText small {
+  display: block;
+  color: var(--mantine-color-dark-2);
+  font-size: 12.5px;
+}
+
+.stepToggle {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  min-height: 22px;
+  padding: 0 3px;
+  border: 0;
+  border-radius: var(--mantine-radius-sm);
+  background: none;
+  color: var(--mantine-color-dark-1);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.stepToggle:hover {
+  background: var(--mantine-color-dark-5);
+}
+
+.nestedSteps {
+  margin: 0 0 6px 16px;
+  padding-left: 12px;
+  border-left: 1px solid var(--mantine-color-dark-4);
+}
+
+.nestedSteps > .stepList {
+  margin-top: 4px;
+}
+
+.step.dragged {
+  opacity: .45;
+}
+
+.step.dropBefore {
+  box-shadow: 0 -3px 0 -1px var(--mantine-color-gold-4);
+}
+
+.stepList ol.dropAtEnd {
+  box-shadow: 0 3px 0 -1px var(--mantine-color-gold-4);
+}
+
+.addStep {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 0 8px;
+  border: 0;
+  border-radius: var(--mantine-radius-sm);
+  background: none;
+  color: var(--mantine-color-dark-1);
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.addStep.iconOnly {
+  padding: 0 5px;
+}
+
+.addStep:hover,
+.receives > .addStep {
+  background: var(--mantine-color-dark-5);
+  color: var(--mantine-color-gray-0);
+}
+
+.dropInside > .addStep {
+  background: var(--mantine-color-gold-4);
+  color: var(--mantine-color-dark-9);
+}
+
+.emptySlots {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px;
+  margin: 8px 0 0 -8px;
+}
+
+.nestedSteps .emptySlots {
+  margin-top: 2px;
+}
+
+.addStepDivider {
+  padding: 10px 8px 4px;
+  color: var(--mantine-color-dark-2);
+  font-size: 12.5px;
+}
+
+.addStepChoice {
+  display: flex;
+  gap: 9px;
+  width: 100%;
+  padding: 6px 8px;
+  border: 0;
+  border-radius: var(--mantine-radius-sm);
+  background: none;
+  color: var(--mantine-color-gray-1);
+  font: inherit;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.addStepChoice.active {
+  background: var(--mantine-color-dark-5);
+}
+
+.addStepChoice > svg {
+  flex: 0 0 auto;
+  margin-top: 2px;
+}
+
+.addStepChoice.action > svg { color: var(--mantine-color-grape-4); }
+.addStepChoice.objective > svg { color: var(--mantine-color-gold-4); }
+.addStepChoice.condition > svg { color: var(--mantine-color-teal-4); }
+
+.addStepChoice small {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--mantine-color-dark-2);
+  font-size: 12.5px;
+  line-height: 1.35;
+}
+
+.issueMark {
+  display: flex;
+  margin-top: 2px;
+}
+
+.issueMark.warning { color: var(--mantine-color-yellow-5); }
+.issueMark.error { color: var(--mantine-color-red-5); }
+
+@media (prefers-reduced-motion: no-preference) {
+  .stepRow {
+    transition: border-color .12s;
+  }
+}

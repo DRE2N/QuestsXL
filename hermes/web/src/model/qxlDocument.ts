@@ -1,6 +1,5 @@
-import { emptyTitleSet } from './factionTitles';
 import { isMap, isScalar, parseDocument, stringify } from 'yaml';
-import type { Catalog, ComponentEntry, ComponentParam, ContentType, EditorKind, EntryCategory, QxlDocument, QxlEntry, QxlInteraction, QxlStage, RewardSlot, Selection } from '../api/types';
+import type { Catalog, ComponentEntry, ComponentParam, ContentType, EditorKind, EntryCategory, QxlDocument, QxlEntry, QxlStage, RewardSlot, Selection } from '../api/types';
 
 export type AddTarget = {
   id: string;
@@ -383,8 +382,7 @@ function serializeEntries(entries: QxlEntry[], catalog: Catalog) {
 
 function addStage(doc: QxlDocument): Selection {
   const id = nextKey(doc.stages.map((stage) => stage.id), '1');
-  doc.stages.push({ id, conditions: [], onStart: [], objectives: [newEntry('impossible', 'objective', catalogStub())], onFinish: [], extras: {} });
-  refreshIds(doc);
+  doc.stages.push({ id, conditions: [], onStart: [], objectives: [], onFinish: [], extras: {} });
   return { kind: 'stage', id };
 }
 
@@ -486,35 +484,6 @@ function addEntryToInteraction(doc: QxlDocument, interactionId: string, type: st
   return { kind: 'entry', id: entry.id };
 }
 
-function addEntryForSelection(doc: QxlDocument, selection: Selection, category: EntryCategory, type: string, catalog: Catalog): Selection | null {
-  if (selection.kind === 'stage') {
-    const slot = stageSlotFor(category);
-    if (!slot) return null;
-    if (!doc.stages.some((stage) => stage.id === selection.id)) return null;
-    return addEntryToStage(doc, selection.id, slot, type, catalog);
-  }
-  if (selection.kind === 'entry') {
-    const selected = findEntry(doc, selection.id)?.entry;
-    if (!selected) return null;
-    const slot = firstCompatibleEntrySlot(selected, category, catalog);
-    if (!slot) return null;
-    return addEntryToEntrySlot(doc, selection.id, slot.name, slot.category, type, catalog);
-  }
-  if (selection.kind === 'interaction') {
-    if (category !== 'objective') return null;
-    if (!doc.interactions.some((interaction) => interaction.id === selection.id)) return null;
-    return addEntryToInteraction(doc, selection.id, type, catalog);
-  }
-  const rootSlot = rootSlotNames(doc.type).find((slot) => slot.category === category);
-  if (rootSlot) return addEntryToRootSlot(doc, rootSlot.name, rootSlot.category, type, catalog);
-  const existingRootSlot = rootSlotsForInspector(doc).find((slot) => slot.category === category);
-  if (existingRootSlot) return addEntryToRootSlot(doc, existingRootSlot.name, existingRootSlot.category, type, catalog);
-  if (doc.type === 'globalObjectives' && category === 'objective') return addEntryToRootSlot(doc, 'objectives', 'objective', type, catalog);
-  if (doc.type === 'macros' && category === 'action') return addEntryToRootSlot(doc, 'new_macro', 'action', type, catalog);
-  if (doc.type === 'periodicQuests' && category === 'action') return addEntryToRootSlot(doc, 'daily.completionRewards', 'action', type, catalog);
-  return null;
-}
-
 function addEntryToTarget(doc: QxlDocument, target: AddTarget, type: string, catalog: Catalog): Selection | null {
   if (target.kind === 'stage' && target.ownerId && target.slot) {
     return addEntryToStage(doc, target.ownerId, target.slot as keyof QxlStage, type, catalog);
@@ -569,13 +538,18 @@ function deleteEntry(doc: QxlDocument, entryId: string): Selection {
   return { kind: 'root' };
 }
 
-function duplicateEntry(doc: QxlDocument, entryId: string) {
+function duplicateEntry(doc: QxlDocument, entryId: string): Selection | undefined {
   const parent = findEntryParent(doc, entryId);
-  if (!parent) return;
-  const copy = cloneEntry(parent.entries[parent.index]);
-  copy.key = nextKey(parent.entries.map((entry) => entry.key), copy.key);
-  parent.entries.splice(parent.index + 1, 0, copy);
+  return parent ? insertAfter(doc, parent, parent.entries[parent.index]) : undefined;
+}
+
+/** Adds a copy of an entry behind the given one, under a key that is still free. */
+function insertAfter(doc: QxlDocument, place: { entries: QxlEntry[]; index: number }, entry: QxlEntry): Selection {
+  const copy = cloneEntry(entry);
+  copy.key = nextKey(place.entries.map((item) => item.key), copy.key.startsWith('@') ? copy.type : copy.key.replace(/_\d+$/, ''));
+  place.entries.splice(place.index + 1, 0, copy);
   refreshIds(doc);
+  return { kind: 'entry', id: copy.id };
 }
 
 function moveEntry(doc: QxlDocument, entryId: string, direction: number) {
@@ -586,6 +560,52 @@ function moveEntry(doc: QxlDocument, entryId: string, direction: number) {
   const [entry] = parent.entries.splice(parent.index, 1);
   parent.entries.splice(target, 0, entry);
   refreshIds(doc);
+}
+
+/** The list a target stands for. It is created if the document doesn't have it yet. */
+function entriesOfTarget(doc: QxlDocument, target: AddTarget): QxlEntry[] | null {
+  if (target.kind === 'stage') {
+    const entries = doc.stages.find((stage) => stage.id === target.ownerId)?.[target.slot as keyof QxlStage];
+    return Array.isArray(entries) ? entries : null;
+  }
+  if (target.kind === 'entry') {
+    const owner = findEntry(doc, target.ownerId!)?.entry;
+    return owner ? owner.slots[target.slot!] ??= [] : null;
+  }
+  if (target.kind === 'interaction') return doc.interactions.find((interaction) => interaction.id === target.ownerId)?.objectives ?? null;
+  if (target.kind === 'reward') return doc.rewards.find((reward) => reward.threshold === target.threshold)?.actions ?? null;
+  return doc.rootSlots[target.slot!] ??= [];
+}
+
+/** Puts an entry into a list, in front of `beforeId` or at the end. */
+function insertEntry(doc: QxlDocument, target: AddTarget, entry: QxlEntry, beforeId?: string | null): Selection | null {
+  const entries = entriesOfTarget(doc, target);
+  if (!entries || entry.category !== target.category) return null;
+  const index = beforeId ? entries.findIndex((item) => item.id === beforeId) : -1;
+  const added = cloneEntry(entry);
+  added.key = nextKey(entries.map((item) => item.key), added.key.startsWith('@') ? added.type : added.key);
+  entries.splice(index < 0 ? entries.length : index, 0, added);
+  refreshIds(doc);
+  return { kind: 'entry', id: added.id };
+}
+
+/** Moves an entry to any list of the same category, but never into itself. */
+function moveEntryTo(doc: QxlDocument, entryId: string, target: AddTarget, beforeId?: string | null): Selection | null {
+  const parent = findEntryParent(doc, entryId);
+  const entries = entriesOfTarget(doc, target);
+  if (!parent || !entries || beforeId === entryId) return null;
+  const entry = parent.entries[parent.index];
+  if (entry.category !== target.category || containsList(entry, entries)) return null;
+  parent.entries.splice(parent.index, 1);
+  if (parent.entries !== entries) entry.key = nextKey(entries.map((item) => item.key), entry.key.startsWith('@') ? entry.type : entry.key);
+  const index = beforeId ? entries.findIndex((item) => item.id === beforeId) : -1;
+  entries.splice(index < 0 ? entries.length : index, 0, entry);
+  refreshIds(doc);
+  return { kind: 'entry', id: entry.id };
+}
+
+function containsList(entry: QxlEntry, list: QxlEntry[]): boolean {
+  return Object.values(entry.slots).some((entries) => entries === list || entries.some((nested) => containsList(nested, list)));
 }
 
 function changeEntryType(doc: QxlDocument, entryId: string, type: string, catalog: Catalog) {
@@ -622,6 +642,18 @@ function findEntry(doc: QxlDocument, id: string): { entry: QxlEntry } | null {
   let found: QxlEntry | null = null;
   walkEntries(doc, (entry) => { if (entry.id === id) found = entry; });
   return found ? { entry: found } : null;
+}
+
+function starterDoc(type: string): QxlDocument {
+  if (type === 'events') return { type, metadata: { displayName: 'New Event', startLocation: { world: 'Erethon', x: 0, y: 64, z: 0 }, range: 32 }, rootSlots: {}, stages: [{ id: '1', conditions: [], onStart: [], objectives: [], onFinish: [], extras: {} }], interactions: [], rewards: [], extras: {} };
+  if (type === 'interactions') return { type, metadata: {}, rootSlots: {}, stages: [], interactions: [{ id: 'new_interaction', params: { world: 'Erethon', x: 0, y: 64, z: 0, radius: 16, repeatable: true }, objectives: [], extras: {} }], rewards: [], extras: {} };
+  return { type, metadata: { displayName: 'New Quest', description: '' }, rootSlots: {}, stages: [{ id: '1', conditions: [], onStart: [], objectives: [], onFinish: [], extras: {} }], interactions: [], rewards: [], extras: {} };
+}
+
+function selectionExists(doc: QxlDocument, selection: Selection): boolean {
+  if (selection.kind === 'entry') return findEntry(doc, selection.id) !== null;
+  if (selection.kind === 'stage') return doc.stages.some((stage) => stage.id === selection.id);
+  return selection.kind !== 'interaction' || doc.interactions.some((interaction) => interaction.id === selection.id);
 }
 
 function findEntryParent(doc: QxlDocument, id: string): { entries: QxlEntry[]; index: number } | null {
@@ -671,231 +703,6 @@ function defaultValue(param: ComponentParam) {
   return '';
 }
 
-function starterDoc(type: string): QxlDocument {
-  if (type === 'events') return { type, metadata: { displayName: 'New Event', startLocation: { world: 'Erethon', x: 0, y: 64, z: 0 }, range: 32 }, rootSlots: {}, stages: [{ id: '1', conditions: [], onStart: [], objectives: [], onFinish: [], extras: {} }], interactions: [], rewards: [], extras: {} };
-  if (type === 'interactions') return { type, metadata: {}, rootSlots: {}, stages: [], interactions: [{ id: 'new_interaction', params: { world: 'Erethon', x: 0, y: 64, z: 0, radius: 16, repeatable: true }, objectives: [], extras: {} }], rewards: [], extras: {} };
-  return { type, metadata: { displayName: 'New Quest', description: '' }, rootSlots: {}, stages: [{ id: '1', conditions: [], onStart: [], objectives: [], onFinish: [], extras: {} }], interactions: [], rewards: [], extras: {} };
-}
-
-function starterYaml(type: string, path: string, catalog: Catalog) {
-  if (type === 'aetherMobs') {
-    const id = idFromEditorPath(path);
-    return stringify({ class: 'AetherbaseMob', displayType: 'pig', instancable: false, name: { en: id, de: id }, attributes: { health: 30, speed: 0.2 } });
-  }
-  if (type === 'hephaestusItems') {
-    const id = idFromEditorPath(path);
-    return stringify({ key: `erethon:${id}`, baseItem: 'minecraft:stone', name: { en: id, de: id }, category: { en: 'Items', de: 'Items' }, flavour: { en: '', de: '' }, patch: '{\n  "DataVersion": 4438\n}' });
-  }
-  if (type === 'hephaestusUpgrades') {
-    const id = idFromEditorPath(path);
-    return stringify({ id, type: 'attribute_modifying', name: { en_us: id, de_de: id }, minimumLevel: 0, attributes: {} });
-  }
-  if (type === 'hephaestusJobs') {
-    const id = path.includes('#') ? path.split('#').pop() || 'new_job' : idFromEditorPath(path);
-    return stringify({ id, description: '', maxLevel: 100, block: 'minecraft:bedrock', translations: { 'name.en': id, 'name.de': id, 'description.en': '', 'description.de': '' }, properties: {} });
-  }
-  if (type === 'hephaestusVanillaRecipes') {
-    return stringify({ type: 'shaped', result: { item: 'minecraft:stone', amount: 1 }, pattern: ['   ', '   ', '   '], ingredients: {} });
-  }
-  if (type === 'hephaestusJobRecipes') {
-    const id = path.includes('#') ? path.split('#').pop() || 'new_recipe' : idFromEditorPath(path);
-    return stringify({ id, displayName: id, jobId: '', requiredLevel: 0, baseExperience: 0, craftingTime: 100, minRarity: 'COMMON', discoverable: true, ingredients: {}, resultType: 'fixed', result: { itemId: 'minecraft:stone', amount: 1, itemLevel: 0, rarity: 'COMMON' } });
-  }
-  if (type === 'hephaestusShops') {
-    const id = idFromEditorPath(path);
-    return stringify({ name: id, items: {} });
-  }
-  if (type === 'dialogues') {
-    return stringify({ sender: { en: 'Speaker', de: 'Sprecher' }, canStartFromNPC: true, stages: { 0: { id: 'greeting', messages: ['en=Hello.;de=Hallo.'], autoNext: false, options: [] } } });
-  }
-  if (type === 'hecateClasses') {
-    const id = idFromEditorPath(path);
-    return stringify({ displayName: { en: id, de: id }, description: { en: '', de: '' }, defaultTraitline: '', color: '#ffffff', traitlines: [] });
-  }
-  if (type === 'hecateTraitlines') {
-    return stringify({ class: '', displayName: { en: 'New Traitline', de: 'Neue Traitline' }, description: { en: [], de: [] }, energyColor: '#ffffff', energySymbol: '*', spells: [], defaultSpellSlots: [], innateTraits: [], armorTags: [], weaponTags: [], traitLine: {} });
-  }
-  if (type === 'spellbookSpells') {
-    const id = idFromEditorPath(path);
-    return stringify({ class: '', cooldown: 0, name: { en: id, de: id }, description: { en: [], de: [] }, coefficients: {} });
-  }
-  if (type === 'spellbookTraits') {
-    const id = idFromEditorPath(path);
-    return stringify({ class: '', name: { en: id, de: id }, description: { en: [], de: [] } });
-  }
-  if (type === 'spellbookEffects') {
-    const id = idFromEditorPath(path);
-    return stringify({ class: '', name: { en: id, de: id }, description: { en: [], de: [] } });
-  }
-  if (type === 'factionsPalettes') {
-    const id = idFromEditorPath(path);
-    return stringify({ displayName: id, icon: 'STONE', resource: 'stone', unitsPerStack: 4, stackSize: 64, dailyFreeStacks: 8, heronesPerStack: 20, requiredBuilding: '', blocks: ['STONE'] });
-  }
-  if (type === 'factionsCampaign') {
-    return stringify({
-      nodes: { iron_mine: { displayName: 'Iron mine', icon: 'IRON_ORE', production: { iron: 8 }, palettes: [] } },
-      effort: { goals: { weapons: 400, supplies: 600 }, tiers: [{ name: 'Mustered', factor: 1, chestCapacity: 250, nodeProduction: 0, upgradeDiscount: 0.05 }], dailyTownCap: 500, leaderFactor: 1.25 },
-      tracks: { points: { kill: 10, capture: 25, escort: 20, raid: 30, donation: 1, paletteStack: 2, repair: 15 }, titles: {} },
-      chronicle: { enabled: true, day: 'SUNDAY', hour: 20, discordChannelId: '' }
-    });
-  }
-  if (type === 'aetherCurves') {
-    return stringify({
-      attributeCurves: {
-        max_health: { base: 69.1, growth: 0.045, exponent: 1.15 },
-        advantage_physical: { base: 6.39, growth: 0.045, exponent: 1.15 },
-        advantage_magical: { base: 6.39, growth: 0.045, exponent: 1.15 },
-        resistance_physical: { base: 1.344, growth: 0.03, exponent: 1.15 },
-        resistance_magical: { base: 1.344, growth: 0.03, exponent: 1.15 }
-      },
-      defaultRank: 'trash',
-      ranks: {
-        trash: { max_health: 0.4 },
-        veteran: { max_health: 1.75, advantage_physical: 1.15, advantage_magical: 1.15 },
-        elite: { max_health: 4, advantage_physical: 1.3, advantage_magical: 1.3, resistance_physical: 1.25, resistance_magical: 1.25 },
-        boss: { max_health: 12, advantage_physical: 1.5, advantage_magical: 1.5, resistance_physical: 1.5, resistance_magical: 1.5 }
-      }
-    });
-  }
-  if (type === 'worldPoints') {
-    return stringify({
-      titles: [{ from: 0, name: { en: 'Newcomer', de: 'Neuankömmling' } }, { from: 5, name: { en: 'Wanderer', de: 'Wanderer' } }],
-      watchtowers: {}, courses: {}
-    });
-  }
-  if (type === 'hecateTrials') {
-    return stringify({
-      trials: { old_master: { name: { en: 'The Old Master', de: 'Der alte Meister' }, hint: { en: 'Beat an old master of your discipline in a duel.', de: 'Besiege einen alten Meister deiner Disziplin im Duell.' } } }
-    });
-  }
-  if (type === 'hecateTravelLooks') {
-    return stringify({
-      looks: { chestnut: { kind: 'HORSE', name: { en: 'Chestnut', de: 'Fuchs' }, free: true, color: 'CHESTNUT', style: 'NONE' } }
-    });
-  }
-  if (type === 'hecateMasteries') {
-    return stringify({
-      enabled: false, xpPerPoint: 2000, defaultTrack: 'erethon',
-      tracks: { erethon: { name: { en: 'Erethon', de: 'Erethon' }, worlds: ['Erethon'] } },
-      masteries: {},
-      windStep: { cooldownTicks: 60, forward: 0.6, lift: 0.75 },
-      glider: { minHeight: 6 },
-      mount: { speed: 0.3, jump: 0.7, slowSecondsOnHit: 3, blockedWorlds: [] }
-    });
-  }
-  if (type === 'hecateCombat') {
-    return stringify({
-      dodge: { enabled: true, key: 'SNEAK', doubleTapMillis: 300, endurance: { max: 100, regenPerSecond: 6 }, cost: 50, evadeTicks: 12, cooldownTicks: 8, strength: 1, lift: 0.2 },
-      ultimate: { windupTicks: 10, cooldownSeconds: 60, telegraphRadius: 32, interruptOnHardCC: true }
-    });
-  }
-  if (type === 'factionsEconomy') {
-    return stringify({
-      offlineSafe: true,
-      upkeep: { enabled: false, freeRegions: 3, heronePerRegion: 25, growth: 1.3, unpaidProductionPenalty: 0.25 },
-      memberView: true,
-      deliveryBatch: 64,
-      deliveries: { GRAIN: { item: 'WHEAT', itemsPerUnit: 1 }, WOOD: { item: 'OAK_LOG', itemsPerUnit: 1 } },
-      disbanding: { enabled: false, inactiveDays: 21, minimumUpkeep: 25, escalationPerWeek: 0.5, protectionDays: 14, ruinDays: 90, renature: true }
-    });
-  }
-  if (type === 'factionsQuarter') {
-    return stringify({ enabled: false, world: 'Erethon', pos1: { x: 0, y: 60, z: 0 }, pos2: { x: 63, y: 120, z: 63 }, builders: 'MEMBERS', baseSchematic: '' });
-  }
-  if (type === 'factionsHome') {
-    return stringify({
-      enabled: true,
-      hearth: { restSeconds: 12, radius: 5, furnishingRadius: 10, refillHunger: true },
-      rested: {
-        baseMinutes: 30, maxMinutes: 60, minutesPerFurnishing: 3, minutesPerCompanion: 5, maxCompanions: 4, recovery: 1.5,
-        experiencePerMinute: 10, experienceBonus: 0.5, digSpeed: 0.15, noHunger: true
-      },
-      furnishings: { bed: { name: { en: 'Bed', de: 'Bett' }, blocks: ['*_bed'] } },
-      residents: {}
-    });
-  }
-  if (type === 'factionsCharters') {
-    return stringify({
-      enabled: true,
-      cooldownDays: 7,
-      charters: {
-        granary: { name: { en: 'Granary', de: 'Kornkammer' }, description: { en: 'More food.', de: 'Mehr Nahrung.' }, icon: 'HAY_BLOCK', production: { GRAIN: 0.25 } }
-      }
-    });
-  }
-  if (type === 'factionsLandsturm') {
-    return stringify({
-      enabled: true, checkSeconds: 30, ratio: 1.5, minAttackers: 4, playersPerMilitia: 2, maxMilitiaPerRegion: 6, militiaHealthMultiplier: 0.75,
-      mercenaries: { enabled: false, minLevel: 20, maxPerAlliance: 5, wageHerone: 500, weaponsCost: 10, outnumberedOnly: true }
-    });
-  }
-  if (type === 'factionsMetas') {
-    return stringify({ enabled: true, announceMinutes: 10, skipWarNights: true, metas: {} });
-  }
-  if (type === 'factionsGear') {
-    return stringify({ enabled: true, baselineItemLevel: 30, liftLowerGear: true, capOrbs: true });
-  }
-  if (type === 'factionsHunger') {
-    return stringify({ rate: 0.25, offInWarZones: true });
-  }
-  if (type === 'factionsTitles') {
-    return stringify({ alliances: { default: emptyTitleSet() } });
-  }
-  if (type === 'factionsPopulation') {
-    return stringify({
-      activeDays: 14,
-      minActivePlayers: 10,
-      dominantShare: 0.4,
-      freeSwitch: { maxLevel: 10, days: 7 },
-      recruit: { days: 14, vaultBonus: 0.5, commands: [] }
-    });
-  }
-  if (type === 'factionsEdicts') {
-    return stringify({
-      edictsPerReign: 2,
-      pollHours: 24,
-      revenge: { upgradeDiscount: 0.15 },
-      edicts: {
-        legacy: { name: { en: 'Legacy', de: 'Vermächtnis' }, description: { en: 'Cosmetic, always in force.', de: 'Kosmetisch, immer in Kraft.' }, icon: 'WHITE_BANNER', effect: 'COSMETIC', target: 'EMPEROR', value: 0, always: true }
-      }
-    });
-  }
-  if (type === 'factionsScoring') {
-    return stringify({
-      capture: { camp: 10, tower: 20, fortress: 40, capital: 80, leaderBounty: 0.25 },
-      defense: { kill: 3, repair: 2, hold: 10, holdMinProgress: 0.25 },
-      upgrade: { perLevel: 5 },
-      holding: { factor: 0.5 },
-      kills: { openField: 1, repeatVictimMinutes: 30, repeatFactor: 0.5 }
-    });
-  }
-  if (type === 'factionsLogistics') {
-    return stringify({
-      muster: { dispatchIntervalMinutes: 30, minCargoPerCaravan: 10, maxCargoPerCaravan: 200, shareOptions: [0, 10, 25, 50] },
-      caravan: { health: 400, strongerCaravansHealthBonus: 0.5 },
-      raid: { lootShare: 0.3, warScore: 5 },
-      escort: { radius: 24, warScore: 2 },
-      warChest: { capacity: 3000, dailyPlayerCap: 200, disbandedTownShare: 1 }
-    });
-  }
-  if (type === 'factionsWarUpgrades') {
-    const levels = (cost: Record<string, number>) => ({ levels: { 1: cost } });
-    return stringify({
-      depotCapacity: { CAMP: 250, TOWER: 500, FORTRESS: 800, CAPITAL: 1200 },
-      supplyRations: ['bread', 'meat', 'cheese', 'fish', 'beer'],
-      upgrades: {
-        POINT_VALUE: levels({ herone: 500 }),
-        CRYSTAL_CAPACITY: levels({ supplies: 60, mithril: 5 }),
-        CRYSTAL_RECHARGE: levels({ supplies: 60, mithril: 5 }),
-        REPAIR_RATE: levels({ stone: 200, wood: 100 }),
-        OBJECTIVE_GUARDS: levels({ weapons: 40, armor: 20, herone: 100 }),
-        WAYPOINT: levels({ bricks: 150, supplies: 80, herone: 500 })
-      }
-    });
-  }
-  return serializeQxlDocument(starterDoc(type), catalog);
-}
-
 function slotDefinitions(category: EntryCategory, type: string, catalogEntry?: ComponentEntry): Array<{ name: string; category: EntryCategory }> {
   const slots: Array<{ name: string; category: EntryCategory }> = [];
   if (category === 'action') slots.push({ name: 'conditions', category: 'condition' }, { name: 'runAfter', category: 'action' });
@@ -920,7 +727,7 @@ function mergeParams(entry: QxlEntry, catalogEntry?: ComponentEntry) {
 }
 
 function rootFields(type: string, metadata: Record<string, unknown>) {
-  const base = type === 'events' ? ['displayName', 'startLocation', 'range', 'canActivateRange', 'cooldown', 'autoStart', 'giveAllRewards'] : ['displayName', 'description'];
+  const base = type === 'events' ? ['displayName', 'startLocation', 'range', 'canActivateRange', 'cooldown', 'autoStart', 'giveAllRewards'] : type === 'periodicQuests' ? [] : ['displayName', 'description'];
   return Array.from(new Set([...base, ...Object.keys(metadata)]));
 }
 
@@ -956,9 +763,11 @@ function catalogFor(catalog: Catalog, category: EntryCategory) {
 }
 
 function normalizeCatalog(catalog: Catalog): Catalog {
-  const normalizeParam = (entry: ComponentEntry, param: ComponentParam): ComponentParam => ({ ...param, slotCategory: param.slotCategory || inferSlotCategory(param.name), editorKind: param.editorKind || inferEditorKind(param, entry.id) });
-  const actions = withSyntheticActions(catalog.actions).map((entry) => ({ ...entry, params: entry.params.map((param) => normalizeParam(entry, param)) }));
-  const conditions = withSyntheticConditions(catalog.conditions).map((entry) => ({ ...entry, params: entry.params.map((param) => normalizeParam(entry, param)) }));
+  // The descriptions are written for the documentation website.
+  const plain = (description = '') => description.replace(/<br\s*\/?>/gi, ' ').replace(/`/g, '');
+  const normalizeParam = (entry: ComponentEntry, param: ComponentParam): ComponentParam => ({ ...param, description: plain(param.description), slotCategory: param.slotCategory || inferSlotCategory(param.name), editorKind: param.editorKind || inferEditorKind(param, entry.id) });
+  const actions = withSyntheticActions(catalog.actions).map((entry) => ({ ...entry, description: plain(entry.description), params: entry.params.map((param) => normalizeParam(entry, param)) }));
+  const conditions = withSyntheticConditions(catalog.conditions).map((entry) => ({ ...entry, description: plain(entry.description), params: entry.params.map((param) => normalizeParam(entry, param)) }));
   const template = (category: EntryCategory): ComponentEntry => ({
     id: 'use_template', label: 'Use template', description: `Insert a reusable ${category} template.`,
     params: [syntheticParam('template', 'Template to expand.', 'String', 'string', true),
@@ -967,7 +776,7 @@ function normalizeCatalog(catalog: Catalog): Catalog {
   return {
     actions: [...actions, template('action')],
     conditions: [...conditions, template('condition')],
-    objectives: [...catalog.objectives.map((entry) => ({ ...entry, params: entry.params.map((param) => normalizeParam(entry, param)) })), template('objective')],
+    objectives: [...catalog.objectives.map((entry) => ({ ...entry, description: plain(entry.description), params: entry.params.map((param) => normalizeParam(entry, param)) })), template('objective')],
     variables: catalog.variables
   };
 }
@@ -1118,12 +927,6 @@ function primaryParamName(type: string, category: EntryCategory, catalog: Catalo
   return catalogFor(catalog, category).find((entry) => entry.id === type)?.params.find((param) => !param.slotCategory)?.name || type;
 }
 
-function collectUsedTypes(doc: QxlDocument) {
-  const result = new Set<string>();
-  walkEntries(doc, (entry) => result.add(entry.type));
-  return result;
-}
-
 function nextKey(existing: string[], base: string) {
   const cleaned = base.replace(/[^A-Za-z0-9_-]/g, '_') || 'entry';
   if (!existing.includes(cleaned)) return cleaned;
@@ -1182,16 +985,10 @@ function cloneEntry(entry: QxlEntry): QxlEntry {
   return JSON.parse(JSON.stringify(entry));
 }
 
-function catalogStub(): Catalog {
-  return { actions: [], conditions: [], objectives: [] };
-}
-
-function snippetFor(entry: ComponentEntry) {
-  const params = entry.params.filter((param) => param.required && !param.slotCategory).map((param) => `  ${param.name}: ${param.defaultValue || ''}`).join('\n');
-  return params ? `${entry.id}:\n  type: ${entry.id}\n${params}` : `${entry.id}:\n  type: ${entry.id}`;
-}
-
 export {
+  insertEntry,
+  insertAfter,
+  moveEntryTo,
   parseQxlDocument,
   parseEntryCollection,
   serializeQxlDocument,
@@ -1203,30 +1000,22 @@ export {
   addInteraction,
   deleteInteraction,
   renameInteraction,
-  addEntryToStage,
-  addEntryToRootSlot,
   addRewardSlot,
   renameRewardSlot,
-  addEntryToRewardSlot,
-  addEntryToInteraction,
-  addEntryForSelection,
   addEntryToTarget,
   stageSlotFor,
   firstCompatibleEntrySlot,
-  addEntryToEntrySlot,
   deleteEntry,
   duplicateEntry,
   moveEntry,
   changeEntryType,
   refreshIds,
   findEntry,
+  selectionExists,
+  starterDoc,
   findEntryParent,
   walkEntries,
-  newEntry,
   defaultValue,
-  starterDoc,
-  starterYaml,
-  slotDefinitions,
   slotNamesFor,
   mergeParams,
   rootFields,
@@ -1239,17 +1028,11 @@ export {
   idFromEditorPath,
   inferSlotCategory,
   inferEditorKind,
-  primaryParamName,
-  collectUsedTypes,
   nextKey,
   parseScalar,
   parseLooseValue,
   isPlainObject,
   asRecord,
   setPathValue,
-  isCommonParam,
-  cloneDoc,
-  cloneEntry,
-  catalogStub,
-  snippetFor
+  cloneDoc
 };

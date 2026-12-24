@@ -17,50 +17,48 @@ import {
   PasswordInput,
   Select,
   Stack,
-  Tabs,
   Text,
   TextInput,
   Tooltip
 } from '@mantine/core';
 import {
-  IconAlertTriangle,
-  IconGitBranch,
+  IconArrowBackUp,
+  IconArrowForwardUp,
+  IconKeyboard,
   IconPlus,
   IconReload,
   IconSearch,
-  IconSettings,
-  IconUpload,
   IconUsers
 } from '@tabler/icons-react';
 import { theme } from './theme';
 import { api } from './api/client';
-import type { AssetCatalog, Catalog, ComponentEntry, ComponentParam, ContentItem, ContentType, EditorKind, EntryCategory, QxlDocument, QxlEntry, QxlInteraction, QxlStage, RewardSlot, Selection, VariableOption, WebUser } from './api/types';
-import type { AddTarget } from './model/qxlDocument';
+import type { AssetCatalog, Catalog, ContentItem, ContentType, QxlDocument, Selection, WebUser } from './api/types';
 import { normalizeCatalog, typeOptions } from './catalog/normalizeCatalog';
 import { readRouteFromUrl, writeRouteToUrl } from './routing/urlState';
 import {
-  addEntryForSelection,
-  addEntryToTarget,
-  addInteraction,
-  addStage,
   cloneDoc,
+  deleteEntry,
+  duplicateEntry,
   findEntry,
+  findEntryParent,
+  moveEntry,
   parseQxlDocument,
+  selectionExists,
   serializeQxlDocument,
-  snippetFor,
-  starterYaml
+  walkEntries
 } from './model/qxlDocument';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { CheckMessageCard, type CheckMessage } from './components/checks/CheckMessageCard';
 import { Dashboard } from './components/dashboard/Dashboard';
 import { ContentList, type FileMark } from './components/layout/ContentList';
-import { CatalogPanel } from './components/qxl/CatalogPanel';
-import { Inspector } from './components/qxl/Inspector';
+import { EditPanel } from './components/qxl/EditPanel';
+import { issuesByStep, stepAtPath } from './components/qxl/graph/ContentGraph';
+import { ConnectionList, ProblemList, SidePanel, type PanelTab } from './components/qxl/SidePanel';
+import { GRAPH_TYPES } from './components/workspaces';
 import { ServerControlPage } from './components/server/ServerControlPage';
 import { NamedLocationsWorkspace } from './components/locations/NamedLocationsWorkspace';
 import { BalanceWorkspace } from './components/balance/BalanceWorkspace';
 import { ReviewQueueModal, type ReviewQueue } from './components/review/ReviewQueueModal';
-import { UsedFeaturesPanel } from './components/qxl/UsedFeaturesPanel';
 import { VisualWorkspace } from './components/qxl/VisualWorkspace';
 import { TimedDefenseWizard } from './components/events/TimedDefenseWizard';
 import { patchYaml } from './model/yamlPatch';
@@ -89,7 +87,12 @@ import {
 import { ConflictModal, type OpenConflict } from './components/drafts/ConflictModal';
 import { DiscardModal } from './components/drafts/DiscardModal';
 import { PublishModal } from './components/drafts/PublishModal';
+import { ShortcutHelp, useShortcuts } from './components/layout/shortcuts';
 import { Toasts, useToasts } from './components/layout/Toasts';
+import { createNames } from './model/describe';
+import { starterYaml } from './model/starters';
+import { copiedStep, copyStep, pasteStep } from './model/stepClipboard';
+import { useHistory } from './model/useHistory';
 
 const EMPTY_ASSETS: AssetCatalog = { quests: [], events: [], items: [], blocks: [], mobs: [], dialogues: [], hecateClasses: [], hecateTraitlines: [], spellbookSpells: [], spellbookTraits: [], spellbookEffects: [], entityTypes: [], worlds: [], namedLocations: [], materials: [], attributes: [] };
 
@@ -163,8 +166,10 @@ export default function App() {
   const [sourceJump, setSourceJump] = useState<{ line: number; column?: number }>();
   const [newOpen, setNewOpen] = useState(false);
   const [users, setUsers] = useState<WebUser[]>([]);
-  const [selection, setSelection] = useState<Selection>({ kind: 'root' });
-  const [asideTab, setAsideTab] = useState('inspect');
+  const [chosen, setSelection] = useState<Selection>({ kind: 'root' });
+  const [asideTab, setAsideTab] = useState<PanelTab>('edit');
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
+  const history = useHistory();
   const [moveTarget, setMoveTarget] = useState<ContentItem | null>(null);
   const [movePath, setMovePath] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<ContentItem | null>(null);
@@ -330,6 +335,7 @@ export default function App() {
   const updateSecondaryContent = (type: string, path: string, next: string) => {
     const key = bufferKey(type, path);
     // No buffer yet means the file is still loading; editing now would replace it with an empty document.
+    if (buffers[key]) history.record(key, buffers[key].yaml, next);
     setBuffers((current) => current[key] ? { ...current, [key]: editBuffer(current[key], next) } : current);
   };
 
@@ -461,9 +467,11 @@ export default function App() {
   }, [me, view, selectedType, selectedPath]);
 
   const doc = useMemo(() => parseQxlDocument(yaml, selectedType, catalog), [yaml, selectedType, catalog]);
+  // An undo or an edit of the YAML can remove what was selected.
+  const selection = useMemo(() => selectionExists(doc, chosen) ? chosen : { kind: 'root' } as const, [doc, chosen]);
   const filteredItems = listedItems.filter((item) => `${item.id} ${item.path}`.toLowerCase().includes(search.toLowerCase()));
-  const editableVisual = ['quests', 'events', 'interactions', 'macros', 'periodicQuests', 'globalObjectives'].includes(selectedType) && !doc.parseError;
-  const structuredContent = ['aetherMobs', 'aetherCurves', 'hephaestusItems', 'hephaestusUpgrades', 'hephaestusJobs', 'hephaestusVanillaRecipes', 'hephaestusJobRecipes', 'hephaestusShops', 'hephaestusCosmetics', 'hephaestusSilkDrops', 'dialogues', 'hecateClasses', 'hecateTraitlines', 'spellbookSpells', 'spellbookTraits', 'spellbookEffects', 'factionsBuildings', 'factionsPalettes', 'factionsWarUpgrades', 'factionsLogistics', 'factionsCampaign', 'factionsScoring', 'factionsEdicts', 'factionsPopulation', 'factionsGear', 'factionsMetas', 'factionsLandsturm', 'factionsEconomy', 'factionsCharters', 'factionsQuarter', 'factionsHome', 'factionsTitles', 'factionsHunger', 'hecateCombat', 'hecateMasteries', 'hecateTrials', 'hecateTravelLooks', 'daedalusModels', 'translations', 'explorables'].includes(selectedType);
+  const editableVisual = GRAPH_TYPES.includes(selectedType) && !doc.parseError;
+  const structuredContent = !GRAPH_TYPES.includes(selectedType);
   const selectedItem = listedItems.find((item) => item.path === selectedPath);
   const isDaedalus = selectedType === 'daedalusModels';
   const baseYaml = currentBuffer?.baseYaml ?? yaml;
@@ -479,17 +487,58 @@ export default function App() {
     commitDoc(draft, nextSelection);
   };
 
-  const addFromCatalog = (category: EntryCategory, entry: ComponentEntry, target?: AddTarget) => {
-    if (editableVisual) {
-      const draft = cloneDoc(doc);
-      const nextSelection = target ? addEntryToTarget(draft, target, entry.id, catalog) : addEntryForSelection(draft, selection, category, entry.id, catalog);
-      if (nextSelection) {
-        commitDoc(draft, nextSelection);
-        setAsideTab('inspect');
-        return;
-      }
+  const contentId = eventIdFromPath(selectedPath);
+  const names = useMemo(() => createNames(assets, contentId), [assets, contentId]);
+  const issues = useMemo(() => issuesByStep(doc, currentMessages), [doc, currentMessages]);
+  const historyKey = bufferKey(selectedType, selectedPath);
+
+  const travel = (direction: 'undo' | 'redo') => {
+    if (!currentBuffer || !canEdit) return;
+    const version = history[direction](historyKey, currentBuffer.yaml);
+    if (version !== undefined) putBuffer(editBuffer(currentBuffer, version));
+  };
+
+  /** Changes the selected step and leaves its neighbour selected when it is gone. */
+  const withSelectedStep = (action: (draft: QxlDocument, id: string) => Selection | void) => {
+    if (!canEdit || !editableVisual || selection.kind !== 'entry') return;
+    const { id } = selection;
+    history.separate(historyKey);
+    mutateDoc((draft) => action(draft, id));
+  };
+
+  const deleteStep = () => withSelectedStep((draft, id) => {
+    const parent = findEntryParent(draft, id);
+    const neighbour = parent?.entries[parent.index + 1] ?? parent?.entries[parent.index - 1];
+    deleteEntry(draft, id);
+    return neighbour ? { kind: 'entry', id: neighbour.id } : { kind: 'root' };
+  });
+
+  const copySelectedStep = () => {
+    const entry = selection.kind === 'entry' ? findEntry(doc, selection.id)?.entry : undefined;
+    if (!entry) return;
+    copyStep(entry);
+    showToast('Step copied. Ctrl+V pastes it, also in another file.');
+  };
+
+  const pasteCopiedStep = () => {
+    const entry = copiedStep();
+    if (!entry || !canEdit || !editableVisual) return;
+    const draft = cloneDoc(doc);
+    const pasted = pasteStep(draft, selection, entry, catalog);
+    history.separate(historyKey);
+    if (pasted) commitDoc(draft, pasted);
+    else showToast(`Select a place that takes ${entry.category === 'objective' ? 'goals' : entry.category === 'condition' ? 'conditions' : 'steps'} first.`, 'error');
+  };
+
+  const openById = async (type: string, id: string) => {
+    try {
+      const files = await api<ContentItem[]>(`/api/content/${type}`);
+      const file = files.find((item) => item.id.toLowerCase() === id.toLowerCase());
+      if (file) await openItem(type, file.path);
+      else showToast(`${id} has no file of its own in Hermes.`, 'error');
+    } catch (error) {
+      showToast(`Could not open ${id}: ${errorText(error)}`, 'error');
     }
-    updateCurrentYaml(`${yaml.trimEnd()}\n${snippetFor(entry)}\n`);
   };
 
   const saveDraft = async (targets = unsavedBuffers) => {
@@ -597,17 +646,14 @@ export default function App() {
         }
       }
     }
-    let path = message.path?.replace(/\[(\d+)\]/g, '.@$1') ?? '';
-    while (path) {
-      const entry = findEntry(doc, 'entry:' + path);
-      if (entry) {
-        setSelection({ kind: 'entry', id: entry.entry.id });
-        setAsideTab('inspect');
-        return;
-      }
-      const dot = path.lastIndexOf('.');
-      if (dot < 0) break;
-      path = path.slice(0, dot);
+    const known = new Set<string>();
+    walkEntries(doc, (entry) => known.add(entry.id));
+    doc.stages.forEach((stage) => known.add(`stage:${stage.id}`));
+    const step = message.path && editableVisual ? stepAtPath(message.path, known, selectedType) : null;
+    if (step) {
+      setSelection(step.startsWith('stage:') ? { kind: 'stage', id: step.slice('stage:'.length) } : { kind: 'entry', id: step });
+      setAsideTab('edit');
+      return;
     }
     if (message.line) setSourceJump({ line: message.line, column: message.column });
   };
@@ -624,7 +670,7 @@ export default function App() {
       const result = await checkFile(selectedType, selectedPath, yaml);
       if (!result) return;
       if (result.length === 0) showToast('No problems found.');
-      else setAsideTab('errors');
+      else setAsideTab('problems');
     } catch (error) {
       showToast(`The check failed: ${errorText(error)}`, 'error');
     }
@@ -683,7 +729,7 @@ export default function App() {
     } catch (error) {
       setMessages([{ title: 'Submission failed', message: error instanceof Error ? error.message : String(error), location: selectedPath }]);
     }
-    setAsideTab('errors');
+    setAsideTab('problems');
   };
 
   const reloadDaedalusModels = async () => {
@@ -750,7 +796,7 @@ export default function App() {
       if (failed > 0) {
         const first = targets.find((target) => updated[bufferKey(target.type, target.path)]?.check === 'invalid');
         showToast(`${failed} file${failed === 1 ? ' was' : 's were'} not published${first ? `: ${first.path} has errors` : ''}.`, 'error');
-        if (selected?.check === 'invalid') setAsideTab('errors');
+        if (selected?.check === 'invalid') setAsideTab('problems');
       }
       if (reloadProblems.length > 0) showToast(`The server reported a problem while loading: ${reloadProblems[0].message || reloadProblems[0].title}`, 'error');
       setPublishOpen(false);
@@ -932,6 +978,22 @@ export default function App() {
     writeRouteToUrl('', '', false, 'balance');
   };
 
+  useShortcuts({
+    'mod+s': () => void saveDraft(),
+    'mod+enter': canEdit ? openPublish : undefined,
+    'mod+z': () => travel('undo'),
+    'mod+shift+z': () => travel('redo'),
+    'mod+y': () => travel('redo'),
+    'mod+c': selection.kind === 'entry' && editableVisual ? copySelectedStep : undefined,
+    'mod+v': editableVisual && canEdit && copiedStep() ? pasteCopiedStep : undefined,
+    'mod+d': selection.kind === 'entry' && editableVisual ? () => withSelectedStep(duplicateEntry) : undefined,
+    delete: selection.kind === 'entry' && editableVisual ? deleteStep : undefined,
+    'alt+arrowup': editableVisual ? () => withSelectedStep((draft, id) => moveEntry(draft, id, -1)) : undefined,
+    'alt+arrowdown': editableVisual ? () => withSelectedStep((draft, id) => moveEntry(draft, id, 1)) : undefined,
+    escape: editableVisual ? () => setSelection({ kind: 'root' }) : undefined,
+    '?': () => setShortcutsOpen(true)
+  }, view === 'content' && Boolean(me));
+
   if (!me) return <LoginScreen onLogin={loadSession} error={authError} serverPanel={<ServerControlPage compact />} />;
   const showGitButton = me.role === 'ADMIN' || Boolean(gitStatus?.enabled);
 
@@ -958,10 +1020,15 @@ export default function App() {
             </Group>
             {view === 'content' && <Group gap={6} wrap="nowrap" className="headerActions">
               <Button size="xs" hiddenFrom="md" variant={mobilePane === 'files' ? 'light' : 'subtle'} onClick={() => setMobilePane(mobilePane === 'files' ? 'editor' : 'files')}>Files</Button>
-              {!structuredContent && <Button size="xs" hiddenFrom="md" variant={mobilePane === 'inspector' ? 'light' : 'subtle'} onClick={() => setMobilePane(mobilePane === 'inspector' ? 'editor' : 'inspector')}>Inspector</Button>}
+              {!structuredContent && <Button size="xs" hiddenFrom="md" variant={mobilePane === 'inspector' ? 'light' : 'subtle'} onClick={() => setMobilePane(mobilePane === 'inspector' ? 'editor' : 'inspector')}>Edit</Button>}
               {doc.parseError ? <Badge color="red">YAML error</Badge> : currentBuffer && bufferState(currentBuffer) !== 'clean' && <Badge color={STATE_COLORS[bufferState(currentBuffer)]}>{STATE_LABELS[bufferState(currentBuffer)]}</Badge>}
               {showGitButton && <Button size="xs" variant="subtle" onClick={() => { setGitOpen(true); void loadGitStatus(); }}>Git{gitStatus?.dirtyFiles?.length ? ` (${gitStatus.dirtyFiles.length})` : ''}</Button>}
               {(canEdit || isAuthor) && <Button size="xs" variant="subtle" onClick={() => setReviewOpen(true)}>{canEdit ? `Review${pendingReviews ? ` (${pendingReviews})` : ''}` : 'Submissions'}</Button>}
+              {canEdit && !isDaedalus && <>
+                <Tooltip label="Undo (Ctrl+Z)"><ActionIcon variant="subtle" size="lg" aria-label="Undo" disabled={!history.canUndo(historyKey)} onClick={() => travel('undo')}><IconArrowBackUp size={18} /></ActionIcon></Tooltip>
+                <Tooltip label="Redo (Ctrl+Shift+Z)"><ActionIcon variant="subtle" size="lg" aria-label="Redo" disabled={!history.canRedo(historyKey)} onClick={() => travel('redo')}><IconArrowForwardUp size={18} /></ActionIcon></Tooltip>
+              </>}
+              <Tooltip label="Keyboard shortcuts (?)"><ActionIcon variant="subtle" size="lg" aria-label="Keyboard shortcuts" onClick={() => setShortcutsOpen(true)}><IconKeyboard size={18} /></ActionIcon></Tooltip>
               <Button size="xs" variant="subtle" onClick={validate}>Validate</Button>
               <Button size="xs" variant="light" disabled={!canEdit || isDaedalus || unsavedBuffers.length === 0} loading={saving} onClick={() => void saveDraft()}>{unsavedBuffers.length > 1 ? `Save ${unsavedBuffers.length} drafts` : 'Save draft'}</Button>
               {isAuthor ? <Button size="xs" disabled={!canAuthorType || !selectedPath} onClick={() => void submitForReview()}>Submit for review</Button> :
@@ -1018,41 +1085,21 @@ export default function App() {
                     </Paper>
                   </Box>
                 )}
-                <VisualWorkspace doc={doc} sourceJump={sourceJump} selectedPath={selectedPath} selectedItem={selectedItem} selection={selection} onSelect={setSelection} canEdit={canEdit} catalog={catalog} yaml={yaml} baseYaml={baseYaml} selectedType={selectedType} onYamlChange={(next) => updateCurrentYaml(next)} assets={assets} contentAccess={{ load: loadSecondaryContent, update: updateSecondaryContent }} onAddStage={() => mutateDoc((draft) => addStage(draft))} onAddInteraction={() => mutateDoc((draft) => addInteraction(draft))} onRefreshItems={() => refreshItems(selectedType)} onOpenPath={(path) => openItem(selectedType, path)} onChecks={(checks) => { setMessages(checks.length > 0 ? checks : [{ title: 'Operation completed', message: 'No validation messages were reported.', location: selectedPath }]); if (checks.length > 0) setAsideTab('errors'); }} />
+                <VisualWorkspace selectedType={selectedType} selectedPath={selectedPath} selectedItem={selectedItem} yaml={yaml} baseYaml={baseYaml} catalog={catalog} assets={assets} disabled={!canEdit}
+                  graph={{ doc, contentId, selection, issues, sourceJump, onSelect: (next) => { setSelection(next); setAsideTab('edit'); }, onMutate: mutateDoc }}
+                  contentAccess={{ load: loadSecondaryContent, update: updateSecondaryContent }} onYamlChange={updateCurrentYaml} onRefreshItems={() => refreshItems(selectedType)} onOpenPath={(path) => openItem(selectedType, path)}
+                  onChecks={(checks) => { setMessages(checks.length > 0 ? checks : [{ title: 'Operation completed', message: 'No validation messages were reported.', location: selectedPath, severity: 'info' }]); if (checks.length > 0) setAsideTab('problems'); }} />
               </div>}
         </AppShell.Main>
 
         {view === 'content' && !structuredContent && <AppShell.Aside className="inspector">
           {contentLoading && <div className={`contentLoading ${yaml ? 'quick' : ''}`} />}
-          <Tabs value={editableVisual ? asideTab : 'catalog'} onChange={(value) => setAsideTab(value || 'inspect')} h="100%">
-            <Tabs.List>
-              {editableVisual && <Tabs.Tab value="inspect" leftSection={<IconSettings size={15} />}>Inspect</Tabs.Tab>}
-              <Tabs.Tab value="catalog" leftSection={<IconPlus size={15} />}>Add</Tabs.Tab>
-              <Tabs.Tab value="used" leftSection={<IconGitBranch size={15} />}>Used</Tabs.Tab>
-              <Tabs.Tab value="errors" leftSection={<IconAlertTriangle size={15} />}>Checks{currentMessages.length > 0 ? ` (${currentMessages.length})` : ''}</Tabs.Tab>
-            </Tabs.List>
-            {editableVisual && (
-              <Tabs.Panel value="inspect" className="tabPanel">
-                <Inspector doc={doc} ownerId={eventIdFromPath(selectedPath)} selection={selection} catalog={catalog} disabled={!canEdit} onMutate={mutateDoc} assets={assets} />
-              </Tabs.Panel>
-            )}
-            <Tabs.Panel value="catalog" className="tabPanel">
-              <CatalogPanel doc={doc} selection={selection} catalog={catalog} onAdd={addFromCatalog} disabled={!canEdit} editableVisual={editableVisual} />
-            </Tabs.Panel>
-            <Tabs.Panel value="used" className="tabPanel">
-              <UsedFeaturesPanel doc={doc} catalog={catalog} usedBy={currentBuffer?.usedBy ?? []} onOpen={(type, path) => void openItem(type, path)} />
-            </Tabs.Panel>
-            <Tabs.Panel value="errors" className="tabPanel">
-              <Stack p="sm" className="checkMessageList checkMessageListFill">
-                {doc.parseError && <Paper p="sm" withBorder><Text fw={600} c="red">YAML parse error</Text><Text size="sm">{doc.parseError}</Text></Paper>}
-                {currentMessages.length === 0 && !doc.parseError && <Text c="dimmed">{currentBuffer?.check ? 'No problems found in this file.' : 'This file was not checked yet.'}</Text>}
-                {currentMessages.map((message, index) => (
-                  <CheckMessageCard key={index} message={message} onNavigate={message.path || message.line ? () => { void goToCheck(message); } : undefined} />
-                ))}
-              </Stack>
-            </Tabs.Panel>
-          </Tabs>
+          <SidePanel tab={asideTab} onTab={setAsideTab} problems={currentMessages}
+            edit={editableVisual && <EditPanel doc={doc} contentId={contentId} selection={selection} catalog={catalog} names={names} issues={issues} disabled={!canEdit} assets={assets} onMutate={mutateDoc} onSelect={setSelection} />}
+            checked={<ProblemList messages={currentMessages} checked={Boolean(currentBuffer?.check)} onNavigate={(message) => void goToCheck(message)} />}
+            connections={<ConnectionList doc={doc} catalog={catalog} names={names} usedBy={currentBuffer?.usedBy ?? []} path={`${selectedType}/${selectedPath}`} types={types} onOpenId={(type, id) => void openById(type, id)} onOpenPath={(type, path) => void openItem(type, path)} />} />
         </AppShell.Aside>}
+        <ShortcutHelp opened={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
         <ReviewQueueModal opened={reviewOpen} onClose={() => setReviewOpen(false)} canReview={canEdit} onChanged={(queue) => { setReviewQueue(queue); void refreshItems(selectedType); }} />
         <NewContentModal opened={newOpen} onClose={() => setNewOpen(false)} selectedType={selectedType} assets={assets}
           existingEvents={selectedType === 'events'
