@@ -1,0 +1,24 @@
+.talk { max-width: 640px; }
+.talk header { display: flex; align-items: center; gap: 6px; margin-bottom: 18px; }
+.talk header > span { flex: 1; }
+.talk h3 { margin: 0 0 8px; font-size: 16px; }
+.talk ol { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.talk li button, .talkOptions button { border: 0; font: inherit; font-size: 15px; line-height: 1.45; text-align: left; cursor: pointer; }
+.talk em { color: var(--mantine-color-yellow-5); font-style: normal; }
+.talk button:focus-visible { outline: 2px solid var(--mantine-color-gold-4); }
+
+.talkLine { display: flex; align-items: baseline; gap: 10px; }
+.talkLine button { max-width: 480px; padding: 8px 12px; border-radius: 4px 12px 12px; background: var(--mantine-color-dark-6); color: var(--mantine-color-gray-1); }
+.talkLine small { color: var(--mantine-color-dark-2); font-size: 12.5px; white-space: nowrap; }
+.talkLine small.rushed { color: var(--mantine-color-yellow-5); }
+.talkAnswer { display: flex; justify-content: flex-end; }
+.talkAnswer button { max-width: 480px; padding: 8px 12px; border-radius: 12px 4px 12px 12px; background: var(--mantine-color-gold-8); color: #fff; }
+.talk li button.selected { box-shadow: inset 0 0 0 1.5px var(--mantine-color-gold-4); }
+
+.talkNote { display: flex; align-items: center; gap: 8px; padding: 0 4px; color: var(--mantine-color-dark-1); font-size: 13.5px; }
+.talkNote svg { flex: 0 0 auto; width: 16px; height: 16px; }
+.talk li .talkFlip { padding: 0 4px; background: none; color: var(--mantine-color-gold-4); font-size: 13.5px; white-space: nowrap; }
+
+.talkOptions { display: grid; justify-items: end; gap: 6px; margin-top: 16px; }
+.talkOptions button { max-width: 480px; padding: 8px 14px; border-radius: 12px; background: none; box-shadow: inset 0 0 0 1px var(--mantine-color-gold-6); color: var(--mantine-color-gold-2); }
+.talkOptions button:hover { background: var(--mantine-color-dark-6); }

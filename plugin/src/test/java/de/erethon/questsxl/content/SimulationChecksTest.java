@@ -30,9 +30,19 @@ class SimulationChecksTest {
                 """));
     }
 
+    @Test
+    void playsQuests() {
+        assertEquals(List.of("QXL-SIMULATION stages.0"), check(ContentKind.QUEST, "stages: [{id: 0}]"));
+        assertEquals(List.of(), check(ContentKind.QUEST, "stages: [{id: 0, objectives: ['kill_mob: mobs=Wolf; goal=5']}]"));
+    }
+
     private static List<String> check(String yaml) {
+        return check(ContentKind.EVENT, yaml);
+    }
+
+    private static List<String> check(ContentKind kind, String yaml) {
         return new ContentCompiler(new ContentValidatorRegistry()).compile(List.of(
-                        new ContentSource(ContentKind.EVENT, "test", "events/test.yml", yaml))).diagnostics().stream()
+                        new ContentSource(kind, "test", "events/test.yml", yaml))).diagnostics().stream()
                 .map(found -> found.code() + " " + found.path()).toList();
     }
 }

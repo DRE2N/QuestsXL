@@ -257,6 +257,7 @@ public final class ContentCompiler {
                     validateDialogueStage(content.source(), stages, stage, key, diagnostics);
                 }
             }
+            if (content.source().kind() == ContentKind.DIALOGUE) DialogueChecks.validate(content.source(), stages, diagnostics);
         }
     }
 

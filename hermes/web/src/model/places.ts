@@ -121,3 +121,14 @@ export function movePlace(draft: QxlDocument, place: Place, to: { x: number; y: 
 
 export const selectionOf = (place: Pick<Place, 'entryId' | 'interactionId'>): Selection =>
   place.entryId ? { kind: 'entry', id: place.entryId } : place.interactionId ? { kind: 'interaction', id: place.interactionId } : { kind: 'root' };
+
+/** Groups places that fit on one map, the largest group first. */
+export function placeAreas(places: Place[], reach = 160): Place[][] {
+  const areas: Place[][] = [];
+  for (const place of places) {
+    const near = areas.filter((area) => area.some((other) => other.world === place.world && Math.hypot(other.x - place.x, other.z - place.z) <= reach));
+    const joined = [...near.flat(), place];
+    areas.splice(0, areas.length, ...areas.filter((area) => !near.includes(area)), joined);
+  }
+  return areas.sort((left, right) => right.length - left.length);
+}

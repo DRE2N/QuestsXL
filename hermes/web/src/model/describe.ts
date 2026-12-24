@@ -30,16 +30,22 @@ export function phraseText(phrase: Phrase) {
   return phrase.map((part) => typeof part === 'string' ? part : part.strong).join('');
 }
 
-/** The English text without formatting tags. */
-export function plainText(value: unknown): string {
-  if (value == null) return '';
-  if (typeof value === 'object') {
-    const languages = value as Record<string, unknown>;
-    return plainText(languages.en ?? languages.de);
-  }
+/** The text of one language, undefined if it is not translated. Text without languages is the same in all of them. */
+export function textIn(value: unknown, language: 'en' | 'de'): string | undefined {
+  if (value == null) return undefined;
+  if (typeof value === 'object') return textIn((value as Record<string, unknown>)[language], language);
   const text = String(value);
-  const english = /(?:^|;)\s*en=([\s\S]*?)(?=;\s*de=|$)/.exec(text)?.[1] ?? (/^\s*de=/.test(text) ? text.replace(/^\s*de=/, '') : text);
-  return english.replace(/<\/?[#!a-zA-Z][^<>]*>/g, '').replace(/\s+/g, ' ').replace(/;\s*$/, '').trim();
+  if (!/(?:^|;)\s*(en|de)=/.test(text)) return text;
+  return new RegExp(`(?:^|;)\\s*${language}=([\\s\\S]*?)(?=;\\s*(?:en|de)=|$)`).exec(text)?.[1];
+}
+
+/** The English text, or the German one if there is no other, without formatting tags. */
+export function plainText(value: unknown): string {
+  return withoutTags(textIn(value, 'en') ?? textIn(value, 'de') ?? '');
+}
+
+export function withoutTags(text: string) {
+  return text.replace(/<\/?[#!a-zA-Z][^<>]*>/g, '').replace(/\s+/g, ' ').replace(/;\s*$/, '').trim();
 }
 
 function s(strings: TemplateStringsArray, ...values: unknown[]): Phrase {

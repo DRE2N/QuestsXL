@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import type { AssetCatalog, Catalog, NamedLocation } from '../src/api/types';
 import { createNames } from '../src/model/describe';
-import { collectPlaces, moveLocation, movePlace, resolvePoint } from '../src/model/places';
+import { collectPlaces, moveLocation, movePlace, placeAreas, resolvePoint, type Place } from '../src/model/places';
 import { parseQxlDocument } from '../src/model/qxlDocument';
 
 const component = (id: string, ...params: string[]) => ({ id, params: params.map((name) => ({ name })) });
@@ -43,4 +43,9 @@ stages:
   expect(lost.map((place) => place.ref)).toEqual(['gone.place']);
   movePlace(doc, places[1], { x: 110, y: 64, z: -50 });
   expect(collectPlaces(doc, names, named).places[1].x).toBe(110);
+});
+
+test('groups places that are near each other', () => {
+  const at = (x: number, world = 'Erethon') => ({ world, x, y: 0, z: 0 }) as Place;
+  expect(placeAreas([at(0), at(5000), at(300), at(150), at(0, 'Other')]).map((area) => area.map((place) => place.x))).toEqual([[0, 300, 150], [5000], [0]]);
 });

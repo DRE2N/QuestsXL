@@ -8,7 +8,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
-/** Plays every event through and reports where it gets stuck or ends the wrong way. */
+/** Plays every event and quest through and reports where it gets stuck or ends the wrong way. */
 final class SimulationChecks {
     private static final int PLAYERS = 3;
 
@@ -17,11 +17,14 @@ final class SimulationChecks {
     static void validate(List<CompiledContent> documents, List<ContentDiagnostic> diagnostics) {
         Map<String, EventParticipationProfile> profiles = profiles(documents);
         for (CompiledContent content : documents) {
-            if (content.source().kind() != ContentKind.EVENT || !content.document().isConfigurationSection("stages")) continue;
+            boolean event = content.source().kind() == ContentKind.EVENT;
+            if (!event && content.source().kind() != ContentKind.QUEST || !content.document().isConfigurationSection("stages")) continue;
             List<ContentDiagnostic> known = diagnostics.stream().filter(diagnostic -> content.source().path().equals(diagnostic.source())).toList();
             try {
                 var profile = profiles.getOrDefault(content.document().getString("participationProfile", ""), EventParticipationProfile.NONE);
-                for (var finding : ScriptSimulator.event(content.source().id(), content.document(), profile, PLAYERS).findings()) {
+                var report = event ? ScriptSimulator.event(content.source().id(), content.document(), profile, PLAYERS)
+                        : ScriptSimulator.quest(content.source().id(), content.document());
+                for (var finding : report.findings()) {
                     // Other checks explain the same problem with more detail.
                     if (known.stream().anyMatch(diagnostic -> explains(diagnostic.path(), finding.path()))) continue;
                     diagnostics.add(new ContentDiagnostic("QXL-SIMULATION", DiagnosticSeverity.WARNING, finding.message(),
