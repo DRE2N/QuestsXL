@@ -135,6 +135,23 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         this.playtest = playtest;
     }
 
+    /** Runs the event for its authors. Nobody is rewarded, and quests, event chains and statistics don't notice it. */
+    public boolean startPlaytest() {
+        if (state == EventState.ACTIVE || isIncident()) return false;
+        playtest = true;
+        if (startEvent(true, true)) return true;
+        playtest = false;
+        return false;
+    }
+
+    public void stopPlaytest() {
+        if (!playtest || isIncident()) return;
+        if (state == EventState.ACTIVE) setState(EventState.NOT_STARTED);
+        playtest = false;
+        // Otherwise the event would start for real while its author is still standing there.
+        timeLastCompleted = System.currentTimeMillis();
+    }
+
     public boolean isPlaytest() {
         return playtest;
     }
@@ -190,7 +207,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
             case DISABLED, NOT_STARTED -> {
                 if (!ready || retired || ending) return;
                 if (this.state == EventState.ACTIVE) {
-                    plugin.getEventManager().chains().interrupted(this);
+                    if (!playtest) plugin.getEventManager().chains().interrupted(this);
                     plugin.getEventManager().recordRun(this, "interrupted");
                 }
                 this.state = state;
@@ -283,7 +300,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         runStartedAt = System.currentTimeMillis();
         trace.begin(runId);
         rewards.resetDispatches();
-        plugin.getEventManager().chains().started(this);
+        if (!playtest) plugin.getEventManager().chains().started(this);
         timeLastCompleted = 0;
         currentStage = first;
         stageTasks = new RuntimeScope();
@@ -326,6 +343,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     public boolean stop(boolean failed, Runnable afterOutcome) {
         if (state != EventState.ACTIVE || ending || retired) return false;
         ending = true;
+        boolean tested = playtest;
         state = failed ? EventState.FAILED : EventState.COMPLETED;
         trace.add("outcome", failed ? "Failed" : "Succeeded");
         timeLastCompleted = System.currentTimeMillis();
@@ -344,7 +362,8 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
             plugin.getEventManager().recordRun(this, failed ? "failed" : "completed");
             resetRun();
             ending = false;
-            plugin.getEventManager().chains().finished(this, failed);
+            if (!tested) plugin.getEventManager().chains().finished(this, failed);
+            else if (!isIncident()) playtest = false;
         }
         return true;
     }
@@ -418,7 +437,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         int queued = (stageTasks == null ? 0 : stageTasks.queuedTasks())
                 + currentObjectives.stream().mapToInt(active -> active.getRuntimeScope().queuedTasks()).sum();
         return trace.snapshot(id, state, currentStage == null ? null : currentStage.getId(),
-                getRemainingCooldownSeconds(), playersInRange.size(), ownedMobs.size(), queued, progress, credit);
+                playtest, getRemainingCooldownSeconds(), playersInRange.size(), ownedMobs.size(), queued, progress, credit);
     }
 
     public RuntimeScope getStageTasks() {

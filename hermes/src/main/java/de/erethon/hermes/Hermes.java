@@ -9,6 +9,8 @@ public final class Hermes extends JavaPlugin {
     private HermesRoleService roleService;
     private HermesGitExportService gitExportService;
     private HermesWebServer webServer;
+    private InGameLink inGameLink;
+    private WorldMap worldMap;
 
     @Override
     public void onEnable() {
@@ -28,6 +30,9 @@ public final class Hermes extends JavaPlugin {
         }
         gitExportService = new HermesGitExportService(this);
         getServer().getPluginManager().registerEvents(new HermesNamedLocationListener(this), this);
+        inGameLink = new InGameLink(this);
+        getServer().getPluginManager().registerEvents(inGameLink, this);
+        worldMap = new WorldMap(this);
         getCommand("hermes").setExecutor(new HermesCommand(this));
 
         FileConfiguration config = getConfig();
@@ -44,6 +49,7 @@ public final class Hermes extends JavaPlugin {
             webServer.stop();
             webServer = null;
         }
+        if (worldMap != null) worldMap.close();
     }
 
     public HermesRoleService getRoleService() {
@@ -52,6 +58,20 @@ public final class Hermes extends JavaPlugin {
 
     public HermesGitExportService getGitExportService() {
         return gitExportService;
+    }
+
+    InGameLink getInGameLink() {
+        return inGameLink;
+    }
+
+    WorldMap getWorldMap() {
+        return worldMap;
+    }
+
+    /** @return the address people open the editor at, without a slash at the end */
+    String webUrl() {
+        String configured = getConfig().getString("webUrl", "").trim();
+        return configured.isEmpty() ? "http://127.0.0.1:" + getConfig().getInt("port", 8081) : configured.replaceFirst("/+$", "");
     }
 
     private void startWebServer(FileConfiguration config) {
@@ -75,6 +95,7 @@ public final class Hermes extends JavaPlugin {
         config.addDefault("enabled", false);
         config.addDefault("host", "0.0.0.0");
         config.addDefault("port", 8081);
+        config.addDefault("webUrl", "");
         config.addDefault("allowLoopbackAuthoring", false);
         config.addDefault("debug.loginWithoutPassword", false);
         config.addDefault("debug.playerName", "");

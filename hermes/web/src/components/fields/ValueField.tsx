@@ -1,4 +1,6 @@
 import { assetBinding } from '../../catalog/assetSources';
+import { useInGame } from '../ingame/InGame';
+import { PlaceButtons } from '../ingame/PlaceButtons';
 import { StructuredValueField } from './StructuredValueField';
 import { useEffect, useMemo, useState } from 'react';
 import { Box, Button, Checkbox, ColorInput, ColorPicker, Group, MultiSelect, NumberInput, Paper, Popover, SegmentedControl, Select, Stack, Text, TextInput, Textarea } from '@mantine/core';
@@ -15,11 +17,11 @@ import { htmlToMiniMessage, miniMessageToTiptapDoc } from '../../lib/minimessage
 
 const UNSET_PLACEHOLDER = 'Not set';
 
-export function ValueField({ name, label, value, description, error, kind, param, disabled, onChange, assets = emptyAssets(), variables = [] }: { /** Decides the kind of field if the label is a readable one. */ name?: string; label: string; value: unknown; description?: string; error?: string; kind?: EditorKind; param?: ComponentParam; disabled: boolean; onChange: (value: unknown) => void; assets?: AssetCatalog; variables?: VariableOption[] }) {
+export function ValueField({ name, block, label, value, description, error, kind, param, disabled, onChange, assets = emptyAssets(), variables = [] }: { /** Decides the kind of field if the label is a readable one. */ name?: string; /** A location of a block, not of a spot to stand on. */ block?: boolean; label: string; value: unknown; description?: string; error?: string; kind?: EditorKind; param?: ComponentParam; disabled: boolean; onChange: (value: unknown) => void; assets?: AssetCatalog; variables?: VariableOption[] }) {
   const lower = (param?.name ?? name ?? label).toLowerCase();
   const currentValue = value ?? defaultDisplayValue(param);
   const inferred = kind || (typeof currentValue === 'boolean' ? 'boolean' : typeof currentValue === 'number' || ['x', 'y', 'z', 'range', 'radius', 'cooldown', 'goal', 'amount', 'duration'].includes(lower) ? 'number' : 'string');
-  if (inferred === 'location') return <LocationField label={label} value={currentValue} description={description} error={error} disabled={disabled} assets={assets} onChange={onChange} />;
+  if (inferred === 'location') return <LocationField label={label} block={block} turned={lower === 'target'} value={currentValue} description={description} error={error} disabled={disabled} assets={assets} onChange={onChange} />;
   const binding = assetBinding(assets, inferred, param?.optionsSource, param?.multiple);
   if (binding) {
     const Field = binding.multiple ? (inferred === 'blockList' ? CommaSeparatedListPickerField : ListPickerField) : PickerField;
@@ -127,12 +129,13 @@ function readableUnit(value: unknown, baseUnit: 'seconds' | 'ticks'): 'seconds' 
   return number > 0 && number % 3600 === 0 ? 'hours' : number > 0 && number % 60 === 0 ? 'minutes' : 'seconds';
 }
 
-function LocationField({ label, value, description, error, disabled, assets, onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; assets: AssetCatalog; onChange: (value: unknown) => void }) {
+function LocationField({ label, block, turned, value, description, error, disabled, assets, onChange }: { label: string; block?: boolean; /** The direction matters as well. */ turned?: boolean; value: unknown; description?: string; error?: string; disabled: boolean; assets: AssetCatalog; onChange: (value: unknown) => void }) {
   const current = parseLocationValue(value);
   const mode = current.ref != null ? 'named' : 'inline';
   const worldKey = current.w != null ? 'w' : current.world != null ? 'world' : 'w';
   const update = (patch: Record<string, unknown>) => onChange({ ...current, ...patch });
   const worldValue = current[worldKey] ?? 'Erethon';
+  const point = useInGame().resolve(value);
   return (
     <Paper p="sm" withBorder className="slotBox">
       <Text fw={600} size="sm">{label}</Text>
@@ -145,6 +148,11 @@ function LocationField({ label, value, description, error, disabled, assets, onC
         data={[{ value: 'named', label: 'Named location' }, { value: 'inline', label: 'Inline coordinates' }]}
         onChange={(next) => onChange(next === 'named' ? { ref: '' } : { w: 'Erethon', x: 0, y: 0, z: 0 })}
       />
+      <PlaceButtons label={label} point={point} block={block} disabled={disabled} onChange={({ world, x, y, z, yaw, pitch }) => {
+        const { ref: _ref, x: _x, y: _y, z: _z, ...rest } = current;
+        const facing = turned || current.yaw != null;
+        onChange({ ...rest, [worldKey]: world, x: Math.floor(x), y: Math.floor(y), z: Math.floor(z), ...(facing ? { yaw, pitch } : {}) });
+      }} />
       {mode === 'named' ? (
         <>
           <PickerField label="ref" value={current.ref} disabled={disabled} options={assets.namedLocations || []} fallbackPlaceholder="event.example.center" onChange={(next) => update({ ref: next })} />

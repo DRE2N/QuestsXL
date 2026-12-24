@@ -1,0 +1,90 @@
+.mapView { display: flex; flex-direction: column; gap: 10px; height: calc(100vh - 165px); padding-bottom: 14px; }
+.mapTools { display: flex; align-items: center; gap: 14px; min-height: 30px; }
+.mapSpace { flex: 1; }
+.mapEmpty { max-width: 460px; padding: 60px 0; color: var(--mantine-color-dark-1); }
+.mapEmpty b { color: var(--mantine-color-gray-1); font-size: 16px; }
+.mapNote { margin: 0; color: var(--mantine-color-dark-1); font-size: 13px; }
+.mapNote button { margin-left: 6px; padding: 0; border: 0; background: none; color: var(--mantine-color-gold-4); font: inherit; cursor: pointer; }
+
+.worldMap {
+  position: relative;
+  flex: 1;
+  min-height: 300px;
+  overflow: hidden;
+  border-radius: var(--mantine-radius-md);
+  background: #17181a;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+.worldMap:active { cursor: grabbing; }
+.worldMap > img { position: absolute; max-width: none; image-rendering: pixelated; opacity: 0; }
+.worldMap > img.loaded { opacity: 1; }
+
+.mapRange {
+  position: absolute;
+  border: 1.5px solid var(--marker);
+  border-radius: 50%;
+  background: color-mix(in srgb, var(--marker) 9%, transparent);
+  pointer-events: none;
+  transform: translate(-50%, -50%);
+}
+.mapRange.start { border-width: 2px; background: none; box-shadow: 0 0 0 1px rgb(0 0 0 / 45%); }
+
+.mapMarker {
+  position: absolute;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: 2px solid #111;
+  border-radius: 50%;
+  background: var(--marker);
+  box-shadow: 0 1px 4px rgb(0 0 0 / 60%);
+  cursor: pointer;
+  transform: translate(-50%, -50%);
+}
+.worldMap .start { --marker: #f0c56a; }
+.worldMap .action { --marker: #6db3f2; }
+.worldMap .objective { --marker: #79d29a; }
+.worldMap .condition { --marker: #c79bf0; }
+.worldMap .player { --marker: #fff; }
+.worldMap .you { --marker: #fff; }
+.worldMap .mob { --marker: #f07167; }
+.worldMap .point { --marker: #fff; }
+
+.mapMarker.start { width: 20px; height: 20px; }
+.mapMarker.dot { z-index: 1; width: 11px; height: 11px; pointer-events: none; }
+.mapMarker.point { border-radius: 2px; pointer-events: none; }
+.mapMarker.selected { z-index: 3; outline: 3px solid #fff; }
+.mapMarker:hover { z-index: 4; }
+.mapMarker:focus-visible { outline: 3px solid var(--mantine-color-gold-4); }
+
+.mapLabel {
+  position: absolute;
+  top: 50%;
+  left: calc(100% + 6px);
+  display: none;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: rgb(17 18 20 / 88%);
+  color: #fff;
+  font-size: 12.5px;
+  white-space: nowrap;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+.mapMarker:hover .mapLabel,
+.mapMarker.selected .mapLabel,
+.mapMarker.start .mapLabel,
+.mapMarker.player .mapLabel,
+.mapMarker.you .mapLabel { display: block; }
+
+.mapOverlay { position: absolute; z-index: 5; border-radius: var(--mantine-radius-md); background: rgb(28 30 33 / 94%); cursor: default; }
+.mapZoom { top: 10px; right: 10px; display: grid; overflow: hidden; }
+.mapZoom button { width: 32px; height: 32px; border: 0; background: none; color: var(--mantine-color-gray-1); font-size: 19px; line-height: 1; cursor: pointer; }
+.mapZoom button:hover { background: var(--mantine-color-dark-5); }
+.mapDetail { bottom: 10px; left: 10px; display: flex; align-items: center; gap: 8px; max-width: calc(100% - 130px); padding: 8px 10px 8px 14px; font-size: 14px; }
+.mapDetail > div { margin-right: 8px; min-width: 0; }
+.mapDetail b { display: block; overflow: hidden; color: var(--mantine-color-gray-1); font-weight: 600; text-overflow: ellipsis; }
+.mapDetail > div span { color: var(--mantine-color-dark-1); font-size: 13px; font-variant-numeric: tabular-nums; }
+.mapPosition { position: absolute; right: 10px; bottom: 10px; padding: 3px 8px; border-radius: 4px; background: rgb(28 30 33 / 88%); color: var(--mantine-color-gray-3); font-size: 12.5px; font-variant-numeric: tabular-nums; pointer-events: none; }

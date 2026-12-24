@@ -34,9 +34,9 @@ public final class EventRunTrace {
         defense = new DefenseStatus(plan, wavesSpawned, attackersDefeated, defendersLost, secondsLeft);
     }
 
-    Snapshot snapshot(String eventId, EventState state, Integer stage, int cooldown, int nearby,
+    Snapshot snapshot(String eventId, EventState state, Integer stage, boolean playtest, int cooldown, int nearby,
                       int ownedMobs, int queuedActions, List<Progress> progress, List<Credit> credit) {
-        return new Snapshot(eventId, state, stage, cooldown, nearby, ownedMobs, queuedActions, runId, startedAt,
+        return new Snapshot(eventId, state, stage, playtest, cooldown, nearby, ownedMobs, queuedActions, runId, startedAt,
                 defense, progress, credit, List.copyOf(entries));
     }
 
@@ -45,7 +45,7 @@ public final class EventRunTrace {
                                 int secondsLeft) {}
     public record Progress(String objective, int progress, int goal, boolean complete) {}
     public record Credit(String player, int points) {}
-    public record Snapshot(String eventId, EventState state, Integer stage, int cooldownSeconds, int nearbyPlayers,
+    public record Snapshot(String eventId, EventState state, Integer stage, boolean playtest, int cooldownSeconds, int nearbyPlayers,
                            int ownedMobs, int queuedActions, UUID runId, long startedAt, DefenseStatus defense,
                            List<Progress> objectives, List<Credit> credit, List<Entry> entries) {}
 }

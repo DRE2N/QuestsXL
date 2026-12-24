@@ -3,6 +3,7 @@ import { Badge, Box, Button, Code, Divider, Group, NumberInput, Paper, ScrollAre
 import { IconCopy, IconMapPin, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react';
 import { api } from '../../api/client';
 import type { AssetOption, NamedLocation } from '../../api/types';
+import { PlaceButtons } from '../ingame/PlaceButtons';
 
 const emptyLocation = (world: string): NamedLocation => ({
   id: '',
@@ -201,6 +202,8 @@ export function NamedLocationsWorkspace({ canEdit, worlds }: { canEdit: boolean;
                 data={worlds.map((world) => ({ value: world.id, label: world.label || world.id }))}
                 onChange={(value) => update('world', value || defaultWorld)}
               />
+              <PlaceButtons label={draft.id || 'New location'} point={{ world: draft.world || defaultWorld, x: draft.x || 0, y: draft.y || 0, z: draft.z || 0 }} disabled={!canEdit}
+                onChange={({ world, x, y, z, yaw, pitch }) => setDraft((current) => ({ ...current, world, x, y, z, yaw, pitch }))} />
               <SimpleGrid cols={3}>
                 <NumberInput label="X" decimalScale={3} value={draft.x || 0} disabled={!canEdit} onChange={(value) => update('x', Number(value || 0))} />
                 <NumberInput label="Y" decimalScale={3} value={draft.y || 0} disabled={!canEdit} onChange={(value) => update('y', Number(value || 0))} />

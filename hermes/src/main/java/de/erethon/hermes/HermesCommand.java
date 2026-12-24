@@ -1,14 +1,25 @@
 package de.erethon.hermes;
 
+import de.erethon.questsxl.QuestsXL;
+import de.erethon.questsxl.livingworld.QEvent;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.event.ClickEvent;
+import net.kyori.adventure.text.format.NamedTextColor;
+import net.kyori.adventure.text.format.TextDecoration;
+import org.bukkit.Location;
 import org.bukkit.command.Command;
 import org.bukkit.command.CommandSender;
 import org.bukkit.command.TabExecutor;
+import org.bukkit.entity.Player;
 
 import java.io.IOException;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +29,9 @@ import java.util.stream.Stream;
  * Lets content files be edited on the server without going around Hermes: check a file out, edit the copy, publish it.
  */
 final class HermesCommand implements TabExecutor {
+
+    private static final List<HermesContentType> EDITABLE = List.of(HermesContentType.EVENTS, HermesContentType.QUESTS,
+            HermesContentType.DIALOGUES, HermesContentType.INTERACTIONS, HermesContentType.AETHER_MOBS, HermesContentType.HEPHAESTUS_ITEMS);
 
     private final Hermes plugin;
     private final HermesCheckout checkout;
@@ -40,6 +54,7 @@ final class HermesCommand implements TabExecutor {
                     if (path.isBlank()) return false;
                     checkout(sender, path);
                 }
+                case "edit" -> edit(sender, path);
                 case "publish" -> publish(sender, path);
                 case "status" -> status(sender);
                 case "discard" -> {
@@ -55,6 +70,31 @@ final class HermesCommand implements TabExecutor {
             sender.sendMessage("Error: " + e.getMessage());
         }
         return true;
+    }
+
+    /** Links to the content with this id, or to the event the player stands in. */
+    private void edit(CommandSender sender, String id) throws IOException {
+        String wanted = id.isBlank() && sender instanceof Player player ? nearestEvent(player.getLocation()) : id;
+        if (wanted == null || wanted.isBlank()) throw new IllegalArgumentException("There is no event here. Name what you want to edit.");
+        List<Component> links = new ArrayList<>();
+        for (HermesContentType type : EDITABLE) {
+            for (Map<String, Object> item : content.listItems(type)) {
+                if (!wanted.equalsIgnoreCase(String.valueOf(item.get("id")))) continue;
+                String url = plugin.webUrl() + "/?type=" + type.id() + "&path=" + URLEncoder.encode(String.valueOf(item.get("path")), StandardCharsets.UTF_8);
+                links.add(Component.text(type.label() + ": ", NamedTextColor.GRAY).append(Component.text(String.valueOf(item.get("id")), NamedTextColor.GOLD, TextDecoration.UNDERLINED)
+                        .clickEvent(ClickEvent.openUrl(url)).hoverEvent(Component.text(url))));
+            }
+        }
+        if (links.isEmpty()) throw new IllegalArgumentException("Nothing with the id " + wanted + " was found.");
+        links.forEach(sender::sendMessage);
+    }
+
+    private static String nearestEvent(Location location) {
+        return QuestsXL.get().getEventManager().getEvents().stream()
+                .filter(event -> !event.isIncident() && location.getWorld().equals(event.getLocation().getWorld())
+                        && event.getLocation().distanceSquared(location) <= (double) event.getRange() * event.getRange())
+                .min(Comparator.comparingDouble(event -> event.getLocation().distanceSquared(location)))
+                .map(QEvent::getId).orElse(null);
     }
 
     private void checkout(CommandSender sender, String path) throws IOException {
@@ -129,7 +169,7 @@ final class HermesCommand implements TabExecutor {
     /** A remote console is gone by the time the files are published, so the log gets everything as well. */
     private void report(CommandSender sender, String message) {
         plugin.getLogger().info(message);
-        if (sender instanceof org.bukkit.entity.Player) sender.sendMessage(message);
+        if (sender instanceof Player) sender.sendMessage(message);
     }
 
     private void status(CommandSender sender) throws IOException {
@@ -150,6 +190,6 @@ final class HermesCommand implements TabExecutor {
     @Override
     public List<String> onTabComplete(CommandSender sender, Command command, String label, String[] args) {
         if (args.length != 1) return List.of();
-        return Stream.of("checkout", "publish", "status", "discard").filter(name -> name.startsWith(args[0].toLowerCase())).toList();
+        return Stream.of("edit", "checkout", "publish", "status", "discard").filter(name -> name.startsWith(args[0].toLowerCase())).toList();
     }
 }

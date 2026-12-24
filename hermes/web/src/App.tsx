@@ -1,3 +1,4 @@
+import { InGameProvider } from './components/ingame/InGame';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   ActionIcon,
@@ -751,7 +752,8 @@ export default function App() {
     await publishBuffers(targets);
   };
 
-  const publishBuffers = async (targets: EditBuffer[]) => {
+  /** @return whether all of them were published */
+  const publishBuffers = async (targets: EditBuffer[]): Promise<boolean> => {
     setPublishing(true);
     try {
       const result = await api<BatchPublishResult>('/api/content/batch/publish', {
@@ -804,8 +806,10 @@ export default function App() {
       void refreshDrafts();
       await loadGitStatus();
       await refreshItems(selectedType);
+      return published === targets.length;
     } catch (error) {
       showToast(`Publishing failed: ${errorText(error)}`, 'error');
+      return false;
     } finally {
       setPublishing(false);
     }
@@ -999,6 +1003,7 @@ export default function App() {
 
   return (
     <MantineProvider theme={theme} forceColorScheme="dark">
+      <InGameProvider active={canEdit || isAuthor} canTeleport={canEdit} origin={view === 'content' && editableVisual ? doc.metadata.startLocation : undefined} notify={showToast}>
       <AppShell
         header={{ height: { base: view === 'content' ? 100 : 54, md: 54 } }}
         navbar={view === 'content' ? { width: 280, breakpoint: 'md', collapsed: { mobile: mobilePane !== 'files' } } : undefined}
@@ -1086,7 +1091,8 @@ export default function App() {
                   </Box>
                 )}
                 <VisualWorkspace selectedType={selectedType} selectedPath={selectedPath} selectedItem={selectedItem} yaml={yaml} baseYaml={baseYaml} catalog={catalog} assets={assets} disabled={!canEdit}
-                  graph={{ doc, contentId, selection, issues, sourceJump, onSelect: (next) => { setSelection(next); setAsideTab('edit'); }, onMutate: mutateDoc }}
+                  graph={{ doc, contentId, selection, issues, sourceJump, onSelect: (next) => { setSelection(next); setAsideTab('edit'); }, onMutate: mutateDoc, notify: showToast,
+                    changed: Boolean(currentBuffer && (isChanged(currentBuffer) || currentBuffer.isNew)), onPublish: async () => Boolean(currentBuffer) && publishBuffers([currentBuffer!]) }}
                   contentAccess={{ load: loadSecondaryContent, update: updateSecondaryContent }} onYamlChange={updateCurrentYaml} onRefreshItems={() => refreshItems(selectedType)} onOpenPath={(path) => openItem(selectedType, path)}
                   onChecks={(checks) => { setMessages(checks.length > 0 ? checks : [{ title: 'Operation completed', message: 'No validation messages were reported.', location: selectedPath, severity: 'info' }]); if (checks.length > 0) setAsideTab('problems'); }} />
               </div>}
@@ -1202,6 +1208,7 @@ export default function App() {
           />
         )}
       </AppShell>
+      </InGameProvider>
     </MantineProvider>
   );
 }

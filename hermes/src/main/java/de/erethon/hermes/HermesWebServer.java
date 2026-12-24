@@ -35,6 +35,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.Base64;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -331,6 +332,27 @@ public class HermesWebServer {
             }));
             return;
         }
+        if (path.equals("/api/events/test")) {
+            requireUser(exchange, HermesWebRole.EDITOR, user -> {
+                JsonObject body = readJson(exchange);
+                String id = requiredString(body, "id");
+                if (exchange.getRequestMethod().equalsIgnoreCase("DELETE")) {
+                    plugin.getInGameLink().stopTest(id);
+                    sendJson(exchange, 200, Map.of("success", true));
+                } else {
+                    sendJson(exchange, 200, plugin.getInGameLink().startTest(user, id));
+                }
+            });
+            return;
+        }
+        if (path.startsWith("/api/world/")) {
+            handleWorldApi(exchange, path.substring("/api/world/".length()));
+            return;
+        }
+        if (path.startsWith("/api/ingame/")) {
+            handleInGameApi(exchange, path.substring("/api/ingame/".length()));
+            return;
+        }
         if (path.equals("/api/drafts")) {
             requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.VIEWER, user -> sendJson(exchange, 200, contentService.listDrafts())));
             return;
@@ -421,6 +443,88 @@ public class HermesWebServer {
         routes.put("incidentPreview", "/api/incidents/preview");
         result.put("routes", routes);
         return result;
+    }
+
+    private void handleWorldApi(HttpExchange exchange, String path) throws IOException {
+        Map<String, String> query = query(exchange);
+        String world = query.getOrDefault("world", "Erethon");
+        Integer top = query.containsKey("top") ? Integer.valueOf(wholeNumber(query, "top")) : null;
+        switch (path) {
+            case "tile" -> requireUser(exchange, HermesWebRole.VIEWER, user -> plugin.getWorldMap()
+                    .tile(world, wholeNumber(query, "x"), wholeNumber(query, "z"), top, query.containsKey("fresh"))
+                    // Drawing takes a while, so it must not keep the threads of the web server.
+                    .whenComplete((image, exception) -> answer(exchange, () -> {
+                        if (exception != null) {
+                            sendJson(exchange, 500, Map.of("error", "This part of the map could not be drawn."));
+                            return;
+                        }
+                        exchange.getResponseHeaders().set("Cache-Control", "private, max-age=300");
+                        sendBytes(exchange, 200, "image/png", image);
+                    })));
+            case "ground" -> requireUser(exchange, HermesWebRole.VIEWER, user -> plugin.getWorldMap()
+                    .ground(world, wholeNumber(query, "x"), wholeNumber(query, "z"), top)
+                    .whenComplete((y, exception) -> answer(exchange, () -> {
+                        if (y == null) sendJson(exchange, 404, Map.of("error", "There is no ground here."));
+                        else sendJson(exchange, 200, Map.of("y", y));
+                    })));
+            case "dots" -> requireUser(exchange, HermesWebRole.EDITOR, user -> sendJson(exchange, 200, plugin.getInGameLink().dots(user, world,
+                    wholeNumber(query, "x"), wholeNumber(query, "z"), Math.clamp(wholeNumber(query, "radius"), 1, 1024), query.getOrDefault("event", ""))));
+            default -> sendJson(exchange, 404, Map.of("error", "Not found"));
+        }
+    }
+
+    private void handleInGameApi(HttpExchange exchange, String path) throws IOException {
+        InGameLink link = plugin.getInGameLink();
+        switch (path) {
+            case "status" -> requireUser(exchange, HermesWebRole.VIEWER, user -> sendJson(exchange, 200, Map.of("online", link.isOnline(user))));
+            case "position" -> requireUser(exchange, HermesWebRole.AUTHOR, user -> sendJson(exchange, 200, link.position(user)));
+            case "teleport" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
+                JsonObject body = readJson(exchange);
+                link.teleport(user, new InGameLink.Place(requiredString(body, "world"), requiredDouble(body, "x"), requiredDouble(body, "y"),
+                        requiredDouble(body, "z"), 0, 0));
+                sendJson(exchange, 200, Map.of("success", true));
+            }));
+            case "pick" -> requireUser(exchange, HermesWebRole.AUTHOR, user -> {
+                if (exchange.getRequestMethod().equalsIgnoreCase("DELETE")) {
+                    link.cancelPick(user);
+                    sendJson(exchange, 200, Map.of("success", true));
+                    return;
+                }
+                link.pick(user).whenComplete((place, exception) -> answer(exchange, () -> {
+                    if (place == null) sendJson(exchange, 408, Map.of("error", "No block was clicked."));
+                    else sendJson(exchange, 200, place);
+                }));
+            });
+            case "show" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.AUTHOR, user -> {
+                JsonObject body = readJson(exchange);
+                List<InGameLink.Marker> markers = new ArrayList<>();
+                body.getAsJsonArray("places").forEach(place -> markers.add(new InGameLink.Marker(requiredString(place.getAsJsonObject(), "label"),
+                        requiredDouble(place.getAsJsonObject(), "x"), requiredDouble(place.getAsJsonObject(), "y"), requiredDouble(place.getAsJsonObject(), "z"))));
+                link.show(user, requiredString(body, "world"), markers);
+                sendJson(exchange, 200, Map.of("success", true));
+            }));
+            default -> sendJson(exchange, 404, Map.of("error", "Not found"));
+        }
+    }
+
+    /** Answers from another thread, where nobody handles a visitor who is already gone. */
+    private void answer(HttpExchange exchange, ThrowingRunnable response) {
+        try {
+            response.run();
+        } catch (IOException gone) {
+            exchange.close();
+        } catch (RuntimeException exception) {
+            plugin.getLogger().warning("Hermes web request failed: " + exception.getMessage());
+            exchange.close();
+        }
+    }
+
+    private static int wholeNumber(Map<String, String> query, String key) {
+        try {
+            return Integer.parseInt(query.getOrDefault(key, ""));
+        } catch (NumberFormatException exception) {
+            throw new IllegalArgumentException("'" + key + "' must be a whole number.");
+        }
     }
 
     private void handleNamedLocations(HttpExchange exchange) throws IOException {

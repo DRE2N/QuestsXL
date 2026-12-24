@@ -9,8 +9,10 @@ import de.erethon.questsxl.event.QEventCompleteEvent;
 import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.configuration.ConfigurationSection;
 
+import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 
@@ -42,21 +44,23 @@ final class EventRewards {
     }
 
     void dispatch(QEvent event) {
-        if (event.isPlaytest()) return;
+        if (event.isPlaytest()) {
+            event.getParticipants().forEach((player, points) -> event.getTrace().add("reward",
+                    player.getName() + " would get the rewards for " + reached(points)));
+            return;
+        }
         for (var entry : event.getParticipants().entrySet()) {
             QPlayer player = entry.getKey();
             int points = entry.getValue();
             new QEventCompleteEvent(player.getPlayer(), player, event, points).callEvent();
             creditAuthor(event, player);
-            if (giveAll) {
-                tiers.forEach((threshold, actions) -> {
-                    if (threshold <= points) dispatchTier(event, player, actions);
-                });
-            } else {
-                tiers.keySet().stream().filter(threshold -> threshold <= points).max(Integer::compareTo)
-                        .ifPresent(threshold -> dispatchTier(event, player, tiers.get(threshold)));
-            }
+            reached(points).forEach(threshold -> dispatchTier(event, player, tiers.get(threshold)));
         }
+    }
+
+    private List<Integer> reached(int points) {
+        List<Integer> reached = tiers.keySet().stream().filter(threshold -> threshold <= points).toList();
+        return giveAll || reached.isEmpty() ? reached : List.of(Collections.max(reached));
     }
 
     private void creditAuthor(QEvent event, QPlayer player) {

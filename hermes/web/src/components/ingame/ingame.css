@@ -1,0 +1,15 @@
+.pickBar {
+  position: fixed;
+  z-index: 400;
+  bottom: 24px;
+  left: 50%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 12px 10px 16px;
+  border: 1px solid var(--mantine-color-gold-6);
+  border-radius: var(--mantine-radius-md);
+  background: var(--mantine-color-dark-6);
+  box-shadow: var(--mantine-shadow-lg);
+  transform: translateX(-50%);
+}

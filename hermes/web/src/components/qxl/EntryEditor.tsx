@@ -81,6 +81,9 @@ export function EntryEditor({ entry, docType, catalog, assets, variables, templa
   );
 }
 
+/** Steps whose location is a block. For all others it is a spot to stand on. */
+const BLOCK_STEPS = new Set(['set_block', 'set_instance_block', 'instance_block', 'looking_at', 'block_interact', 'place_item', 'use_item']);
+
 function ParamField({ entry, param, assets, variables, templateParameters, disabled, onChange }: {
   entry: QxlEntry; param: ComponentParam; assets: AssetCatalog; variables: VariableOption[]; templateParameters: string[]; disabled: boolean; onChange: (value: unknown) => void;
 }) {
@@ -89,7 +92,7 @@ function ParamField({ entry, param, assets, variables, templateParameters, disab
   const label = paramLabel(param.name);
   return (
     <Stack gap={4}>
-      {!parameter && <ValueField label={label} description={param.description} value={value} kind={param.editorKind} param={param} disabled={disabled} assets={assets} variables={variables} onChange={onChange} />}
+      {!parameter && <ValueField label={label} block={BLOCK_STEPS.has(entry.type)} description={param.description} value={value} kind={param.editorKind} param={param} disabled={disabled} assets={assets} variables={variables} onChange={onChange} />}
       {templateParameters.length > 0 && <Select label={`Parameter for ${label}`} placeholder="Use a fixed value" data={templateParameters} value={parameter ?? null} disabled={disabled} clearable
         onChange={(next) => onChange(next ? '${' + next + '}' : undefined)} />}
     </Stack>

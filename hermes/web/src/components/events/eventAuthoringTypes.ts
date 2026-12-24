@@ -14,6 +14,8 @@ export type EventRun = {
   eventId: string;
   state: string;
   stage?: number;
+  /** Authors try it out, so nobody is rewarded. */
+  playtest: boolean;
   cooldownSeconds: number;
   nearbyPlayers: number;
   ownedMobs: number;
