@@ -137,6 +137,20 @@ public class RegionCommand extends ECommand {
             return;
         }
 
+        if (args[1].equalsIgnoreCase("delete") || args[1].equalsIgnoreCase("del")) {
+            if (args.length < 3) {
+                MessageUtil.sendMessage(player, QuestsXL.ERROR + "Verwendung: /q rg delete <region-id>");
+                return;
+            }
+            QRegion region = manager.getByID(args[2]);
+            if (region == null) {
+                MessageUtil.sendMessage(player, QuestsXL.ERROR + "Diese Region existiert nicht.");
+                return;
+            }
+            delete(player, region);
+            return;
+        }
+
         if (args[1].equalsIgnoreCase("list") || args[1].equalsIgnoreCase("ls")) {
             if (manager.getRegions().isEmpty()) {
                 MessageUtil.sendMessage(player, "<gray>Keine Regionen gefunden.");
@@ -207,6 +221,25 @@ public class RegionCommand extends ECommand {
         MessageUtil.sendMessage(player, QuestsXL.ERROR + "Unbekannter Befehl. Probiere z.B. /q rg i");
     }
 
+    private void delete(Player player, QRegion region) {
+        String templateId = region.getInstanceTemplateId();
+        manager.delete(region);
+        MessageUtil.sendMessage(player, "<green>Region <yellow>" + region.getId() + " <green>wurde gelöscht.");
+        if (plugin.getInstanceManager().getTemplate(templateId) == null) {
+            return;
+        }
+        plugin.getInstanceManager().deleteTemplate(templateId).whenComplete((deleted, error) ->
+                plugin.getServer().getScheduler().runTask(plugin, () -> {
+                    if (error == null && Boolean.TRUE.equals(deleted)) {
+                        MessageUtil.sendMessage(player, "<gray>Das Instanz-Template " + templateId
+                                + " wurde ebenfalls gelöscht, die Blöcke sind wiederhergestellt.");
+                    } else {
+                        MessageUtil.sendMessage(player, QuestsXL.ERROR + "Das Instanz-Template " + templateId
+                                + " konnte nicht gelöscht werden. Versuche /q instance delete " + templateId);
+                    }
+                }));
+    }
+
     private void showSelectionInfo(Player player, Location pos1, Location pos2) {
         int dx = Math.abs(pos1.getBlockX() - pos2.getBlockX()) + 1;
         int dy = Math.abs(pos1.getBlockY() - pos2.getBlockY()) + 1;
@@ -223,6 +256,7 @@ public class RegionCommand extends ECommand {
             List<String> actions = new ArrayList<>(Arrays.asList(
                     "info", "i",
                     "create", "c",
+                    "delete", "del",
                     "pos1", "p1",
                     "pos2", "p2",
                     "list", "ls",
@@ -236,7 +270,7 @@ public class RegionCommand extends ECommand {
         if (args.length == 3) {
             String action = args[1].toLowerCase();
 
-            if (action.equals("instanced") || action.equals("proximity")) {
+            if (action.equals("instanced") || action.equals("proximity") || action.equals("delete") || action.equals("del")) {
                 // Suggest existing region IDs
                 List<String> regionIds = new ArrayList<>();
                 for (QRegion region : manager.getRegions()) {

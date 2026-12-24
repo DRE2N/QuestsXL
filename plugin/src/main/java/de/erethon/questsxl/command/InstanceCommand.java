@@ -7,6 +7,7 @@ import de.erethon.questsxl.livingworld.instancing.InstanceManager;
 import de.erethon.questsxl.livingworld.instancing.InstanceTemplate;
 import de.erethon.questsxl.livingworld.instancing.InstancedArea;
 import de.erethon.questsxl.livingworld.instancing.apartment.ApartmentService;
+import de.erethon.questsxl.livingworld.region.QRegion;
 import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.Location;
 import org.bukkit.command.CommandSender;
@@ -322,6 +323,10 @@ public class InstanceCommand extends ECommand {
                     } else if (Boolean.TRUE.equals(deleted)) {
                         MessageUtil.sendMessage(player, "&aDeleted template '&e" + templateId
                                 + "&a' and restored its physical blocks.");
+                        QRegion region = plugin.getRegionManager().disableInstancing(templateId);
+                        if (region != null) {
+                            MessageUtil.sendMessage(player, "&7Region '&e" + region.getId() + "&7' is no longer instanced.");
+                        }
                     } else {
                         MessageUtil.sendMessage(player, QuestsXL.ERROR + "Template '" + templateId
                                 + "' is unavailable or already being deleted.");

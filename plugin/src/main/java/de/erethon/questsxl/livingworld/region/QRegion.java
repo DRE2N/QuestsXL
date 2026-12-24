@@ -111,7 +111,7 @@ public class QRegion {
     }
 
     public String getInstanceTemplateId() {
-        return instanceTemplateId;
+        return instanceTemplateId == null ? "region_" + id : instanceTemplateId;
     }
 
     public int getProximityDistance() {

@@ -1,6 +1,8 @@
 package de.erethon.questsxl.livingworld.region;
 
 import de.erethon.questsxl.QuestsXL;
+import de.erethon.questsxl.player.QPlayer;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -70,6 +72,38 @@ public class QRegionManager {
 
     public List<QRegion> getRegions() {
         return regions;
+    }
+
+    /**
+     * Deletes a region. An instance template that belongs to it has to be deleted separately.
+     */
+    public void delete(QRegion region) {
+        regions.removeIf(other -> other == region);
+        cache.removeIf(other -> other == region);
+        for (Player player : Bukkit.getOnlinePlayers()) {
+            QPlayer qPlayer = QuestsXL.get().getDatabaseManager().getCurrentPlayer(player);
+            if (qPlayer != null) {
+                qPlayer.getRegions().removeIf(other -> other == region);
+            }
+        }
+        save();
+    }
+
+    /**
+     * Turns instancing off for the region that owns a deleted template. Otherwise the next player to approach the
+     * region would create the template again.
+     * @return the region, or null if the template belonged to none
+     */
+    @Nullable
+    public QRegion disableInstancing(String templateId) {
+        for (QRegion region : regions) {
+            if (region.isInstanced() && templateId.equals(region.getInstanceTemplateId())) {
+                region.setInstanced(false);
+                save();
+                return region;
+            }
+        }
+        return null;
     }
 
     public void removeFromCache(Set<QRegion> regions) {
