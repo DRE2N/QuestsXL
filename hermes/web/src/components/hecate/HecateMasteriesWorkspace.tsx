@@ -1,3 +1,4 @@
+import { PlainTranslationField } from '../fields/TranslationField';
 import { useMemo, useState } from 'react';
 import { ActionIcon, Alert, Badge, Box, Button, Group, MultiSelect, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Tabs, TagsInput, Text, Title, TextInput, Tooltip } from '@mantine/core';
 import { parseDocument } from 'yaml';
@@ -118,10 +119,8 @@ export function HecateMasteriesWorkspace({ selectedPath, yaml, assets, disabled,
                         <Tooltip label="Remove mastery"><ActionIcon color="red" variant="subtle" disabled={disabled} onClick={() => setIn(['masteries', id], undefined)}>✕</ActionIcon></Tooltip>
                       </Group>
                       <SimpleGrid cols={{ base: 1, md: 2 }}>
-                        <TextInput label="Name (English)" value={mastery?.name?.en ?? ''} disabled={disabled} onChange={(event) => setIn(['masteries', id, 'name', 'en'], event.currentTarget.value)} />
-                        <TextInput label="Name (German)" value={mastery?.name?.de ?? ''} disabled={disabled} onChange={(event) => setIn(['masteries', id, 'name', 'de'], event.currentTarget.value)} />
-                        <TextInput label="Description (English)" value={mastery?.description?.en ?? ''} disabled={disabled} onChange={(event) => setIn(['masteries', id, 'description', 'en'], event.currentTarget.value)} />
-                        <TextInput label="Description (German)" value={mastery?.description?.de ?? ''} disabled={disabled} onChange={(event) => setIn(['masteries', id, 'description', 'de'], event.currentTarget.value)} />
+                        <PlainTranslationField label="Name" value={mastery?.name} disabled={disabled} onChange={(language, text) => setIn(['masteries', id, 'name', language], text)} />
+                        <PlainTranslationField label="Description" long value={mastery?.description} disabled={disabled} onChange={(language, text) => setIn(['masteries', id, 'description', language], text)} />
                         <Select label="Track" data={trackOptions} value={mastery?.track ?? null} disabled={disabled} allowDeselect={false}
                           onChange={(value) => setIn(['masteries', id, 'track'], value ?? '')} />
                         <NumberInput label="Cost (points)" value={Number(mastery?.cost ?? 1)} min={0} allowDecimal={false} disabled={disabled}
@@ -165,8 +164,7 @@ export function HecateMasteriesWorkspace({ selectedPath, yaml, assets, disabled,
                         <Tooltip label="Remove track"><ActionIcon color="red" variant="subtle" disabled={disabled} onClick={() => setIn(['tracks', id], undefined)}>✕</ActionIcon></Tooltip>
                       </Group>
                       <SimpleGrid cols={{ base: 1, md: 3 }}>
-                        <TextInput label="Name (English)" value={track?.name?.en ?? ''} disabled={disabled} onChange={(event) => setIn(['tracks', id, 'name', 'en'], event.currentTarget.value)} />
-                        <TextInput label="Name (German)" value={track?.name?.de ?? ''} disabled={disabled} onChange={(event) => setIn(['tracks', id, 'name', 'de'], event.currentTarget.value)} />
+                        <PlainTranslationField label="Name" value={track?.name} disabled={disabled} onChange={(language, text) => setIn(['tracks', id, 'name', language], text)} />
                         <TagsInput label="Worlds" description="Pick loaded worlds or type a world folder name and press Enter." data={serverWorlds} value={Array.isArray(track?.worlds) ? track.worlds.map(String) : []} disabled={disabled}
                           onChange={(value) => setIn(['tracks', id, 'worlds'], value)} />
                       </SimpleGrid>

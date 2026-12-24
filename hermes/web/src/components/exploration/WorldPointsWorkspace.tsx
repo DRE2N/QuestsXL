@@ -1,3 +1,4 @@
+import { PlainTranslationField } from '../fields/TranslationField';
 import { useMemo, useState } from 'react';
 import { ActionIcon, Alert, Badge, Box, Button, Code, Group, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Tabs, Text, Title, TextInput, Textarea, Tooltip } from '@mantine/core';
 import { parseDocument } from 'yaml';
@@ -90,8 +91,7 @@ export function WorldPointsWorkspace({ selectedPath, yaml, disabled, onYamlChang
               {titles.map((title, index) => (
                 <Group key={index} align="flex-end" wrap="nowrap">
                   <Numeric label="From discoveries" value={title?.from ?? 0} min={0} max={10000} disabled={disabled} onChange={(value) => setIn(['titles', index, 'from'], Math.round(value))} />
-                  <TextInput flex={1} label="Name (English)" value={title?.name?.en ?? ''} disabled={disabled} onChange={(event) => setIn(['titles', index, 'name', 'en'], event.currentTarget.value)} />
-                  <TextInput flex={1} label="Name (German)" value={title?.name?.de ?? ''} disabled={disabled} onChange={(event) => setIn(['titles', index, 'name', 'de'], event.currentTarget.value)} />
+                  <PlainTranslationField label="Name" value={title?.name} disabled={disabled} onChange={(language, text) => setIn(['titles', index, 'name', language], text)} />
                   <Tooltip label="Remove title"><ActionIcon aria-label="Remove title" mb={4} color="red" variant="subtle" disabled={disabled} onClick={() => setIn(['titles', index], undefined)}>✕</ActionIcon></Tooltip>
                 </Group>
               ))}
@@ -119,8 +119,7 @@ function Entry({ id, entry, path, disabled, setIn, children }: { id: string; ent
           </Group>
         </Group>
         <SimpleGrid cols={{ base: 1, md: 2 }}>
-          <TextInput label="Name (English)" value={entry?.name?.en ?? ''} disabled={disabled} onChange={(event) => setIn([...path, 'name', 'en'], event.currentTarget.value)} />
-          <TextInput label="Name (German)" value={entry?.name?.de ?? ''} disabled={disabled} onChange={(event) => setIn([...path, 'name', 'de'], event.currentTarget.value)} />
+          <PlainTranslationField label="Name" value={entry?.name} disabled={disabled} onChange={(language, text) => setIn([...path, 'name', language], text)} />
           {children}
         </SimpleGrid>
       </Stack>

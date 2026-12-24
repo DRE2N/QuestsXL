@@ -361,6 +361,10 @@ public class HermesWebServer {
             requireUser(exchange, HermesWebRole.VIEWER, user -> sendJson(exchange, 200, contentService.listTypes()));
             return;
         }
+        if (path.equals("/api/content/index")) {
+            requireUser(exchange, HermesWebRole.VIEWER, user -> sendJson(exchange, 200, contentService.index()));
+            return;
+        }
         if (path.equals("/api/content/batch/validate")) {
             requireMethod(exchange, "POST", () -> requireViewerOrLoopback(exchange, () -> {
                 JsonObject body = readJson(exchange);

@@ -14,7 +14,7 @@ import { outcomeLabel, runMarks, scenarioLabel } from '../../model/simulation';
 import { stepIds } from '../../model/steps';
 import { SimulationView } from '../simulation/SimulationView';
 import { useSimulation } from '../simulation/useSimulation';
-import { GRAPH_TYPES, structuredWorkspace, WORKSPACES, type WorkspaceProps } from '../workspaces';
+import { GRAPH_TYPES, RawWorkspace, WORKSPACES, type WorkspaceProps } from '../workspaces';
 import { ContentGraph } from './graph/ContentGraph';
 import type { Issue, MutateDoc } from './graph/GraphContext';
 
@@ -46,7 +46,7 @@ export function VisualWorkspace({ graph, selectedItem, onRefreshItems, onOpenPat
   if (selectedType === 'daedalusModels') {
     return <DaedalusModelsWorkspace selectedPath={selectedPath} selectedItem={selectedItem} disabled={disabled} onRefreshItems={onRefreshItems} onOpenPath={onOpenPath} onChecks={onChecks} />;
   }
-  const Workspace = WORKSPACES[selectedType] ?? structuredWorkspace;
+  const Workspace = WORKSPACES[selectedType] ?? RawWorkspace;
   return <Workspace key={selectedType === 'dialogues' ? selectedPath : selectedType} {...props} />;
 }
 

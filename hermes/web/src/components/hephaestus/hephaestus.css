@@ -1,0 +1,7 @@
+.sockets > div:last-child { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; min-height: 36px; }
+.sockets button[data-socket] { width: 22px; height: 22px; padding: 0; border: 2px solid var(--mantine-color-dark-4); border-radius: 50%; background: var(--mantine-color-dark-3); cursor: pointer; }
+.sockets button[data-socket='R'] { background: #c0392b; }
+.sockets button[data-socket='G'] { background: #3f8f4c; }
+.sockets button[data-socket='B'] { background: #2f75b5; }
+.sockets button[data-socket='P'] { background: conic-gradient(#c0392b, #d28e05, #3f8f4c, #2f75b5, #c0392b); }
+.sockets button[data-socket]:hover:not(:disabled) { border-color: var(--mantine-color-red-4); }

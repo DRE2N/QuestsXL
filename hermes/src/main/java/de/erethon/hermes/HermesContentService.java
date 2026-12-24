@@ -57,11 +57,15 @@ public class HermesContentService {
     private final QuestsXL qxl;
     private final Path draftRoot;
     private final HermesDrafts drafts;
+    private static final long INDEX_MILLIS = 60_000;
     private final Path backupRoot;
     private final ContentCompiler qxlCompiler = new ContentCompiler();
     private final HermesContentCounts counts = new HermesContentCounts(
             Arrays.stream(HermesContentType.values()).filter(type -> type.visibleInWebEditor() && type.directory()).toList(),
             this::countItems, ForkJoinPool.commonPool());
+    private final ContentNames names = new ContentNames();
+    private List<Map<String, String>> index = List.of();
+    private long indexedAt;
 
     public HermesContentService(Hermes plugin) {
         this.plugin = plugin;
@@ -131,6 +135,25 @@ public class HermesContentService {
         return items;
     }
 
+    /** Everything that can be opened in the editor, for the search across all types. */
+    public synchronized List<Map<String, String>> index() throws IOException {
+        if (System.currentTimeMillis() - indexedAt < INDEX_MILLIS) return index;
+        List<Map<String, String>> result = new ArrayList<>();
+        for (HermesContentType type : HermesContentType.values()) {
+            if (!type.visibleInWebEditor() || !type.directory()) continue;
+            for (Map<String, Object> item : readItems(type)) {
+                Map<String, String> entry = new LinkedHashMap<>();
+                for (String key : List.of("type", "path", "id", "name")) {
+                    if (item.get(key) != null) entry.put(key, String.valueOf(item.get(key)));
+                }
+                result.add(entry);
+            }
+        }
+        index = result;
+        indexedAt = System.currentTimeMillis();
+        return result;
+    }
+
     private int countItems(HermesContentType type) throws IOException {
         if (isVirtualHephaestusType(type)) {
             return listVirtualHephaestusItems(type).size();
@@ -169,6 +192,7 @@ public class HermesContentService {
             stream.sorted(Comparator.comparing(path -> root.relativize(path).toString()))
                     .forEach(path -> result.add(itemDto(type, normalize(root.relativize(path)), path, true)));
         }
+        names.addTo(root, result);
         return result;
     }
 
@@ -2236,6 +2260,7 @@ public class HermesContentService {
 
     private List<String> validateTraitline(YamlConfiguration yaml) {
         List<String> problems = new ArrayList<>(de.erethon.hecate.classes.Traitline.validateTraitSlots(yaml));
+        problems.addAll(de.erethon.hecate.progression.LevelBonus.validate(yaml));
         var levels = yaml.getConfigurationSection("spellUnlockLevels");
         var slots = yaml.getStringList("defaultSpellSlots");
         String ultimate = yaml.getString("ultimate", "");
@@ -2508,7 +2533,10 @@ public class HermesContentService {
         for (String key : recipes.getKeys(false).stream().sorted().toList()) {
             String jobId = recipes.getString(key + ".jobId", "");
             String id = jobId == null || jobId.isBlank() ? key : jobId + "/" + key;
-            result.add(virtualItemDto(type, relative + "#" + key, path, id));
+            Map<String, Object> dto = virtualItemDto(type, relative + "#" + key, path, id);
+            String name = recipes.getString(key + ".displayName", "");
+            if (!name.isBlank()) dto.put("name", name);
+            result.add(dto);
         }
     }
 

@@ -1,27 +1,34 @@
-import { assetBinding } from '../../catalog/assetSources';
-import { useInGame } from '../ingame/InGame';
-import { PlaceButtons } from '../ingame/PlaceButtons';
-import { StructuredValueField } from './StructuredValueField';
-import { useEffect, useMemo, useState } from 'react';
-import { Box, Button, Checkbox, ColorInput, ColorPicker, Group, MultiSelect, NumberInput, Paper, Popover, SegmentedControl, Select, Stack, Text, TextInput, Textarea } from '@mantine/core';
-import { RichTextEditor } from '@mantine/tiptap';
-import { IconBraces, IconPalette } from '@tabler/icons-react';
-import Color from '@tiptap/extension-color';
-import { TextStyle } from '@tiptap/extension-text-style';
-import Underline from '@tiptap/extension-underline';
-import { useEditor } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Checkbox, Group, Menu, MultiSelect, NumberInput, Select, TextInput, Textarea } from '@mantine/core';
+import { IconBraces } from '@tabler/icons-react';
 import type { AssetCatalog, AssetOption, ComponentParam, EditorKind, VariableOption } from '../../api/types';
-import { variableToken } from '../../catalog/variables';
-import { htmlToMiniMessage, miniMessageToTiptapDoc } from '../../lib/minimessagePreview';
+import { assetBinding } from '../../catalog/assetSources';
+import { variableSelectData } from '../../catalog/variables';
+import { isPlainObject, parseScalar } from '../../lib/values';
+import { humanize } from '../../model/labels';
+import { LocationField } from './LocationField';
+import { MiniMessageField } from './MiniMessageField';
+import { StructuredValueField } from './StructuredValueField';
+import { TranslationField } from './TranslationField';
+import './fields.css';
 
 const UNSET_PLACEHOLDER = 'Not set';
 
-export function ValueField({ name, block, label, value, description, error, kind, param, disabled, onChange, assets = emptyAssets(), variables = [] }: { /** Decides the kind of field if the label is a readable one. */ name?: string; /** A location of a block, not of a spot to stand on. */ block?: boolean; label: string; value: unknown; description?: string; error?: string; kind?: EditorKind; param?: ComponentParam; disabled: boolean; onChange: (value: unknown) => void; assets?: AssetCatalog; variables?: VariableOption[] }) {
+type ValueFieldProps = { /** Decides the kind of field if the label is a readable one. */ name?: string; /** A location of a block, not of a spot to stand on. */ block?: boolean; label: string; value: unknown; description?: string; error?: string; kind?: EditorKind; param?: ComponentParam; disabled: boolean; onChange: (value: unknown) => void; assets?: AssetCatalog; variables?: VariableOption[] };
+
+/** A field for any kind of value. Technical names such as `displayName` are shown as words. */
+export function ValueField({ label, name, ...props }: ValueFieldProps) {
+  return <TypedField {...props} name={name ?? label} label={/^[a-z][\w.]*$/.test(label) ? humanize(label.replace(/^config\./, '')) : label} />;
+}
+
+function TypedField({ name, block, label, value, description, error, kind, param, disabled, onChange, assets = emptyAssets(), variables = [] }: ValueFieldProps) {
   const lower = (param?.name ?? name ?? label).toLowerCase();
   const currentValue = value ?? defaultDisplayValue(param);
   const inferred = kind || (typeof currentValue === 'boolean' ? 'boolean' : typeof currentValue === 'number' || ['x', 'y', 'z', 'range', 'radius', 'cooldown', 'goal', 'amount', 'duration'].includes(lower) ? 'number' : 'string');
   if (inferred === 'location') return <LocationField label={label} block={block} turned={lower === 'target'} value={currentValue} description={description} error={error} disabled={disabled} assets={assets} onChange={onChange} />;
+  const plainField = (kind: string) => kind === 'boolean'
+    ? <Checkbox label={label} description={description} error={error} checked={Boolean(currentValue)} disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />
+    : <NumberInput label={label} description={description} error={error} value={currentValue == null || currentValue === '' ? '' : Number(currentValue)} placeholder={UNSET_PLACEHOLDER} disabled={disabled} onChange={(next) => onChange(next === '' ? undefined : Number(next))} />;
   const binding = assetBinding(assets, inferred, param?.optionsSource, param?.multiple);
   if (binding) {
     const Field = binding.multiple ? (inferred === 'blockList' ? CommaSeparatedListPickerField : ListPickerField) : PickerField;
@@ -30,17 +37,18 @@ export function ValueField({ name, block, label, value, description, error, kind
   }
   if (inferred === 'enum') return <EnumField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={param?.options || []} onChange={onChange} />;
   if (inferred === 'duration' || inferred === 'ticksDuration') return <DurationField label={label} value={currentValue} description={description} error={error} disabled={disabled} baseUnit={inferred === 'ticksDuration' ? 'ticks' : 'seconds'} variables={param?.supportsVariables ? variables : []} onChange={onChange} />;
-  if (inferred === 'translatable') return <TranslatableField label={label} value={currentValue} description={description} error={error} disabled={disabled} variables={variables} onChange={onChange} />;
+  if (inferred === 'translatable') return <TranslationField label={label} value={currentValue} hint={description} error={error} disabled={disabled} compact={isCompactMiniMessageLabel(lower)} variables={variables} onChange={onChange} />;
   if (inferred === 'minimessage') return <MiniMessageField label={label} value={currentValue} description={description} error={error} disabled={disabled} compact={isCompactMiniMessageLabel(param?.name ?? name ?? label)} variables={variables} onChange={onChange} />;
   if (inferred === 'json') return <JsonTextField label={label} value={currentValue} description={description} error={error} disabled={disabled} onChange={onChange} />;
-  if (inferred === 'boolean') return param?.supportsVariables ? <BooleanExpressionField label={label} description={description} error={error} value={currentValue} disabled={disabled} variables={variables} onChange={onChange} /> : <Checkbox label={label} description={description} error={error} checked={Boolean(currentValue)} disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />;
-  if (inferred === 'number') return param?.supportsVariables ? <NumberExpressionField label={label} placeholder={UNSET_PLACEHOLDER} description={description} error={error} value={currentValue} disabled={disabled} variables={variables} onChange={onChange} /> : <NumberInput label={label} description={description} error={error} value={currentValue == null || currentValue === '' ? '' : Number(currentValue)} placeholder={UNSET_PLACEHOLDER} disabled={disabled} onChange={(next) => onChange(next === '' ? undefined : Number(next))} />;
+  // A number or a switch can also hold an expression with variables.
+  if (param?.supportsVariables && ['boolean', 'number'].includes(inferred)) return <ExpressionField label={label} description={description} error={error} value={currentValue} disabled={disabled} variables={variables} onChange={onChange}>{plainField(inferred)}</ExpressionField>;
+  if (inferred === 'boolean' || inferred === 'number') return plainField(inferred);
   if (inferred === 'raw' || isPlainObject(currentValue) || Array.isArray(currentValue)) return <StructuredValueField label={label} value={currentValue} disabled={disabled} onChange={onChange} />;
-  if (param?.supportsVariables) return <StringExpressionField label={label} description={description} error={error} value={currentValue} disabled={disabled} variables={variables} onChange={onChange} />;
+  if (param?.supportsVariables) return <TextWithVariables label={label} description={description} error={error} value={currentValue} disabled={disabled} variables={variables} onChange={(next) => onChange(parseScalar(next))} />;
   return <TextInput label={label} description={description} error={error} value={currentValue == null ? '' : String(currentValue)} disabled={disabled} onChange={(event) => onChange(parseScalar(event.currentTarget.value))} />;
 }
 
-function PickerField({ label, value, description, error, disabled, options, fallbackPlaceholder, onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; options: AssetOption[]; fallbackPlaceholder: string; onChange: (value: unknown) => void }) {
+export function PickerField({ label, value, description, error, disabled, options, fallbackPlaceholder, onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; options: AssetOption[]; fallbackPlaceholder: string; onChange: (value: unknown) => void }) {
   const current = value == null ? '' : String(value);
   const optionData = uniqueAssetOptions(options).map((option) => ({ value: option.id, label: optionLabel(option) }));
   const data = current && !optionData.some((option) => option.value === current) ? [...optionData, { value: current, label: current }] : optionData;
@@ -87,393 +95,63 @@ function EnumField({ label, value, description, error, disabled, options, onChan
   return <Select label={label} description={description} error={error} value={value == null ? '' : String(value)} disabled={disabled} data={options.map((option) => ({ value: option, label: option }))} searchable nothingFoundMessage="No matches" onChange={(next) => onChange(next || '')} />;
 }
 
-function DurationField({ label, value, description, error, disabled, baseUnit, variables = [], onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; baseUnit: 'seconds' | 'ticks'; variables?: VariableOption[]; onChange: (value: unknown) => void }) {
-  const variableValue = typeof value === 'string' && value.includes('%');
-  const [expressionMode, setExpressionMode] = useState(variableValue);
-  const [unit, setUnit] = useState(() => readableUnit(value, baseUnit));
-  if (expressionMode) {
-    return (
-      <Stack gap={4}>
-        <TextInput label={label} description={description} error={error} value={value == null ? '' : String(value)} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)} />
-        <Group gap="xs">
-          <VariableInsertSelect variables={variables} disabled={disabled} onInsert={(token) => onChange(`${value == null ? '' : String(value)}${token}`)} />
-          <Button size="compact-xs" variant="subtle" disabled={disabled} onClick={() => setExpressionMode(false)}>Use duration helper</Button>
-        </Group>
-        {variables.length > 0 && <Text size="xs" c="dimmed">Variables are resolved at runtime.</Text>}
-      </Stack>
-    );
-  }
-  const unset = value == null || value === '';
-  const raw = Number(value ?? 0);
-  const seconds = baseUnit === 'ticks' ? raw / 20 : raw;
-  const display = unit === 'hours' ? seconds / 3600 : unit === 'minutes' ? seconds / 60 : unit === 'ticks' ? raw : seconds;
-  const update = (next: number | string) => {
-    if (next === '') return onChange(undefined);
-    const numeric = Number(next);
-    const asSeconds = unit === 'hours' ? numeric * 3600 : unit === 'minutes' ? numeric * 60 : unit === 'ticks' ? numeric / 20 : numeric;
-    onChange(baseUnit === 'ticks' ? Math.round(asSeconds * 20) : asSeconds);
-  };
-  return (
-    <Stack gap={4}>
-      <NumberInput label={label} description={description} error={error} value={unset ? '' : display} placeholder={UNSET_PLACEHOLDER} disabled={disabled} onChange={update} />
-      <SegmentedControl size="xs" value={unit} disabled={disabled} onChange={(next) => setUnit(next as typeof unit)} data={baseUnit === 'ticks' ? ['ticks', 'seconds'] : ['seconds', 'minutes', 'hours']} />
-      {variables.length > 0 && <Button size="compact-xs" variant="subtle" disabled={disabled} onClick={() => setExpressionMode(true)}>Use variable/expression</Button>}
-    </Stack>
-  );
-}
+type Unit = 'ticks' | 'seconds' | 'minutes' | 'hours';
+const UNIT_SECONDS: Record<Unit, number> = { ticks: 0.05, seconds: 1, minutes: 60, hours: 3600 };
 
 /** The largest unit that shows the value as a whole number. */
-function readableUnit(value: unknown, baseUnit: 'seconds' | 'ticks'): 'seconds' | 'minutes' | 'hours' | 'ticks' {
+function readableUnit(value: unknown, baseUnit: 'seconds' | 'ticks'): Unit {
   const number = Number(value);
   if (baseUnit === 'ticks') return number > 0 && number % 20 === 0 ? 'seconds' : 'ticks';
   return number > 0 && number % 3600 === 0 ? 'hours' : number > 0 && number % 60 === 0 ? 'minutes' : 'seconds';
 }
 
-function LocationField({ label, block, turned, value, description, error, disabled, assets, onChange }: { label: string; block?: boolean; /** The direction matters as well. */ turned?: boolean; value: unknown; description?: string; error?: string; disabled: boolean; assets: AssetCatalog; onChange: (value: unknown) => void }) {
-  const current = parseLocationValue(value);
-  const mode = current.ref != null ? 'named' : 'inline';
-  const worldKey = current.w != null ? 'w' : current.world != null ? 'world' : 'w';
-  const update = (patch: Record<string, unknown>) => onChange({ ...current, ...patch });
-  const worldValue = current[worldKey] ?? 'Erethon';
-  const point = useInGame().resolve(value);
+function DurationField({ label, value, description, error, disabled, baseUnit, variables = [], onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; baseUnit: 'seconds' | 'ticks'; variables?: VariableOption[]; onChange: (value: unknown) => void }) {
+  // Stays the same while typing. The value itself can arrive after the field.
+  const [chosenUnit, setUnit] = useState<Unit>();
+  const unit = chosenUnit ?? readableUnit(value, baseUnit);
+  const inBase = UNIT_SECONDS[unit] / (baseUnit === 'ticks' ? 0.05 : 1);
+  const field = (
+    <Group gap={6} align="end" wrap="nowrap">
+      <NumberInput style={{ flex: 1, minWidth: 0 }} label={label} description={description} error={error} value={value == null || value === '' ? '' : Number((Number(value) / inBase).toFixed(3))} placeholder={UNSET_PLACEHOLDER} disabled={disabled}
+        onChange={(next) => { setUnit(unit); onChange(next === '' ? undefined : baseUnit === 'ticks' ? Math.round(Number(next) * inBase) : Number(next) * inBase); }} />
+      <Select w={105} aria-label={`Unit of ${label}`} allowDeselect={false} value={unit} disabled={disabled} onChange={(next) => setUnit(next as Unit)} data={baseUnit === 'ticks' ? ['ticks', 'seconds'] : ['seconds', 'minutes', 'hours']} />
+    </Group>
+  );
+  return variables.length > 0 ? <ExpressionField label={label} description={description} error={error} value={value} disabled={disabled} variables={variables} onChange={onChange}>{field}</ExpressionField> : field;
+}
+
+/** A plain field that can be switched to a text with variables. */
+function ExpressionField({ children, ...props }: TextWithVariablesProps & { children: ReactNode }) {
+  const text = props.value == null ? '' : String(props.value);
+  const [expression, setExpression] = useState(text.includes('%') || typeof props.value === 'string' && text !== '' && !/^(?:true|false)$/.test(text) && Number.isNaN(Number(text)));
+  if (expression) return <TextWithVariables {...props} onPlain={() => setExpression(false)} onChange={(next) => props.onChange(parseScalar(String(next)))} />;
   return (
-    <Paper p="sm" withBorder className="slotBox">
-      <Text fw={600} size="sm">{label}</Text>
-      {description && <Text size="xs" c="dimmed">{description}</Text>}
-      {error && <Text size="xs" c="red">{error}</Text>}
-      <SegmentedControl
-        fullWidth
-        value={mode}
-        disabled={disabled}
-        data={[{ value: 'named', label: 'Named location' }, { value: 'inline', label: 'Inline coordinates' }]}
-        onChange={(next) => onChange(next === 'named' ? { ref: '' } : { w: 'Erethon', x: 0, y: 0, z: 0 })}
-      />
-      <PlaceButtons label={label} point={point} block={block} disabled={disabled} onChange={({ world, x, y, z, yaw, pitch }) => {
-        const { ref: _ref, x: _x, y: _y, z: _z, ...rest } = current;
-        const facing = turned || current.yaw != null;
-        onChange({ ...rest, [worldKey]: world, x: Math.floor(x), y: Math.floor(y), z: Math.floor(z), ...(facing ? { yaw, pitch } : {}) });
-      }} />
-      {mode === 'named' ? (
-        <>
-          <PickerField label="ref" value={current.ref} disabled={disabled} options={assets.namedLocations || []} fallbackPlaceholder="event.example.center" onChange={(next) => update({ ref: next })} />
-          <Text size="xs" c="dimmed">Optional offsets are applied relative to the stored location.</Text>
-          <Group grow align="start">
-            <NumberInput label="x offset" value={Number(current.x ?? 0)} disabled={disabled} onChange={(next) => update({ x: Number(next || 0) })} />
-            <NumberInput label="y offset" value={Number(current.y ?? 0)} disabled={disabled} onChange={(next) => update({ y: Number(next || 0) })} />
-            <NumberInput label="z offset" value={Number(current.z ?? 0)} disabled={disabled} onChange={(next) => update({ z: Number(next || 0) })} />
-          </Group>
-        </>
-      ) : (
-      <>
-      <PickerField label={worldKey} value={worldValue} disabled={disabled} options={assets.worlds} fallbackPlaceholder="Erethon" onChange={(next) => update({ [worldKey]: next || 'Erethon' })} />
-      <Group grow align="start">
-        <CoordinateField label="x" parts={coordinateParts(current.x)} disabled={disabled} onChange={(next) => update({ x: serializeCoordinate(next) })} />
-        <CoordinateField label="y" parts={coordinateParts(current.y)} disabled={disabled} onChange={(next) => update({ y: serializeCoordinate(next) })} />
-        <CoordinateField label="z" parts={coordinateParts(current.z)} disabled={disabled} onChange={(next) => update({ z: serializeCoordinate(next) })} />
-      </Group>
-      <Group grow>
-        <NumberInput label="randomxz" value={Number(current.randomxz ?? 0)} disabled={disabled} onChange={(next) => update({ randomxz: Number(next || 0) })} />
-        <NumberInput label="randomy" value={Number(current.randomy ?? 0)} disabled={disabled} onChange={(next) => update({ randomy: Number(next || 0) })} />
-      </Group>
-      </>
-      )}
-    </Paper>
+    <div className="variableField">
+      {children}
+      {props.variables.length > 0 && !props.disabled && <button type="button" className="variableButton textButton" title="Use a variable" aria-label={`Use a variable for ${props.label}`} onClick={() => setExpression(true)}><IconBraces size={15} /></button>}
+    </div>
   );
 }
 
-function parseLocationValue(value: unknown): Record<string, unknown> {
-  if (isPlainObject(value)) return value;
-  if (typeof value !== 'string') return {};
-  const text = value.trim();
-  if (!text) return {};
-  const keyed: Record<string, unknown> = {};
-  for (const part of text.split(/[;,]/)) {
-    const index = part.indexOf('=');
-    if (index <= 0) continue;
-    const key = part.slice(0, index).trim();
-    const raw = part.slice(index + 1).trim();
-    keyed[key] = parseScalar(raw);
-  }
-  if (Object.keys(keyed).length > 0) return keyed;
-  const parts = text.split(/\s+/).filter(Boolean);
-  if (parts.length >= 3) {
-    return { x: parseScalar(parts[0]), y: parseScalar(parts[1]), z: parseScalar(parts[2]) };
-  }
-  return {};
-}
+type TextWithVariablesProps = { label: string; value: unknown; description?: string; error?: string; disabled: boolean; variables: VariableOption[]; onChange: (value: any) => void };
 
-function CoordinateField({ label, parts, disabled, onChange }: { label: string; parts: { relative: boolean; value: number }; disabled: boolean; onChange: (parts: { relative: boolean; value: number }) => void }) {
-  return (
-    <Stack gap={4}>
-      <NumberInput label={label} value={parts.value} disabled={disabled} onChange={(next) => onChange({ ...parts, value: Number(next || 0) })} />
-      <Checkbox label="relative" checked={parts.relative} disabled={disabled} onChange={(event) => onChange({ ...parts, relative: event.currentTarget.checked })} />
-    </Stack>
-  );
-}
-
-function TranslatableField({ label, value, description, error, disabled, variables = [], onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; variables?: VariableOption[]; onChange: (value: unknown) => void }) {
-  const parsed = parseTranslatable(value);
-  const update = (locale: 'en' | 'de', next: string) => onChange(serializeTranslatable({ ...parsed, [locale]: next }));
-  const compact = isCompactMiniMessageLabel(label);
-  return (
-    <Paper p="sm" withBorder className="slotBox">
-      <Text fw={600} size="sm">{label}</Text>
-      {description && <Text size="xs" c="dimmed">{description}</Text>}
-      {error && <Text size="xs" c="red">{error}</Text>}
-      <MiniMessageField label="English" value={parsed.en} disabled={disabled} compact={compact} variables={variables} onChange={(next) => update('en', String(next ?? ''))} />
-      <MiniMessageField label="German" value={parsed.de} disabled={disabled} compact={compact} variables={variables} onChange={(next) => update('de', String(next ?? ''))} />
-      {parsed.raw && <TextInput label="Raw/key" value={parsed.raw} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)} />}
-    </Paper>
-  );
-}
-
-export function MiniMessageField({ label, value, description, error, disabled, compact = false, placeholders = [], variables = [], onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; compact?: boolean; placeholders?: string[]; variables?: VariableOption[]; onChange: (value: unknown) => void }) {
-  const [color, setColor] = useState('#55ff55');
-  const [selectedPlaceholder, setSelectedPlaceholder] = useState<string | null>(null);
-  const [selectedVariable, setSelectedVariable] = useState<string | null>(null);
+function TextWithVariables({ label, value, description, error, disabled, variables, onChange, onPlain }: TextWithVariablesProps & { onPlain?: () => void }) {
   const text = value == null ? '' : String(value);
-  const placeholderOptions = useMemo(() => {
-    return Array.from(new Set(placeholders.flatMap(normalizePlaceholderTokens)))
-      .sort((left, right) => left.localeCompare(right))
-      .map((placeholder) => ({ value: placeholder, label: placeholder }));
-  }, [placeholders]);
-  const editor = useEditor({
-    extensions: [
-      StarterKit,
-      Underline,
-      TextStyle,
-      Color.configure({ types: ['textStyle'] })
-    ],
-    content: miniMessageToTiptapDoc(text),
-    editable: !disabled,
-    immediatelyRender: false,
-    onUpdate: ({ editor: current }) => onChange(htmlToMiniMessage(current.getHTML()))
-  });
-
-  useEffect(() => {
-    if (!editor) return;
-    // Without the second argument Tiptap reports an update, which would mark an untouched file as edited.
-    editor.setEditable(!disabled, false);
-  }, [disabled, editor]);
-
-  useEffect(() => {
-    if (!editor) return;
-    if (htmlToMiniMessage(editor.getHTML()) !== text) {
-      editor.commands.setContent(miniMessageToTiptapDoc(text), { emitUpdate: false });
-    }
-  }, [editor, text]);
-
-  const applyColor = (next: string) => {
-    setColor(next);
-    editor?.chain().focus().setColor(next).run();
-  };
-
-  const insertPlaceholder = (next: string | null) => {
-    if (!next) return;
-    editor?.chain().focus().insertContent(next).run();
-    setSelectedPlaceholder(null);
-  };
-
-  const insertVariable = (next: string | null) => {
-    if (!next) return;
-    editor?.chain().focus().insertContent(next).run();
-    setSelectedVariable(null);
-  };
-
   return (
-    <Box>
-      <Text fw={500} size="sm">{label}</Text>
-      {description && <Text size="xs" c="dimmed">{description}</Text>}
-      {error && <Text size="xs" c="red">{error}</Text>}
-      <RichTextEditor editor={editor} className={compact ? 'miniMessageRte compactMiniMessageRte' : 'miniMessageRte'}>
-        <RichTextEditor.Toolbar sticky={false}>
-          <RichTextEditor.ControlsGroup>
-            <RichTextEditor.Bold />
-            <RichTextEditor.Italic />
-            <RichTextEditor.Underline />
-            <RichTextEditor.Strikethrough />
-            <RichTextEditor.ClearFormatting />
-          </RichTextEditor.ControlsGroup>
-          <RichTextEditor.ControlsGroup>
-            {MINI_MESSAGE_SWATCHES.map((swatch) => (
-              <RichTextEditor.Control key={swatch.value} disabled={disabled} onClick={() => applyColor(swatch.value)} aria-label={swatch.label} title={swatch.label}>
-                <span className="miniMessageColorSwatch" style={{ background: swatch.value }} />
-              </RichTextEditor.Control>
-            ))}
-            <Popover position="bottom-start" shadow="md" withinPortal disabled={disabled}>
-              <Popover.Target>
-                <RichTextEditor.Control disabled={disabled} aria-label="Pick custom color" title="Pick custom color">
-                  <IconPalette size={16} />
-                </RichTextEditor.Control>
-              </Popover.Target>
-              <Popover.Dropdown>
-                <Stack gap="xs">
-                  <ColorPicker value={color} onChange={applyColor} format="hex" fullWidth swatches={MINI_MESSAGE_SWATCHES.map((swatch) => swatch.value)} />
-                  <ColorInput size="xs" value={color} disabled={disabled} onChange={applyColor} w={220} />
-                </Stack>
-              </Popover.Dropdown>
-            </Popover>
-          </RichTextEditor.ControlsGroup>
-          {placeholderOptions.length > 0 && (
-            <RichTextEditor.ControlsGroup>
-              <Select
-                aria-label="Insert placeholder"
-                placeholder="Insert placeholder"
-                data={placeholderOptions}
-                value={selectedPlaceholder}
-                disabled={disabled}
-                searchable
-                clearable
-                nothingFoundMessage="No placeholders"
-                maxDropdownHeight={280}
-                w={compact ? 180 : 260}
-                size="xs"
-                onChange={insertPlaceholder}
-              />
-            </RichTextEditor.ControlsGroup>
-          )}
-          {variables.length > 0 && (
-            <RichTextEditor.ControlsGroup>
-              <Popover position="bottom-start" shadow="md" withinPortal disabled={disabled}>
-                <Popover.Target>
-                  <RichTextEditor.Control disabled={disabled} aria-label="Insert variable" title="Insert variable">
-                    <IconBraces size={16} />
-                  </RichTextEditor.Control>
-                </Popover.Target>
-                <Popover.Dropdown>
-                  <Select
-                    aria-label="Insert variable"
-                    placeholder="Insert variable"
-                    data={variableSelectData(variables)}
-                    value={selectedVariable}
-                    disabled={disabled}
-                    searchable
-                    clearable
-                    nothingFoundMessage="No variables"
-                    maxDropdownHeight={280}
-                    w={260}
-                    size="xs"
-                    onChange={insertVariable}
-                  />
-                </Popover.Dropdown>
-              </Popover>
-            </RichTextEditor.ControlsGroup>
-          )}
-        </RichTextEditor.Toolbar>
-        <RichTextEditor.Content />
-      </RichTextEditor>
-      {variables.length > 0 && <Text size="xs" c="dimmed" mt={4}>Variables are resolved at runtime</Text>}
-    </Box>
+    <div className="variableField">
+      <TextInput label={label} description={description} error={error} value={text} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)} />
+      {!disabled && (variables.length > 0 || onPlain) && (
+        <Menu position="bottom-end" withinPortal>
+          <Menu.Target><button type="button" className="variableButton textButton" title="Insert a variable" aria-label={`Insert a variable into ${label}`}><IconBraces size={15} /></button></Menu.Target>
+          <Menu.Dropdown mah={320} style={{ overflowY: 'auto' }}>
+            {onPlain && <><Menu.Item onClick={() => { onChange(''); onPlain(); }}>Use a fixed value</Menu.Item><Menu.Divider /></>}
+            {variableSelectData(variables).map((variable) => <Menu.Item key={variable.value} onClick={() => onChange(text + variable.value)}>{variable.label}</Menu.Item>)}
+          </Menu.Dropdown>
+        </Menu>
+      )}
+    </div>
   );
 }
-
-function NumberExpressionField({ label, value, description, error, placeholder, disabled, variables, onChange }: { label: string; value: unknown; description?: string; error?: string; placeholder?: string; disabled: boolean; variables: VariableOption[]; onChange: (value: unknown) => void }) {
-  const variableValue = typeof value === 'string' && (value.includes('%') || Number.isNaN(Number(value)));
-  const [expressionMode, setExpressionMode] = useState(variableValue);
-  if (expressionMode) {
-    return (
-      <Stack gap={4}>
-        <TextInput label={label} description={description} error={error} value={value == null ? '' : String(value)} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)} />
-        <Group gap="xs">
-          <VariableInsertSelect variables={variables} disabled={disabled} onInsert={(token) => onChange(`${value == null ? '' : String(value)}${token}`)} />
-          <Button size="compact-xs" variant="subtle" disabled={disabled} onClick={() => setExpressionMode(false)}>Use number</Button>
-        </Group>
-        {variables.length > 0 && <Text size="xs" c="dimmed">Variables are resolved at runtime</Text>}
-      </Stack>
-    );
-  }
-  return (
-    <Stack gap={4}>
-      <NumberInput label={label} description={description} error={error} value={value == null || value === '' ? '' : Number(value)} placeholder={placeholder} disabled={disabled} onChange={(next) => onChange(next === '' ? undefined : Number(next))} />
-      {variables.length > 0 && <Button size="compact-xs" variant="subtle" disabled={disabled} onClick={() => setExpressionMode(true)}>Use variable/expression</Button>}
-    </Stack>
-  );
-}
-
-function StringExpressionField({ label, value, description, error, disabled, variables, onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; variables: VariableOption[]; onChange: (value: unknown) => void }) {
-  const current = value == null ? '' : String(value);
-  return (
-    <Stack gap={4}>
-      <TextInput label={label} description={description} error={error} value={current} disabled={disabled} onChange={(event) => onChange(parseScalar(event.currentTarget.value))} />
-      <VariableInsertSelect variables={variables} disabled={disabled} onInsert={(token) => onChange(`${current}${token}`)} />
-    </Stack>
-  );
-}
-
-function BooleanExpressionField({ label, value, description, error, disabled, variables, onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; variables: VariableOption[]; onChange: (value: unknown) => void }) {
-  const expressionValue = typeof value === 'string' && value.includes('%');
-  const [expressionMode, setExpressionMode] = useState(expressionValue);
-  if (expressionMode) {
-    return (
-      <Stack gap={4}>
-        <TextInput label={label} description={description} error={error} value={value == null ? '' : String(value)} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)} />
-        <Group gap="xs">
-          <VariableInsertSelect variables={variables} disabled={disabled} onInsert={(token) => onChange(`${value == null ? '' : String(value)}${token}`)} />
-          <Button size="compact-xs" variant="subtle" disabled={disabled} onClick={() => setExpressionMode(false)}>Use toggle</Button>
-        </Group>
-      </Stack>
-    );
-  }
-  return (
-    <Stack gap={4}>
-      <Checkbox label={label} description={description} error={error} checked={Boolean(value)} disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />
-      {variables.length > 0 && <Button size="compact-xs" variant="subtle" disabled={disabled} onClick={() => setExpressionMode(true)}>Use variable/expression</Button>}
-    </Stack>
-  );
-}
-
-function VariableInsertSelect({ variables, disabled, onInsert }: { variables: VariableOption[]; disabled: boolean; onInsert: (token: string) => void }) {
-  const [selected, setSelected] = useState<string | null>(null);
-  if (variables.length === 0) return null;
-  return (
-    <Select
-      placeholder="Insert variable"
-      data={variableSelectData(variables)}
-      value={selected}
-      disabled={disabled}
-      searchable
-      clearable
-      nothingFoundMessage="No variables"
-      size="xs"
-      w={220}
-      onChange={(next) => {
-        if (next) onInsert(next);
-        setSelected(null);
-      }}
-    />
-  );
-}
-
-function variableSelectData(variables: VariableOption[]) {
-  const byToken = new Map<string, { value: string; label: string }>();
-  for (const variable of variables) {
-    const token = variableToken(variable);
-    if (byToken.has(token)) continue;
-    const source = variable.source ? ` (${variable.source})` : '';
-    byToken.set(token, { value: token, label: `${token}${source}` });
-  }
-  return Array.from(byToken.values());
-}
-
-function normalizePlaceholderTokens(value: string) {
-  const tokens = value
-    .split(/[\r\n]+/)
-    .map((part) => part.trim())
-    .filter(Boolean);
-  return tokens.length > 0 ? tokens : [value.trim()].filter(Boolean);
-}
-
-const MINI_MESSAGE_SWATCHES = [
-  { label: 'White', value: '#ffffff' },
-  { label: 'Gray', value: '#aaaaaa' },
-  { label: 'Dark gray', value: '#555555' },
-  { label: 'Green', value: '#55ff55' },
-  { label: 'Aqua', value: '#55ffff' },
-  { label: 'Yellow', value: '#ffff55' },
-  { label: 'Gold', value: '#ffaa00' },
-  { label: 'Red', value: '#ff5555' },
-  { label: 'Light purple', value: '#ff55ff' }
-];
 
 function isCompactMiniMessageLabel(label: string) {
   const lower = label.toLowerCase();
@@ -520,48 +198,4 @@ function uniqueAssetOptions(options: AssetOption[]) {
 function listValue(value: unknown): string[] {
   if (Array.isArray(value)) return value.map(String).map((part) => part.trim()).filter(Boolean);
   return String(value ?? '').split(',').map((part) => part.trim()).filter(Boolean);
-}
-
-function coordinateParts(value: unknown) {
-  const text = value == null ? '0' : String(value);
-  const relative = text.startsWith('~');
-  return { relative, value: Number((relative ? text.slice(1) : text) || 0) };
-}
-
-function serializeCoordinate(parts: { relative: boolean; value: number }) {
-  return parts.relative ? `~${parts.value}` : parts.value;
-}
-
-function parseTranslatable(value: unknown) {
-  if (isPlainObject(value)) {
-    return { en: String(value.en ?? ''), de: String(value.de ?? ''), raw: '' };
-  }
-  const text = value == null ? '' : String(value);
-  const result = { en: '', de: '', raw: '' };
-  if (!text.includes('=') && text.includes('.')) return { ...result, raw: text };
-  for (const part of text.split(';')) {
-    const [locale, ...rest] = part.trim().split('=');
-    if (locale === 'en' || locale === 'de') result[locale] = rest.join('=').trim();
-    else if (part.trim()) result.raw = part.trim();
-  }
-  if (!result.en && !result.de && text && !result.raw) result.en = text;
-  return result;
-}
-
-function serializeTranslatable(value: { en: string; de: string; raw?: string }) {
-  const parts = [];
-  if (value.en) parts.push(`en=${value.en}`);
-  if (value.de) parts.push(`de=${value.de}`);
-  return parts.length > 0 ? parts.join('; ') : value.raw || '';
-}
-
-function parseScalar(text: string): unknown {
-  if (text === 'true') return true;
-  if (text === 'false') return false;
-  if (text.trim() !== '' && !Number.isNaN(Number(text))) return Number(text);
-  return text;
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
 }

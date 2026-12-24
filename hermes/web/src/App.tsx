@@ -6,16 +6,14 @@ import {
   Badge,
   Box,
   Button,
-  Checkbox,
   Code,
-  Collapse,
   Divider,
   Group,
+  Kbd,
   Loader,
   MantineProvider,
   Modal,
   Paper,
-  PasswordInput,
   Select,
   Stack,
   Text,
@@ -27,7 +25,6 @@ import {
   IconArrowForwardUp,
   IconKeyboard,
   IconPlus,
-  IconReload,
   IconSearch,
   IconUsers
 } from '@tabler/icons-react';
@@ -61,7 +58,6 @@ import { NamedLocationsWorkspace } from './components/locations/NamedLocationsWo
 import { BalanceWorkspace } from './components/balance/BalanceWorkspace';
 import { ReviewQueueModal, type ReviewQueue } from './components/review/ReviewQueueModal';
 import { VisualWorkspace } from './components/qxl/VisualWorkspace';
-import { TimedDefenseWizard } from './components/events/TimedDefenseWizard';
 import { patchYaml } from './model/yamlPatch';
 import {
   STATE_COLORS,
@@ -88,33 +84,19 @@ import {
 import { ConflictModal, type OpenConflict } from './components/drafts/ConflictModal';
 import { DiscardModal } from './components/drafts/DiscardModal';
 import { PublishModal } from './components/drafts/PublishModal';
+import { GitModal, type GitStatus } from './components/layout/GitModal';
+import { NewContentDialog, type CopySource } from './components/layout/NewContentDialog';
+import { QuickOpen } from './components/layout/QuickOpen';
+import { UsersModal } from './components/layout/UsersModal';
 import { ShortcutHelp, useShortcuts } from './components/layout/shortcuts';
 import { Toasts, useToasts } from './components/layout/Toasts';
 import { createNames } from './model/describe';
-import { starterYaml } from './model/starters';
+import { folderOf, rememberFile, withNames, type IndexEntry } from './model/contentIndex';
 import { copiedStep, copyStep, pasteStep } from './model/stepClipboard';
 import { useHistory } from './model/useHistory';
 
 const EMPTY_ASSETS: AssetCatalog = { quests: [], events: [], items: [], blocks: [], mobs: [], dialogues: [], hecateClasses: [], hecateTraitlines: [], spellbookSpells: [], spellbookTraits: [], spellbookEffects: [], entityTypes: [], worlds: [], namedLocations: [], materials: [], attributes: [] };
 
-type GitDirtyFile = { path: string; livePath?: string; deleted?: boolean; updatedAt?: string };
-type GitStatus = {
-  enabled: boolean;
-  configured: boolean;
-  repoUrl: string;
-  branch: string;
-  authorName: string;
-  authorEmail: string;
-  clonePath: string;
-  dirtyFiles: GitDirtyFile[];
-  lastPushAt?: string;
-  lastCommit?: string;
-  lastPullAt?: string;
-  lastPullCommit?: string;
-  lastError?: string;
-  errors?: CheckMessage[];
-  warnings?: CheckMessage[];
-};
 type ValidationResponse = { valid: boolean; errors: CheckMessage[]; warnings?: CheckMessage[]; usedBy?: UsedBy[] };
 /** Content that the server compiles as a whole, so that a check finds broken references and logic mistakes. */
 const COMPILED_TYPES = ['quests', 'events', 'interactions', 'macros', 'dialogues', 'respawns', 'explorables', 'explorationSets', 'globalObjectives', 'periodicQuests', 'worldPoints'];
@@ -146,6 +128,14 @@ const scopedMessages = (messages: CheckMessage[], type: string, path: string) =>
   location: message.location && message.location !== 'draft' ? message.location : path
 }));
 
+type View = 'dashboard' | 'content' | 'locations' | 'balance' | 'server';
+const PAGES: Array<[View, string]> = [['dashboard', 'Overview'], ['content', 'Content'], ['locations', 'Locations'], ['balance', 'Balance'], ['server', 'Server']];
+
+function viewOf({ view, type, path }: { view: string; type: string; path: string }): View {
+  if (view === 'server' || view === 'locations' || view === 'balance') return view;
+  return type || path ? 'content' : 'dashboard';
+}
+
 export default function App() {
   const initialRoute = useMemo(readRouteFromUrl, []);
   const [me, setMe] = useState<WebUser | null>(null);
@@ -153,7 +143,7 @@ export default function App() {
   const [types, setTypes] = useState<ContentType[]>([]);
   const [items, setItems] = useState<ContentItem[]>([]);
   const [catalog, setCatalog] = useState<Catalog>({ actions: [], conditions: [], objectives: [] });
-  const [assets, setAssets] = useState<AssetCatalog>(EMPTY_ASSETS);
+  const [loadedAssets, setAssets] = useState<AssetCatalog>(EMPTY_ASSETS);
   const [selectedType, setSelectedType] = useState(initialRoute.type || 'quests');
   const [selectedPath, setSelectedPath] = useState(initialRoute.path || '');
   const [buffers, setBuffers] = useState<Record<string, EditBuffer>>({});
@@ -166,6 +156,9 @@ export default function App() {
   const [messages, setMessages] = useState<CheckMessage[]>([]);
   const [sourceJump, setSourceJump] = useState<{ line: number; column?: number }>();
   const [newOpen, setNewOpen] = useState(false);
+  const [copyOf, setCopyOf] = useState<CopySource | null>(null);
+  const [quickOpen, setQuickOpen] = useState(false);
+  const [index, setIndex] = useState<IndexEntry[]>([]);
   const [users, setUsers] = useState<WebUser[]>([]);
   const [chosen, setSelection] = useState<Selection>({ kind: 'root' });
   const [asideTab, setAsideTab] = useState<PanelTab>('edit');
@@ -174,10 +167,7 @@ export default function App() {
   const [moveTarget, setMoveTarget] = useState<ContentItem | null>(null);
   const [movePath, setMovePath] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<ContentItem | null>(null);
-  const [dashboardOpen, setDashboardOpen] = useState(!initialRoute.view && !initialRoute.type && !initialRoute.path);
-  const [serverOpen, setServerOpen] = useState(initialRoute.view === 'server');
-  const [locationsOpen, setLocationsOpen] = useState(initialRoute.view === 'locations');
-  const [balanceOpen, setBalanceOpen] = useState(initialRoute.view === 'balance');
+  const [view, setView] = useState<View>(() => viewOf(initialRoute));
   // True from the moment a file or content type is requested until its data is on screen.
   const [contentLoading, setContentLoading] = useState(Boolean(initialRoute.type || initialRoute.path));
   const [mobilePane, setMobilePane] = useState<'files' | 'editor' | 'inspector'>('editor');
@@ -188,9 +178,9 @@ export default function App() {
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewQueue, setReviewQueue] = useState<ReviewQueue | null>(null);
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
+  const assets = useMemo(() => withNames(loadedAssets, index), [loadedAssets, index]);
   const contentNavigation = useRef(0);
   const daedalusUploadInput = useRef<HTMLInputElement | null>(null);
-  const view = serverOpen ? 'server' : locationsOpen ? 'locations' : balanceOpen ? 'balance' : dashboardOpen ? 'dashboard' : 'content';
   const canEdit = me?.role === 'EDITOR' || me?.role === 'ADMIN';
   const isAuthor = me?.role === 'AUTHOR';
   const canAuthorType = isAuthor && Boolean(reviewQueue?.settings.types.includes(selectedType));
@@ -275,6 +265,7 @@ export default function App() {
       setAuthError(error instanceof Error ? error.message : 'Not authenticated');
       return;
     }
+    void api<IndexEntry[]>('/api/content/index').then(setIndex).catch(() => undefined);
     const bootMessages: Array<{ title?: string; message: string; location?: string }> = [];
     try {
       setTypes(await api<ContentType[]>('/api/content/types'));
@@ -390,6 +381,7 @@ export default function App() {
       return;
     }
     const show = (buffer: EditBuffer) => {
+      rememberFile(type, path);
       setSelectedType(type);
       setSelectedPath(path);
       setMessages(buffer.messages);
@@ -433,25 +425,19 @@ export default function App() {
       ++contentNavigation.current;
       setContentLoading(false);
     }
-  }, [me, selectedType, dashboardOpen, serverOpen, locationsOpen, balanceOpen]);
+  }, [me, selectedType, view]);
   useEffect(() => {
     if (!me) return;
     const onPopState = () => {
       const route = readRouteFromUrl();
       if (!route.type && !route.path) {
-        setServerOpen(route.view === 'server');
-        setLocationsOpen(route.view === 'locations');
-        setBalanceOpen(route.view === 'balance');
-        setDashboardOpen(!route.view);
+        setView(viewOf(route));
         setSelectedPath('');
         setSelection({ kind: 'root' });
         return;
       }
       const nextType = route.type || 'quests';
-      setServerOpen(false);
-      setLocationsOpen(false);
-      setBalanceOpen(false);
-      setDashboardOpen(false);
+      setView('content');
       if (nextType !== selectedType) {
         setItems([]);
       }
@@ -470,7 +456,10 @@ export default function App() {
   const doc = useMemo(() => parseQxlDocument(yaml, selectedType, catalog), [yaml, selectedType, catalog]);
   // An undo or an edit of the YAML can remove what was selected.
   const selection = useMemo(() => selectionExists(doc, chosen) ? chosen : { kind: 'root' } as const, [doc, chosen]);
-  const filteredItems = listedItems.filter((item) => `${item.id} ${item.path}`.toLowerCase().includes(search.toLowerCase()));
+  const filteredItems = useMemo(() => {
+    const words = search.toLowerCase().split(/\s+/).filter(Boolean);
+    return listedItems.filter((item) => words.every((word) => `${item.name ?? ''} ${item.id} ${item.path}`.toLowerCase().includes(word)));
+  }, [listedItems, search]);
   const editableVisual = GRAPH_TYPES.includes(selectedType) && !doc.parseError;
   const structuredContent = !GRAPH_TYPES.includes(selectedType);
   const selectedItem = listedItems.find((item) => item.path === selectedPath);
@@ -927,10 +916,7 @@ export default function App() {
     ++contentNavigation.current;
     setContentLoading(true);
     setItems([]);
-    setServerOpen(false);
-    setLocationsOpen(false);
-    setBalanceOpen(false);
-    setDashboardOpen(false);
+    setView('content');
     setSelectedPath('');
     setSelectedType(type);
     setSelection({ kind: 'root' });
@@ -941,47 +927,52 @@ export default function App() {
     if (reload) await loadItems(type);
   };
 
-  const openDashboard = () => {
-    void refreshTypes();
-    setServerOpen(false);
-    setLocationsOpen(false);
-    setBalanceOpen(false);
-    setDashboardOpen(true);
+  const openPage = (page: Exclude<View, 'content'>) => {
+    if (page === 'dashboard') void refreshTypes();
+    setView(page);
     setSelectedPath('');
     setSelection({ kind: 'root' });
-    writeRouteToUrl('', '', false);
+    writeRouteToUrl('', '', false, page === 'dashboard' ? '' : page);
   };
 
-  const openServer = () => {
-    setServerOpen(true);
-    setLocationsOpen(false);
-    setBalanceOpen(false);
-    setDashboardOpen(false);
-    setSelectedPath('');
+  /** Opens a file from any page. */
+  const openFile = async (type: string, path: string) => {
+    try {
+      if (view === 'content') {
+        await openItem(type, path);
+        return;
+      }
+      // The effect on the view loads the list and then the file that the address names.
+      writeRouteToUrl(type, path, false);
+      setSelectedType(type);
+      setSelectedPath(path);
+      setView('content');
+    } catch (error) {
+      showToast(`Could not open ${path}: ${errorText(error)}`, 'error');
+    }
+  };
+
+  const createFile = (path: string, content: string, next?: string) => {
+    setNewOpen(false);
+    putBuffer(newBuffer(selectedType, path, content));
+    setSelectedPath(path);
+    setMessages([]);
     setSelection({ kind: 'root' });
-    writeRouteToUrl('', '', false, 'server');
+    writeRouteToUrl(selectedType, path, false);
+    showToast(next ?? 'Created. Players see it after you publish it.');
   };
 
-  const openLocations = () => {
-    setServerOpen(false);
-    setLocationsOpen(true);
-    setBalanceOpen(false);
-    setDashboardOpen(false);
-    setSelectedPath('');
-    setSelection({ kind: 'root' });
-    writeRouteToUrl('', '', false, 'locations');
+  const beginCopy = async (item: ContentItem) => {
+    try {
+      const { yaml: source } = await loadSecondaryContent(selectedType, item.path);
+      setCopyOf({ item, yaml: source });
+      setNewOpen(true);
+    } catch (error) {
+      showToast(`Could not read ${item.id}: ${errorText(error)}`, 'error');
+    }
   };
 
-  const openBalance = () => {
-    setServerOpen(false);
-    setLocationsOpen(false);
-    setBalanceOpen(true);
-    setDashboardOpen(false);
-    setSelectedPath('');
-    setSelection({ kind: 'root' });
-    writeRouteToUrl('', '', false, 'balance');
-  };
-
+  useShortcuts({ 'mod+k': () => setQuickOpen(true) }, Boolean(me));
   useShortcuts({
     'mod+s': () => void saveDraft(),
     'mod+enter': canEdit ? openPublish : undefined,
@@ -1013,16 +1004,17 @@ export default function App() {
         <AppShell.Header className="topbar">
           <Group h="100%" px="md" gap={0} justify="space-between">
             <Group gap="md" h={53} wrap="nowrap">
-              <button type="button" className="brandButton" aria-label="Erethon overview" onClick={openDashboard}>
+              <button type="button" className="brandButton" aria-label="Erethon overview" onClick={() => openPage('dashboard')}>
                 <img src="https://erethon.de/favicon_32.png" alt="" className="brandIcon" />
                 <span>Erethon</span>
               </button>
               <nav className="topNav" aria-label="Main">
-                {([['dashboard', 'Overview', openDashboard], ['content', 'Content', () => void openContentType(selectedType)], ['locations', 'Locations', openLocations], ['balance', 'Balance', openBalance], ['server', 'Server', openServer]] as const).map(([id, label, open]) => (
-                  <button key={id} type="button" className="topNavLink" aria-current={view === id ? 'page' : undefined} onClick={() => { if (view !== id) open(); }}>{label}</button>
+                {PAGES.map(([id, label]) => (
+                  <button key={id} type="button" className="topNavLink" aria-current={view === id ? 'page' : undefined} onClick={() => { if (view === id) return; if (id === 'content') void openContentType(selectedType); else openPage(id); }}>{label}</button>
                 ))}
               </nav>
             </Group>
+            <Button className="searchButton" size="xs" variant="default" leftSection={<IconSearch size={14} />} rightSection={<Kbd size="xs">Ctrl K</Kbd>} onClick={() => setQuickOpen(true)}>Search</Button>
             {view === 'content' && <Group gap={6} wrap="nowrap" className="headerActions">
               <Button size="xs" hiddenFrom="md" variant={mobilePane === 'files' ? 'light' : 'subtle'} onClick={() => setMobilePane(mobilePane === 'files' ? 'editor' : 'files')}>Files</Button>
               {!structuredContent && <Button size="xs" hiddenFrom="md" variant={mobilePane === 'inspector' ? 'light' : 'subtle'} onClick={() => setMobilePane(mobilePane === 'inspector' ? 'editor' : 'inspector')}>Edit</Button>}
@@ -1049,11 +1041,15 @@ export default function App() {
           <Stack gap="xs" p="sm">
             <Select aria-label="Content type" searchable allowDeselect={false} maxDropdownHeight={480} value={selectedType} onChange={(value) => { void openContentType(value || 'quests'); }} data={typeOptions(types)} />
             <TextInput leftSection={<IconSearch size={16} />} aria-label="Search files" placeholder={items.length ? `Search ${items.length} ${items.length === 1 ? 'file' : 'files'}` : 'Search files'} value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
-            <Button variant="light" leftSection={<IconPlus size={16} />} disabled={!canEdit && !canAuthorType} onClick={() => isDaedalus ? daedalusUploadInput.current?.click() : setNewOpen(true)}>{isDaedalus ? 'Upload model' : 'New content'}</Button>
+            <Button variant="light" leftSection={<IconPlus size={16} />} disabled={!canEdit && !canAuthorType} onClick={() => isDaedalus ? daedalusUploadInput.current?.click() : (setCopyOf(null), setNewOpen(true))}>{isDaedalus ? 'Upload model' : 'New content'}</Button>
             {isDaedalus && <input ref={daedalusUploadInput} hidden type="file" accept=".bbmodel" onChange={(event) => void uploadDaedalusModel(event.currentTarget.files?.[0] || null)} />}
           </Stack>
           <Divider />
           <ContentList
+            type={selectedType}
+            searching={Boolean(search.trim())}
+            canCreate={!isDaedalus && (canEdit || canAuthorType)}
+            onCopy={(item) => void beginCopy(item)}
             items={filteredItems}
             selectedPath={selectedPath}
             canManageFiles={canManageFiles}
@@ -1067,14 +1063,14 @@ export default function App() {
         </AppShell.Navbar>}
 
         <AppShell.Main className="workspace">
-          {serverOpen
+          {view === 'server'
             ? <ServerControlPage />
-            : locationsOpen
+            : view === 'locations'
             ? <NamedLocationsWorkspace canEdit={canEdit} worlds={assets.worlds} />
-            : balanceOpen
+            : view === 'balance'
             ? <BalanceWorkspace canEdit={canEdit} contentAccess={{ load: loadSecondaryContent, update: updateSecondaryContent }} overlays={changedBuffers.map(({ type, path, yaml, baseYaml }) => ({ type, path, yaml, baseYaml }))} />
-            : dashboardOpen
-            ? <Dashboard types={types} onOpenType={openContentType} drafts={drafts} onOpenDraft={(draft) => { setDashboardOpen(false); setSelectedType(draft.type); setSelectedPath(draft.path); writeRouteToUrl(draft.type, draft.path, false); }} onOpenServer={openServer} />
+            : view === 'dashboard'
+            ? <Dashboard types={types} onOpenType={openContentType} drafts={drafts} index={index} onOpenFile={openFile} onOpenServer={() => openPage('server')} />
             : <div className="contentStage" aria-busy={contentLoading}>
                 {contentLoading && <div className={`contentLoading ${yaml ? 'quick' : ''}`} role="status" aria-label="Loading content"><Loader size="sm" /></div>}
                 {teammateDraft && currentBuffer && <div className="draftNotice" role="status">
@@ -1101,27 +1097,16 @@ export default function App() {
         {view === 'content' && !structuredContent && <AppShell.Aside className="inspector">
           {contentLoading && <div className={`contentLoading ${yaml ? 'quick' : ''}`} />}
           <SidePanel tab={asideTab} onTab={setAsideTab} problems={currentMessages}
-            edit={editableVisual && <EditPanel doc={doc} contentId={contentId} selection={selection} catalog={catalog} names={names} issues={issues} disabled={!canEdit} assets={assets} onMutate={mutateDoc} onSelect={setSelection} />}
+            edit={editableVisual && <EditPanel key={selectedPath} doc={doc} contentId={contentId} selection={selection} catalog={catalog} names={names} issues={issues} disabled={!canEdit} assets={assets} onMutate={mutateDoc} onSelect={setSelection} />}
             checked={<ProblemList messages={currentMessages} checked={Boolean(currentBuffer?.check)} onNavigate={(message) => void goToCheck(message)} />}
             connections={<ConnectionList doc={doc} catalog={catalog} names={names} usedBy={currentBuffer?.usedBy ?? []} path={`${selectedType}/${selectedPath}`} types={types} onOpenId={(type, id) => void openById(type, id)} onOpenPath={(type, path) => void openItem(type, path)} />} />
         </AppShell.Aside>}
         <ShortcutHelp opened={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
         <ReviewQueueModal opened={reviewOpen} onClose={() => setReviewOpen(false)} canReview={canEdit} onChanged={(queue) => { setReviewQueue(queue); void refreshItems(selectedType); }} />
-        <NewContentModal opened={newOpen} onClose={() => setNewOpen(false)} selectedType={selectedType} assets={assets}
-          existingEvents={selectedType === 'events'
-            ? [...items.filter((item) => item.type === 'events').map((item) => item.id),
-              ...Object.values(buffers).filter((buffer) => buffer.type === 'events').map((buffer) => eventIdFromPath(buffer.path))]
-            : []}
-          onCreate={(path, generatedYaml) => {
-          const contentPath = normalizeNewContentPath(selectedType, path);
-          const nextYaml = generatedYaml ?? starterYaml(selectedType, contentPath, catalog);
-          setNewOpen(false);
-          putBuffer(newBuffer(selectedType, contentPath, nextYaml));
-          setSelectedPath(contentPath);
-          setMessages([]);
-          setSelection({ kind: 'root' });
-          writeRouteToUrl(selectedType, contentPath, false);
-        }} />
+        <QuickOpen opened={quickOpen} onClose={() => setQuickOpen(false)} index={index} types={types} onIndex={setIndex} onOpenFile={(type, path) => void openFile(type, path)} onOpenType={(type) => void openContentType(type)}
+          pages={PAGES.filter(([id]) => id !== 'content').map(([id, label]) => ({ label, open: () => openPage(id as Exclude<View, 'content'>) }))} />
+        <NewContentDialog opened={newOpen} onClose={() => setNewOpen(false)} type={selectedType} typeLabel={types.find((type) => type.id === selectedType)?.label ?? 'content'} folder={folderOf(selectedPath)}
+          items={listedItems} copyOf={copyOf} assets={assets} catalog={catalog} onCreate={createFile} />
         <PublishModal
           opened={publishOpen}
           onClose={() => setPublishOpen(false)}
@@ -1162,7 +1147,7 @@ export default function App() {
             </Group>
           </Stack>
         </Modal>
-        <GitExportModal
+        <GitModal
           opened={gitOpen}
           onClose={() => setGitOpen(false)}
           me={me}
@@ -1199,7 +1184,7 @@ export default function App() {
           }}
         />
         {me.role === 'ADMIN' && (
-          <UserManagementModal
+          <UsersModal
             opened={usersOpen}
             onClose={() => setUsersOpen(false)}
             users={users}
@@ -1215,257 +1200,6 @@ export default function App() {
 
 function eventIdFromPath(path: string) {
   return path.split(/[\\/]/).at(-1)?.replace(/\.ya?ml$/i, '') ?? '';
-}
-
-function NewContentModal({ opened, onClose, selectedType, assets, existingEvents, onCreate }: {
-  opened: boolean; onClose: () => void; selectedType: string; assets: AssetCatalog; existingEvents: string[];
-  onCreate: (path: string, generatedYaml?: string) => void;
-}) {
-  const [path, setPath] = useState('');
-  const [template, setTemplate] = useState('blank');
-  const isEvent = selectedType === 'events';
-  const timedDefense = isEvent && template === 'defense';
-  const normalizedPath = path.trim() ? normalizeNewContentPath(selectedType, path) : '';
-  const eventId = eventIdFromPath(normalizedPath);
-  const pathError = isEvent && normalizedPath && !/^(?:[A-Za-z0-9_-]+\/)*[A-Za-z0-9_-]+\.ya?ml$/i.test(normalizedPath)
-    ? 'Use letters, numbers, underscores or hyphens, with optional folders.'
-    : isEvent && eventId && existingEvents.some((id) => id.toLowerCase() === eventId.toLowerCase())
-      ? 'An event with this ID already exists.' : undefined;
-  return (
-    <Modal opened={opened} onClose={onClose} title={isEvent ? 'New event' : 'New content'} size={timedDefense ? 'xl' : 'md'}>
-      <Stack>
-        {isEvent && <Select label="Start from" data={[{ value: 'blank', label: 'Blank event' },
-          { value: 'defense', label: 'Timed defense' }]} value={template}
-          onChange={(value) => setTemplate(value ?? 'blank')} allowDeselect={false} />}
-        <TextInput label="Path / ID" value={path} onChange={(event) => setPath(event.currentTarget.value)}
-          error={pathError} placeholder={newContentPlaceholder(selectedType)} />
-        {timedDefense
-          ? <TimedDefenseWizard assets={assets} path={normalizedPath} pathError={pathError}
-              onCreate={(yaml) => onCreate(normalizedPath, yaml)} />
-          : <Button onClick={() => onCreate(path)} disabled={!path.trim() || Boolean(pathError)}>Create draft</Button>}
-      </Stack>
-    </Modal>
-  );
-}
-
-function UserManagementModal({ opened, onClose, users, onRefresh, onSetRole }: {
-  opened: boolean;
-  onClose: () => void;
-  users: WebUser[];
-  onRefresh: () => Promise<void>;
-  onSetRole: (playerId: string, role: WebUser['role']) => Promise<void>;
-}) {
-  useEffect(() => {
-    if (opened) void onRefresh();
-  }, [opened]);
-
-  return (
-    <Modal opened={opened} onClose={onClose} title="User roles" size="lg">
-      <Stack>
-        <Group justify="space-between">
-          <Text size="sm" c="dimmed">Assign Hermes web roles for registered players.</Text>
-          <Button size="xs" variant="light" leftSection={<IconReload size={16} />} onClick={() => void onRefresh()}>Refresh users</Button>
-        </Group>
-        <Stack gap="xs" mah={520} style={{ overflow: 'auto' }}>
-          {users.map((user) => (
-            <Paper key={user.playerId} p="sm" withBorder>
-              <Group justify="space-between">
-                <Box>
-                  <Text fw={600}>{user.playerName || user.playerId}</Text>
-                  <Text size="xs" c="dimmed">{user.playerId}</Text>
-                </Box>
-                <Select w={140} value={user.role} data={['NONE', 'VIEWER', 'AUTHOR', 'EDITOR', 'ADMIN']} onChange={(role) => role && void onSetRole(user.playerId, role as WebUser['role'])} />
-              </Group>
-            </Paper>
-          ))}
-          {users.length === 0 && <Text c="dimmed" ta="center" py="xl">No registered web users found.</Text>}
-        </Stack>
-      </Stack>
-    </Modal>
-  );
-}
-
-function GitExportModal({ opened, onClose, me, status, onRefresh, onPush, onPull, onSaveConfig, onClear }: {
-  opened: boolean;
-  onClose: () => void;
-  me: WebUser;
-  status: GitStatus | null;
-  onRefresh: () => Promise<GitStatus | null>;
-  onPush: (commitMessage: string) => Promise<GitStatus>;
-  onPull: () => Promise<GitStatus>;
-  onSaveConfig: (values: Record<string, string>) => Promise<GitStatus>;
-  onClear: () => Promise<GitStatus>;
-}) {
-  const [saving, setSaving] = useState(false);
-  const [pushing, setPushing] = useState(false);
-  const [pulling, setPulling] = useState(false);
-  const [pullConfirmOpen, setPullConfirmOpen] = useState(false);
-  const [commitMessage, setCommitMessage] = useState('');
-  const [form, setForm] = useState<Record<string, string>>({});
-  const [configOpen, setConfigOpen] = useState(false);
-  const canAdmin = me.role === 'ADMIN';
-  const canPush = me.role === 'EDITOR' || me.role === 'ADMIN';
-
-  useEffect(() => {
-    if (!opened || !status) return;
-    setForm({
-      enabled: String(status.enabled),
-      repoUrl: status.repoUrl || '',
-      branch: status.branch || 'dev',
-      token: '',
-      authorName: status.authorName || 'Hermes',
-      authorEmail: status.authorEmail || 'hermes@erethon.de',
-      clonePath: status.clonePath || 'git-export'
-    });
-    if (!commitMessage) {
-      setCommitMessage('Update content');
-    }
-    setConfigOpen(false);
-  }, [opened, status]);
-
-  const save = async () => {
-    setSaving(true);
-    try {
-      const values = { ...form };
-      if (!values.token) {
-        delete values.token;
-      }
-      await onSaveConfig(values);
-    } finally {
-      setSaving(false);
-    }
-  };
-  const push = async () => {
-    setPushing(true);
-    try {
-      await onPush(commitMessage);
-    } finally {
-      setPushing(false);
-    }
-  };
-  const pull = async () => {
-    setPulling(true);
-    try {
-      const result = await onPull();
-      if (!result.errors?.length) {
-        setPullConfirmOpen(false);
-      }
-    } finally {
-      setPulling(false);
-    }
-  };
-
-  return (
-    <Modal opened={opened} onClose={onClose} title="Git integration" size="xl">
-      <Stack>
-        {!status && <Text c="dimmed">Git status is loading.</Text>}
-        {status && (
-          <>
-            <Group gap="xs">
-              <Badge color={status.enabled ? 'green' : 'gray'}>{status.enabled ? 'enabled' : 'disabled'}</Badge>
-              <Badge color={status.configured ? 'green' : 'yellow'}>{status.configured ? 'configured' : 'not configured'}</Badge>
-              <Badge variant="outline">{status.branch || 'no branch'}</Badge>
-              <Badge variant="outline">{status.dirtyFiles?.length || 0} changed</Badge>
-            </Group>
-            <Paper p="sm" withBorder>
-              <Stack gap={4}>
-                <Text size="sm"><b>Repository:</b> {status.repoUrl || 'Not configured'}</Text>
-                <Text size="sm"><b>Clone:</b> {status.clonePath || 'git-export'}</Text>
-                <Text size="sm"><b>Last push:</b> {status.lastPushAt || 'Never'}</Text>
-                <Text size="sm"><b>Last commit:</b> {status.lastCommit || '-'}</Text>
-                <Text size="sm"><b>Last pull:</b> {status.lastPullAt || 'Never'}</Text>
-                <Text size="sm"><b>Last pulled commit:</b> {status.lastPullCommit || '-'}</Text>
-                {status.lastError && <Text size="sm" c="red"><b>Last error:</b> {status.lastError}</Text>}
-              </Stack>
-            </Paper>
-            <Paper p="sm" withBorder>
-              {canPush && (
-                <TextInput
-                  label="Commit message"
-                  description="Hermes appends: - Hermes Content Update <timestamp>"
-                  value={commitMessage}
-                  onChange={(event) => setCommitMessage(event.currentTarget.value)}
-                  mb="sm"
-                />
-              )}
-              <Group justify="space-between" mb="xs">
-                <Text fw={700}>Changed files</Text>
-                <Group gap="xs">
-                  <Button size="xs" variant="light" onClick={() => void onRefresh()}>Refresh status</Button>
-                  {canAdmin && <Button size="xs" variant="subtle" color="red" disabled={!status.dirtyFiles?.length} onClick={() => void onClear()}>Clear queue</Button>}
-                  {canAdmin && <Button size="xs" variant="light" color="red" disabled={!status.configured} onClick={() => setPullConfirmOpen(true)}>Pull changes from Git</Button>}
-                  <Button size="xs" disabled={!canPush || !status.configured || !status.dirtyFiles?.length} loading={pushing} onClick={push}>Push changes</Button>
-                </Group>
-              </Group>
-              <Stack gap={4} mah={260} style={{ overflow: 'auto' }}>
-                {status.dirtyFiles?.length ? status.dirtyFiles.map((file) => (
-                  <Group key={file.path} justify="space-between" wrap="nowrap">
-                    <Code>{file.path}</Code>
-                    {file.deleted && <Badge color="red">delete</Badge>}
-                  </Group>
-                )) : <Text size="sm" c="dimmed">No changed files are queued.</Text>}
-              </Stack>
-            </Paper>
-            {canAdmin && (
-              <Paper p="sm" withBorder>
-                <Group justify="space-between" mb={configOpen ? 'sm' : 0}>
-                  <Box>
-                    <Text fw={700}>Git configuration</Text>
-                    <Text size="xs" c="dimmed">Admin-only repository and credential settings.</Text>
-                  </Box>
-                  <Button size="xs" variant="light" onClick={() => setConfigOpen((current) => !current)}>{configOpen ? 'Hide' : 'Show'}</Button>
-                </Group>
-                <Collapse in={configOpen}>
-                  <Stack gap="xs">
-                    <Checkbox label="Enable Git integration" checked={form.enabled === 'true'} onChange={(event) => setForm({ ...form, enabled: String(event.currentTarget.checked) })} />
-                    <TextInput label="Repository URL" value={form.repoUrl || ''} onChange={(event) => setForm({ ...form, repoUrl: event.currentTarget.value })} />
-                    <TextInput label="Branch" value={form.branch || ''} onChange={(event) => setForm({ ...form, branch: event.currentTarget.value })} />
-                    <PasswordInput label="Token" description="Leave blank to keep the current token unchanged only if the server config already contains one." value={form.token || ''} onChange={(event) => setForm({ ...form, token: event.currentTarget.value })} />
-                    <Group grow>
-                      <TextInput label="Author name" value={form.authorName || ''} onChange={(event) => setForm({ ...form, authorName: event.currentTarget.value })} />
-                      <TextInput label="Author email" value={form.authorEmail || ''} onChange={(event) => setForm({ ...form, authorEmail: event.currentTarget.value })} />
-                    </Group>
-                    <TextInput label="Clone path" value={form.clonePath || ''} onChange={(event) => setForm({ ...form, clonePath: event.currentTarget.value })} />
-                    <Button variant="light" loading={saving} onClick={save}>Save Git config</Button>
-                  </Stack>
-                </Collapse>
-              </Paper>
-            )}
-            {[...(status.errors || []), ...(status.warnings || [])].map((message, index) => <CheckMessageCard key={index} message={message} />)}
-            <Modal opened={pullConfirmOpen} onClose={() => !pulling && setPullConfirmOpen(false)} title="Hard reset server content from Git" centered>
-              <Stack>
-                <Text>This permanently replaces all Hermes-managed server content with <Code>{status.branch}</Code> from Git.</Text>
-                <Text size="sm" c="red">Local published changes, queued Git changes, open editor buffers, deleted or untracked managed files, and Hermes drafts will be discarded. This cannot be undone from Hermes.</Text>
-                <Group justify="flex-end">
-                  <Button variant="subtle" disabled={pulling} onClick={() => setPullConfirmOpen(false)}>Cancel</Button>
-                  <Button color="red" loading={pulling} onClick={() => void pull()}>Hard reset from Git</Button>
-                </Group>
-              </Stack>
-            </Modal>
-          </>
-        )}
-      </Stack>
-    </Modal>
-  );
-}
-
-function normalizeNewContentPath(type: string, path: string) {
-  const trimmed = path.trim();
-  if (type === 'hephaestusJobs') return `jobs.yml#${trimmed.replace(/\.ya?ml$/i, '').replace(/^.*#/, '')}`;
-  if (type === 'hephaestusVanillaRecipes') return `vanilla_recipes.yml#${trimmed.replace(/\.ya?ml$/i, '').replace(/^.*#/, '')}`;
-  if (type === 'hephaestusJobRecipes') {
-    if (trimmed.includes('#')) return trimmed;
-    return `recipes.yml#${trimmed.replace(/\.ya?ml$/i, '')}`;
-  }
-  return trimmed.endsWith('.yml') || trimmed.endsWith('.yaml') ? trimmed : `${trimmed}.yml`;
-}
-
-function newContentPlaceholder(type: string) {
-  if (type === 'hephaestusJobs') return 'blacksmith';
-  if (type === 'hephaestusVanillaRecipes') return 'custom_sword';
-  if (type === 'hephaestusJobRecipes') return 'weapons/smithing.yml#iron_blade';
-  if (type === 'hephaestusShops') return 'general_shop';
-  return `${type}/example`;
 }
 
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);

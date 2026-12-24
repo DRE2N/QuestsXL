@@ -1,3 +1,4 @@
+import { PlainTranslationField } from '../fields/TranslationField';
 import { useMemo, useState } from 'react';
 import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Tabs, Text, Title, TextInput } from '@mantine/core';
 import { parseDocument } from 'yaml';
@@ -100,11 +101,9 @@ export function FactionsChartersWorkspace({ selectedPath, yaml, disabled, onYaml
                   <Paper p="md" withBorder className="slotBox">
                     <Stack gap="sm">
                       <SimpleGrid cols={{ base: 1, md: 3 }}>
-                        <TextInput label="Name (English)" value={String(entry.name?.en ?? '')} disabled={disabled} onChange={(event) => setIn(['charters', current, 'name', 'en'], event.currentTarget.value)} />
-                        <TextInput label="Name (German)" value={String(entry.name?.de ?? '')} disabled={disabled} onChange={(event) => setIn(['charters', current, 'name', 'de'], event.currentTarget.value)} />
+                        <PlainTranslationField label="Name" value={entry?.name} disabled={disabled} onChange={(language, text) => setIn(['charters', current, 'name', language], text)} />
                         <TextInput label="Icon (Minecraft material)" value={String(entry.icon ?? 'PAPER')} disabled={disabled} onChange={(event) => setIn(['charters', current, 'icon'], event.currentTarget.value.toUpperCase())} />
-                        <TextInput label="Description (English)" value={String(entry.description?.en ?? '')} disabled={disabled} onChange={(event) => setIn(['charters', current, 'description', 'en'], event.currentTarget.value)} />
-                        <TextInput label="Description (German)" value={String(entry.description?.de ?? '')} disabled={disabled} onChange={(event) => setIn(['charters', current, 'description', 'de'], event.currentTarget.value)} />
+                        <PlainTranslationField label="Description" long value={entry?.description} disabled={disabled} onChange={(language, text) => setIn(['charters', current, 'description', language], text)} />
                       </SimpleGrid>
                       <Text fw={700}>Production bonuses</Text>
                       <Table withTableBorder>

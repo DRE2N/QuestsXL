@@ -37,7 +37,7 @@ function isTyping(target: EventTarget | null) {
 }
 
 const HELP: Array<[string, string]> = [
-  ['Ctrl+S', 'Save the draft'], ['Ctrl+Enter', 'Publish'], ['Ctrl+Z', 'Undo'], ['Ctrl+Shift+Z', 'Redo'], ['Ctrl+C', 'Copy the selected step'],
+  ['Ctrl+K', 'Search everything'], ['Ctrl+S', 'Save the draft'], ['Ctrl+Enter', 'Publish'], ['Ctrl+Z', 'Undo'], ['Ctrl+Shift+Z', 'Redo'], ['Ctrl+C', 'Copy the selected step'],
   ['Ctrl+V', 'Paste a step, also from another file'], ['Ctrl+D', 'Duplicate the selected step'], ['Del', 'Delete the selected step'], ['Alt+↑', 'Move the step up'],
   ['Alt+↓', 'Move the step down'], ['Esc', 'Select nothing'], ['?', 'Show this list']
 ];

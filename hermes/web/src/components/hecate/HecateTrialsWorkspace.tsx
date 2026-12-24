@@ -1,3 +1,4 @@
+import { PlainTranslationField } from '../fields/TranslationField';
 import { useMemo, useState } from 'react';
 import { ActionIcon, Alert, Badge, Box, Button, Code, Group, Paper, ScrollArea, SimpleGrid, Stack, Tabs, Text, Title, TextInput, Tooltip } from '@mantine/core';
 import { parseDocument } from 'yaml';
@@ -61,10 +62,8 @@ export function HecateTrialsWorkspace({ selectedPath, yaml, disabled, onYamlChan
                         <Tooltip label="Remove trial"><ActionIcon aria-label="Remove trial" color="red" variant="subtle" disabled={disabled} onClick={() => setIn(['trials', id], undefined)}>✕</ActionIcon></Tooltip>
                       </Group>
                       <SimpleGrid cols={{ base: 1, md: 2 }}>
-                        <TextInput label="Name (English)" value={trial?.name?.en ?? ''} disabled={disabled} onChange={(event) => setIn(['trials', id, 'name', 'en'], event.currentTarget.value)} />
-                        <TextInput label="Name (German)" value={trial?.name?.de ?? ''} disabled={disabled} onChange={(event) => setIn(['trials', id, 'name', 'de'], event.currentTarget.value)} />
-                        <TextInput label="Hint (English)" description="Shown when a player points at the trial." value={trial?.hint?.en ?? ''} disabled={disabled} onChange={(event) => setIn(['trials', id, 'hint', 'en'], event.currentTarget.value)} />
-                        <TextInput label="Hint (German)" description="Empty shows the English text." value={trial?.hint?.de ?? ''} disabled={disabled} onChange={(event) => setIn(['trials', id, 'hint', 'de'], event.currentTarget.value)} />
+                        <PlainTranslationField label="Name" value={trial?.name} disabled={disabled} onChange={(language, text) => setIn(['trials', id, 'name', language], text)} />
+                        <PlainTranslationField label="Hint" hint="Shown when a player points at the trial." value={trial?.hint} disabled={disabled} onChange={(language, text) => setIn(['trials', id, 'hint', language], text)} />
                       </SimpleGrid>
                     </Stack>
                   </Paper>

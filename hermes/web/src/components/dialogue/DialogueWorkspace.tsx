@@ -1,3 +1,4 @@
+import { Advanced } from '../editor/EditorFrame';
 import { useMemo, useState, type ReactNode } from 'react';
 import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, Stack, Tabs, Text, Title, Textarea, TextInput, Tooltip } from '@mantine/core';
 import { IconArrowDown, IconArrowUp, IconPlus, IconTrash } from '@tabler/icons-react';
@@ -50,12 +51,11 @@ export function DialogueWorkspace({ selectedPath, yaml, catalog, assets, disable
   return (
     <Box p="lg">
       <Group justify="space-between" mb="md">
-        <Box>
-          <Title order={2}>{selectedPath || 'New dialogue'}</Title>
-          <Text c="dimmed" size="sm">Dialogue graph editor</Text>
-        </Box>
+        <Group gap="sm" align="baseline">
+          <Title order={2}>{senderName(doc) || 'New dialogue'}</Title>
+          <Text c="dimmed" size="sm">{selectedPath}</Text>
+        </Group>
         <Group gap="xs">
-          <Badge variant="outline">dialogues</Badge>
           <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} disabled={disabled || Boolean(doc.parseError)} onClick={() => mutate(addStage)}>
             Stage
           </Button>
@@ -76,7 +76,7 @@ export function DialogueWorkspace({ selectedPath, yaml, catalog, assets, disable
               {doc.stages.map((stage) => (
                 <StageCard key={stage.key} stage={stage} doc={doc} names={names} selection={selected} onSelect={setSelection} onMutate={mutate} disabled={disabled} />
               ))}
-              {doc.stages.length === 0 && <Text c="dimmed">No stages configured.</Text>}
+              {doc.stages.length === 0 && <Text c="dimmed">This dialogue has no stages yet.</Text>}
             </>)}</Tabs.Panel>
             <Tabs.Panel value="talk" pt="md">{withInspector(<DialogueTalk key={selectedPath} doc={doc} names={names} selection={selected} onSelect={setSelection} />)}</Tabs.Panel>
           </>
@@ -96,10 +96,10 @@ function DialogueRootCard({ doc, selected, onSelect }: { doc: DialogueDocument; 
     <Paper className={`dialogueStageCard clickable ${selected ? 'selectedNode' : ''}`} withBorder onClick={onSelect}>
       <Group justify="space-between">
         <Box>
-          <Text fw={700}>Dialogue root</Text>
-          <Text size="xs" c="dimmed">{String(asRecord(doc.sender).en || asRecord(doc.sender).de || doc.sender || 'No sender')}</Text>
+          <Text fw={700}>{senderName(doc) || 'Nobody speaks yet'}</Text>
+          <Text size="xs" c="dimmed">Who speaks and when</Text>
         </Box>
-        <Badge variant="light">{doc.stages.length} stages</Badge>
+        <Badge variant="light">{doc.stages.length === 1 ? '1 stage' : `${doc.stages.length} stages`}</Badge>
       </Group>
     </Paper>
   );
@@ -113,28 +113,28 @@ function StageCard({ stage, doc, names, selection, onSelect, onMutate, disabled 
           <Text fw={700}>Stage {stage.key}</Text>
           <Text size="xs" c="dimmed">{stage.id}</Text>
         </Box>
-        <Badge size="sm" variant="light">{stage.options.length} options</Badge>
+        <Badge size="sm" variant="light">{stage.options.length === 1 ? '1 answer' : `${stage.options.length} answers`}</Badge>
       </Group>
       <Stack gap={6}>
         <DialogueSteps label="Only if" entries={stage.conditions} names={names} />
         {stage.messages.map((message, index) => (
           <button key={`message-${index}`} type="button" className={`dialogueNode message ${selection.kind === 'message' && selection.stageKey === stage.key && selection.index === index ? 'selectedNode' : ''}`} onClick={(event) => { event.stopPropagation(); onSelect({ kind: 'message', stageKey: stage.key, index }); }}>
             <span>{plainText(message.text) || 'Empty message'}</span>
-            {message.delay !== '' && <small>{message.delay} ticks</small>}
+            {message.delay !== '' && <small>{Number(message.delay) / 20} s</small>}
           </button>
         ))}
         <DialogueSteps label="Then" entries={stage.actions} names={names} />
         {stage.options.map((option, index) => (
           <button key={`option-${index}`} type="button" className={`dialogueNode option ${selection.kind === 'option' && selection.stageKey === stage.key && selection.index === index ? 'selectedNode' : ''}`} onClick={(event) => { event.stopPropagation(); onSelect({ kind: 'option', stageKey: stage.key, index }); }}>
-            <span>{plainText(option.text) || 'Empty option'}</span>
+            <span>{plainText(option.text) || 'Empty answer'}</span>
             <small>→ {option.next ? stageLabel(doc, option.next) : 'End of the dialogue'}{option.default ? ', default' : ''}</small>
             <DialogueSteps entries={option.actions} names={names} />
           </button>
         ))}
       </Stack>
       <Group gap="xs" mt="sm">
-        <Button size="compact-xs" variant="subtle" disabled={disabled} onClick={(event) => { event.stopPropagation(); onMutate((draft) => addMessage(draft, stage.key)); }}>Message</Button>
-        <Button size="compact-xs" variant="subtle" disabled={disabled} onClick={(event) => { event.stopPropagation(); onMutate((draft) => addOption(draft, stage.key)); }}>Option</Button>
+        <Button size="compact-xs" variant="subtle" disabled={disabled} onClick={(event) => { event.stopPropagation(); onMutate((draft) => addMessage(draft, stage.key)); }}>+ Message</Button>
+        <Button size="compact-xs" variant="subtle" disabled={disabled} onClick={(event) => { event.stopPropagation(); onMutate((draft) => addOption(draft, stage.key)); }}>+ Answer</Button>
       </Group>
     </Paper>
   );
@@ -155,14 +155,16 @@ function DialogueInspector({ doc, selection, catalog, assets, variables, disable
   if (selection.kind === 'root') {
     return (
       <Stack gap="sm">
-        <Text fw={700}>Root</Text>
-        <ValueField label="sender" description="Speaker name shown above the dialogue." value={translatableFrom(doc.sender)} kind="translatable" disabled={disabled} variables={variables} onChange={(value) => onMutate((draft) => { draft.sender = translatableMap(value); })} />
+        <Text fw={700}>Dialogue</Text>
+        <ValueField label="Speaker" description="The name shown above the dialogue." value={translatableFrom(doc.sender)} kind="translatable" disabled={disabled} variables={variables} onChange={(value) => onMutate((draft) => { draft.sender = translatableMap(value); })} />
         <DialogueNpcIdField value={doc.npcId} assets={assets} disabled={disabled} onChange={(value) => onMutate((draft) => { draft.npcId = value; })} />
-        <ValueField label="canStartFromNPC" description="If false, only actions/scripts can start this dialogue." value={doc.canStartFromNPC} kind="boolean" disabled={disabled} onChange={(value) => onMutate((draft) => { draft.canStartFromNPC = Boolean(value); })} />
-        <NamedTemplateEditor value={doc.extras.templates} assets={assets} catalog={catalog} disabled={disabled}
-          onChange={(next) => onMutate((draft) => { draft.extras.templates = next; })} />
-        <QxlSlotEditor templates={{ ...assets.templates, ...asRecord(doc.extras.templates) }} title="Root conditions" slot="conditions" category="condition" entries={doc.conditions} catalog={catalog} assets={assets} variableOptions={variables} disabled={disabled} onChange={(entries) => onMutate((draft) => { draft.conditions = entries; })} />
-        <ValueField label="Raw extras" value={doc.extras} kind="raw" disabled={disabled} onChange={(value) => onMutate((draft) => { draft.extras = asRecord(value); })} />
+        <ValueField label="Starts by talking to the NPC" description="Turn it off if only a quest or an event may start it." value={doc.canStartFromNPC} kind="boolean" disabled={disabled} onChange={(value) => onMutate((draft) => { draft.canStartFromNPC = Boolean(value); })} />
+        <QxlSlotEditor templates={{ ...assets.templates, ...asRecord(doc.extras.templates) }} title="Can start if" slot="conditions" category="condition" entries={doc.conditions} catalog={catalog} assets={assets} variableOptions={variables} disabled={disabled} onChange={(entries) => onMutate((draft) => { draft.conditions = entries; })} />
+        <Advanced>
+          <NamedTemplateEditor value={doc.extras.templates} assets={assets} catalog={catalog} disabled={disabled}
+            onChange={(next) => onMutate((draft) => { draft.extras.templates = next; })} />
+          {hasExtras(doc.extras) && <ValueField label="Other fields" value={withoutTemplates(doc.extras)} kind="raw" disabled={disabled} onChange={(value) => onMutate((draft) => { draft.extras = { ...asRecord(value), ...(draft.extras.templates === undefined ? {} : { templates: draft.extras.templates }) }; })} />}
+        </Advanced>
       </Stack>
     );
   }
@@ -189,13 +191,12 @@ function StageInspector({ stage, doc, catalog, assets, variables, disabled, onMu
         <Text fw={700}>Stage {stage.key}</Text>
         <Button size="xs" color="red" variant="subtle" disabled={disabled} onClick={() => onMutate((draft) => deleteStage(draft, stage.key))}>Delete</Button>
       </Group>
-      <NumberInput label="Index" description="Numeric stage key referenced by option next=..." value={Number(stage.key)} disabled={disabled} onChange={(value) => onMutate((draft) => renameStage(draft, stage.key, String(value ?? stage.key)))} />
-      <TextInput label="id" description="Human-readable stage id used for debugging." value={stage.id} disabled={disabled} onChange={(event) => onMutate((draft) => { findStage(draft, stage.key).id = event.currentTarget.value; })} />
-      <ValueField label="autoNext" description="Automatically continue after all messages finish." value={stage.autoNext} kind="boolean" disabled={disabled} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).autoNext = Boolean(value); })} />
-      <QxlSlotEditor templates={{ ...assets.templates, ...asRecord(doc.extras.templates) }} title="Conditions" slot="conditions" category="condition" entries={stage.conditions} catalog={catalog} assets={assets} variableOptions={variables} disabled={disabled} onChange={(entries) => onMutate((draft) => { findStage(draft, stage.key).conditions = entries; })} />
-      <QxlSlotEditor templates={{ ...assets.templates, ...asRecord(doc.extras.templates) }} title="Actions" slot="actions" category="action" entries={stage.actions} catalog={catalog} assets={assets} variableOptions={variables} disabled={disabled} onChange={(entries) => onMutate((draft) => { findStage(draft, stage.key).actions = entries; })} />
-      <ValueField label="Raw extras" value={stage.extras} kind="raw" disabled={disabled} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).extras = asRecord(value); })} />
-      <Text size="xs" c="dimmed">{stage.options.length} branches from this stage. Targets: {stage.options.map((option) => option.next ? stageLabel(doc, option.next) : 'End').join(', ') || 'none'}</Text>
+      <NumberInput label="Number" description="Answers lead to a stage by its number." value={Number(stage.key)} disabled={disabled} onChange={(value) => onMutate((draft) => renameStage(draft, stage.key, String(value ?? stage.key)))} />
+      <TextInput label="Name" description="Only for you. Players don't see it." value={stage.id} disabled={disabled} onChange={(event) => onMutate((draft) => { findStage(draft, stage.key).id = event.currentTarget.value; })} />
+      <ValueField label="Goes on by itself" description="Goes to the next stage after the last message, without an answer." value={stage.autoNext} kind="boolean" disabled={disabled} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).autoNext = Boolean(value); })} />
+      <QxlSlotEditor templates={{ ...assets.templates, ...asRecord(doc.extras.templates) }} title="Only if" slot="conditions" category="condition" entries={stage.conditions} catalog={catalog} assets={assets} variableOptions={variables} disabled={disabled} onChange={(entries) => onMutate((draft) => { findStage(draft, stage.key).conditions = entries; })} />
+      <QxlSlotEditor templates={{ ...assets.templates, ...asRecord(doc.extras.templates) }} title="Then" slot="actions" category="action" entries={stage.actions} catalog={catalog} assets={assets} variableOptions={variables} disabled={disabled} onChange={(entries) => onMutate((draft) => { findStage(draft, stage.key).actions = entries; })} />
+      {Object.keys(stage.extras).length > 0 && <ValueField label="Other fields" value={stage.extras} kind="raw" disabled={disabled} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).extras = asRecord(value); })} />}
     </Stack>
   );
 }
@@ -207,8 +208,8 @@ function MessageInspector({ stage, message, index, variables, disabled, onMutate
         <Text fw={700}>Message {index + 1}</Text>
         <MoveDeleteButtons disabled={disabled} canUp={index > 0} canDown={index < stage.messages.length - 1} onUp={() => onMutate((draft) => moveMessage(draft, stage.key, index, -1))} onDown={() => onMutate((draft) => moveMessage(draft, stage.key, index, 1))} onDelete={() => onMutate((draft) => deleteMessage(draft, stage.key, index))} />
       </Group>
-      <ValueField label="Message" description="Localized dialogue line. English and German are saved as en=...; de=..." value={message.text} kind="translatable" disabled={disabled} variables={variables} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).messages[index].text = String(value ?? ''); })} />
-      <NumberInput label="Delay" description="Optional delay in ticks. Empty means no suffix is written." value={message.delay} disabled={disabled} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).messages[index].delay = value === '' ? '' : Number(value ?? 0); })} />
+      <ValueField label="Message" value={message.text} kind="translatable" disabled={disabled} variables={variables} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).messages[index].text = String(value ?? ''); })} />
+      <NumberInput label="Pause before the next one" description="Empty: the next one follows right away." suffix=" s" min={0} step={0.5} decimalScale={2} value={message.delay === '' ? '' : Number(message.delay) / 20} disabled={disabled} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).messages[index].delay = value === '' ? '' : Math.round(Number(value) * 20); })} />
     </Stack>
   );
 }
@@ -218,12 +219,12 @@ function DialogueNpcIdField({ value, assets, disabled, onChange }: { value: unkn
   return (
     <>
       <TextInput
-        label="npcId"
-        description="Optional Aether NPC id that starts this dialogue. You can type manually or pick a suggestion."
+        label="NPC"
+        description="Players start the dialogue by talking to this mob."
         value={value == null ? '' : String(value)}
         disabled={disabled}
         list="dialogue-npc-id-options"
-        placeholder="Aether NPC id"
+        placeholder="Choose or type an ID"
         onChange={(event) => onChange(event.currentTarget.value)}
       />
       <datalist id="dialogue-npc-id-options">
@@ -236,19 +237,19 @@ function DialogueNpcIdField({ value, assets, disabled, onChange }: { value: unkn
 }
 
 function OptionInspector({ stage, option, index, doc, catalog, assets, variables, disabled, onMutate }: { stage: DialogueStage; option: DialogueOption; index: number; doc: DialogueDocument; catalog: Catalog; assets: AssetCatalog; variables: VariableOption[]; disabled: boolean; onMutate: (mutator: (draft: DialogueDocument) => DialogueSelection | void) => void }) {
-  const stageOptions = [{ value: '', label: 'End dialogue' }, ...doc.stages.map((item) => ({ value: item.key, label: stageLabel(doc, item.key) }))];
+  const stageOptions = [{ value: '', label: 'End of the dialogue' }, ...doc.stages.map((item) => ({ value: item.key, label: stageLabel(doc, item.key) }))];
   return (
     <Stack gap="sm">
       <Group justify="space-between">
-        <Text fw={700}>Option {index + 1}</Text>
+        <Text fw={700}>Answer {index + 1}</Text>
         <MoveDeleteButtons disabled={disabled} canUp={index > 0} canDown={index < stage.options.length - 1} onUp={() => onMutate((draft) => moveOption(draft, stage.key, index, -1))} onDown={() => onMutate((draft) => moveOption(draft, stage.key, index, 1))} onDelete={() => onMutate((draft) => deleteOption(draft, stage.key, index))} />
       </Group>
-      <ValueField label="text" description="Player-facing option text." value={option.text} kind="translatable" disabled={disabled} variables={variables} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).options[index].text = String(value ?? ''); })} />
-      <ValueField label="hint" description="Optional hover/help text." value={option.hint} kind="translatable" disabled={disabled} variables={variables} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).options[index].hint = String(value ?? ''); })} />
-      <Select label="next" description="Branch target. End dialogue writes no next= field." data={stageOptions} value={option.next} disabled={disabled} searchable onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).options[index].next = value || ''; })} />
-      <ValueField label="default" description="Default option for keyboard/auto selection." value={option.default} kind="boolean" disabled={disabled} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).options[index].default = Boolean(value); })} />
-      <QxlSlotEditor title="Option actions" slot="actions" category="action" entries={option.actions} catalog={catalog} assets={assets} variableOptions={variables} disabled={disabled} onChange={(entries) => onMutate((draft) => { findStage(draft, stage.key).options[index].actions = entries; })} />
-      {option.extras.length > 0 && <Textarea label="Unsupported option fragments" value={option.extras.join('\n')} disabled={disabled} autosize minRows={2} onChange={(event) => onMutate((draft) => { findStage(draft, stage.key).options[index].extras = event.currentTarget.value.split('\n').filter(Boolean); })} />}
+      <ValueField label="Answer" description="What the player says." value={option.text} kind="translatable" disabled={disabled} variables={variables} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).options[index].text = String(value ?? ''); })} />
+      <ValueField label="Hint" description="Shown when a player points at the answer." value={option.hint} kind="translatable" disabled={disabled} variables={variables} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).options[index].hint = String(value ?? ''); })} />
+      <Select label="Leads to" data={stageOptions} value={option.next} disabled={disabled} searchable onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).options[index].next = value || ''; })} />
+      <ValueField label="Chosen first" description="The answer that is selected when the stage opens." value={option.default} kind="boolean" disabled={disabled} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).options[index].default = Boolean(value); })} />
+      <QxlSlotEditor title="Then" slot="actions" category="action" entries={option.actions} catalog={catalog} assets={assets} variableOptions={variables} disabled={disabled} onChange={(entries) => onMutate((draft) => { findStage(draft, stage.key).options[index].actions = entries; })} />
+      {option.extras.length > 0 && <Textarea label="Other settings" value={option.extras.join('\n')} disabled={disabled} autosize minRows={2} onChange={(event) => onMutate((draft) => { findStage(draft, stage.key).options[index].extras = event.currentTarget.value.split('\n').filter(Boolean); })} />}
     </Stack>
   );
 }
@@ -265,10 +266,23 @@ function MoveDeleteButtons({ disabled, canUp, canDown, onUp, onDown, onDelete }:
 
 function DialogueValidation({ errors }: { errors: Record<string, string> }) {
   const entries = Object.entries(errors);
-  if (entries.length === 0) return <Alert color="green" variant="light" mb="sm">No dialogue issues detected.</Alert>;
+  if (entries.length === 0) return null;
   return (
-    <Alert color="red" variant="light" mb="sm" title={`${entries.length} issue${entries.length === 1 ? '' : 's'}`}>
+    <Alert color="red" variant="light" mb="sm" title={`${entries.length} problem${entries.length === 1 ? '' : 's'}`}>
       <Stack gap={2}>{entries.map(([field, message]) => <Text key={field} size="sm"><b>{field}</b>: {message}</Text>)}</Stack>
     </Alert>
   );
+}
+
+function senderName(doc: DialogueDocument) {
+  const sender = asRecord(doc.sender);
+  return plainText(String(sender.en || sender.de || (typeof doc.sender === 'string' ? doc.sender : '')));
+}
+
+function withoutTemplates(extras: Record<string, unknown>) {
+  return Object.fromEntries(Object.entries(extras).filter(([key]) => key !== 'templates'));
+}
+
+function hasExtras(extras: Record<string, unknown>) {
+  return Object.keys(withoutTemplates(extras)).length > 0;
 }

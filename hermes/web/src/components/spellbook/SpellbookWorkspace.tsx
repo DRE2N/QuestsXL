@@ -1,0 +1,267 @@
+import { useMemo, useState } from 'react';
+import { Box, Button, Group, NumberInput, Select, Table, Text, TextInput } from '@mantine/core';
+import type { AssetCatalog } from '../../api/types';
+import { attributeLabel } from '../../lib/statCurve';
+import { readTranslation } from '../../lib/translations';
+import { asRecord, isPlainObject, omit } from '../../lib/values';
+import { plainText } from '../../model/describe';
+import { humanize } from '../../model/labels';
+import { Advanced, Card, EditorFrame, RemoveButton, useYamlForm } from '../editor/EditorFrame';
+import { LocalizedText } from '../fields/LocalizedText';
+import { TranslationPairField } from '../fields/TranslationField';
+import { ValueField } from '../fields/ValueField';
+import type { WorkspaceProps } from '../workspaces';
+
+type SpellPlaceholder = { index: string; name: string };
+const COMMON = ['class', 'name', 'description', 'cooldown', 'duration', 'coefficients', 'availablePlaceholders'];
+
+/** Spells, traits and effects. Their code decides which other values they have. */
+export function SpellbookWorkspace({ selectedType, selectedPath, yaml, assets, disabled, onYamlChange }: WorkspaceProps) {
+  const { data, error, update } = useYamlForm(yaml, onYamlChange);
+  const spell = selectedType === 'spellbookSpells';
+  const values = Object.entries(omit(data, spell ? COMMON : ['class', 'name', 'description', 'availablePlaceholders']));
+  return (
+    <EditorFrame title={plainText(readTranslation(data.name).en || readTranslation(data.name).any) || selectedPath} path={selectedPath} yaml={yaml} disabled={disabled} error={error} onYamlChange={onYamlChange} sections={[
+      {
+        id: 'about', label: 'About', problems: data.class ? [] : ['The code of this file is missing. A developer has to set it under Advanced.'], render: () => <>
+          <Card title="About">
+            <LocalizedText label="Name" value={data.name} disabled={disabled} onChange={(value) => update('name', value)} />
+            <SpellDescription data={data} disabled={disabled} onChange={update} />
+          </Card>
+          <Advanced>
+            <ValueField label="Code" description="The Java class that runs this. It must exist in the plugin." value={data.class} disabled={disabled} onChange={(value) => update('class', value)} />
+            {data.availablePlaceholders != null && <ValueField label="Values for the description" value={data.availablePlaceholders} kind="raw" disabled={disabled} onChange={(value) => update('availablePlaceholders', value)} />}
+          </Advanced>
+        </>
+      },
+      {
+        id: 'values', label: 'Values', render: () => (
+          <Card title="Values">
+            <div className="fieldRow">
+              {spell && <ValueField label="cooldown" value={data.cooldown ?? 0} kind="duration" disabled={disabled} onChange={(value) => update('cooldown', value)} />}
+              {spell && <ValueField label="duration" value={data.duration ?? 0} kind="duration" disabled={disabled} onChange={(value) => update('duration', value)} />}
+              {values.filter(([, value]) => !isStructure(value)).map(([key, value]) => <ValueField key={key} label={key} value={value} kind={typeof value === 'boolean' ? 'boolean' : typeof value === 'number' ? 'number' : 'string'} disabled={disabled} onChange={(next) => update('$patch', { [key]: next })} />)}
+            </div>
+            {values.filter(([, value]) => isStructure(value)).map(([key, value]) => <ValueField key={key} label={key} value={value} kind="raw" disabled={disabled} onChange={(next) => update('$patch', { [key]: next })} />)}
+          </Card>
+        )
+      },
+      ...(spell ? [{ id: 'scaling', label: 'Scaling', render: () => <Card title="Scaling" hint="How much stronger the spell gets for each point of a stat."><SpellCoefficientEditor value={data.coefficients || {}} assets={assets} disabled={disabled} onChange={(value) => update('coefficients', value)} /></Card> }] : [])
+    ]} />
+  );
+}
+
+function isStructure(value: unknown) {
+  return isPlainObject(value) || Array.isArray(value);
+}
+
+function SpellDescription({ data, disabled, onChange }: { data: Record<string, any>; disabled: boolean; onChange: (field: string, value: unknown) => void }) {
+  const placeholders = useMemo(() => spellPlaceholders(data.availablePlaceholders), [data.availablePlaceholders]);
+  const description = asRecord(data.description);
+  return <TranslationPairField label="Description" en={spellDescriptionText(description.en, placeholders)} de={spellDescriptionText(description.de, placeholders)} disabled={disabled}
+    placeholders={placeholders.map(({ name }) => `{${name}}`)} onChange={(language, text) => onChange(`description.${language}`, serializeSpellDescription(text, placeholders))} />;
+}
+
+function SpellCoefficientEditor({ value, assets, disabled, onChange }: { value: unknown; assets: AssetCatalog; disabled: boolean; onChange: (value: Record<string, unknown>) => void }) {
+  const model = useMemo(() => normalizeCoefficients(value), [value]);
+  const [manualAttribute, setManualAttribute] = useState('');
+  const [manualMetric, setManualMetric] = useState('');
+  const attributeOptions = (assets.attributes || []).map((attribute) => ({ value: attribute.id, label: attributeLabel(attribute.id) }));
+  const rowKey = (row: CoefficientRow) => `${row.metric}\u0000${row.attribute}`;
+  const usedKeys = new Set(model.rows.map(rowKey));
+  const availableOptions = attributeOptions.filter((option) => !usedKeys.has(`${manualMetric.trim()}\u0000${option.value}`));
+  const commitRows = (rows: CoefficientRow[]) => onChange(serializeCoefficients(rows, model.extras));
+  const update = (row: CoefficientRow, side: 'players' | 'entities', next: unknown) => {
+    const numeric = next === '' ? undefined : Number(next || 0);
+    commitRows(model.rows.map((item) => rowKey(item) === rowKey(row) ? { ...item, [side]: numeric } : item));
+  };
+  const remove = (row: CoefficientRow) => commitRows(model.rows.filter((item) => rowKey(item) !== rowKey(row)));
+  const add = () => {
+    if (!manualAttribute.trim()) return;
+    const row = { metric: manualMetric.trim(), attribute: manualAttribute.trim().toLowerCase(), players: 0, entities: 0 };
+    if (!usedKeys.has(rowKey(row))) commitRows([...model.rows, row]);
+    setManualAttribute('');
+    setManualMetric('');
+  };
+  return (
+    <Box>
+      <Table>
+        <Table.Thead>
+          <Table.Tr><Table.Th w={180}>Of</Table.Th><Table.Th>Stat</Table.Th><Table.Th w={150}>Players</Table.Th><Table.Th w={150}>Mobs</Table.Th><Table.Th w={50} /></Table.Tr>
+        </Table.Thead>
+        <Table.Tbody>
+          {model.rows.map((row) => (
+            <Table.Tr key={rowKey(row)}>
+              <Table.Td>{row.metric ? humanize(row.metric) : 'The spell'}</Table.Td>
+              <Table.Td>{attributeLabel(row.attribute)}</Table.Td>
+              <Table.Td><NumberInput value={row.players ?? ''} disabled={disabled} onChange={(next) => update(row, 'players', next)} /></Table.Td>
+              <Table.Td><NumberInput value={row.entities ?? ''} disabled={disabled} onChange={(next) => update(row, 'entities', next)} /></Table.Td>
+              <Table.Td><RemoveButton label="Remove" disabled={disabled} onClick={() => remove(row)} /></Table.Td>
+            </Table.Tr>
+          ))}
+          {model.rows.length === 0 && (
+            <Table.Tr><Table.Td colSpan={5}><Text size="sm" c="dimmed">This spell does not grow with any stat.</Text></Table.Td></Table.Tr>
+          )}
+        </Table.Tbody>
+      </Table>
+      <Group mt="sm" align="end">
+        <TextInput label="Of" placeholder="The spell" disabled={disabled} value={manualMetric} onChange={(event) => setManualMetric(event.currentTarget.value)} />
+        {availableOptions.length > 0 ? (
+          <Select label="Stat" searchable clearable data={availableOptions} disabled={disabled} value={manualAttribute || null} onChange={(next) => setManualAttribute(next || '')} />
+        ) : (
+          <TextInput label="Stat" placeholder="generic.attack_damage" disabled={disabled} value={manualAttribute} onChange={(event) => setManualAttribute(event.currentTarget.value)} />
+        )}
+        <Button variant="light" disabled={disabled || !manualAttribute.trim()} onClick={add}>Add</Button>
+      </Group>
+      {Object.keys(model.extras).length > 0 && (
+        <Box mt="sm">
+          <ValueField label="Unsupported coefficient data" value={model.extras} kind="raw" disabled={disabled} onChange={(next) => onChange(mergeCoefficientExtras(serializeCoefficients(model.rows, {}), next))} />
+        </Box>
+      )}
+    </Box>
+  );
+}
+
+type CoefficientRow = {
+  metric: string;
+  attribute: string;
+  players?: number;
+  entities?: number;
+};
+
+function normalizeCoefficients(value: unknown): { rows: CoefficientRow[]; extras: Record<string, unknown> } {
+  const source = asRecord(value);
+  const rows = new Map<string, CoefficientRow>();
+  const extras: Record<string, unknown> = {};
+  const sideExtras: Record<string, unknown> = {};
+  for (const [key, raw] of Object.entries(source)) {
+    if (key !== 'players' && key !== 'entities') {
+      extras[key] = raw;
+      continue;
+    }
+    collectCoefficientSide(key as 'players' | 'entities', raw, rows, sideExtras);
+  }
+  if (Object.keys(sideExtras).length > 0) {
+    Object.assign(extras, sideExtras);
+  }
+  return { rows: Array.from(rows.values()).sort((left, right) => (left.metric || '').localeCompare(right.metric || '') || left.attribute.localeCompare(right.attribute)), extras };
+}
+
+function collectCoefficientSide(side: 'players' | 'entities', raw: unknown, rows: Map<string, CoefficientRow>, extras: Record<string, unknown>) {
+  const sideMap = asRecord(raw);
+  if (Object.keys(sideMap).length === 0 && raw != null && !isPlainObject(raw)) {
+    extras[side] = raw;
+    return;
+  }
+  for (const [key, value] of Object.entries(sideMap)) {
+    if (isNumericLike(value)) {
+      setCoefficientRow(rows, '', key.toLowerCase(), side, Number(value));
+      continue;
+    }
+    if (isPlainObject(value)) {
+      for (const [attribute, nestedValue] of Object.entries(value)) {
+        if (isNumericLike(nestedValue)) setCoefficientRow(rows, key, attribute.toLowerCase(), side, Number(nestedValue));
+        else setNestedExtra(extras, [side, key, attribute], nestedValue);
+      }
+      continue;
+    }
+    setNestedExtra(extras, [side, key], value);
+  }
+}
+
+function setCoefficientRow(rows: Map<string, CoefficientRow>, metric: string, attribute: string, side: 'players' | 'entities', value: number) {
+  const id = `${metric}\u0000${attribute}`;
+  const row = rows.get(id) || { metric, attribute };
+  row[side] = value;
+  rows.set(id, row);
+}
+
+function serializeCoefficients(rows: CoefficientRow[], extras: Record<string, unknown>) {
+  const result = JSON.parse(JSON.stringify(extras || {}));
+  for (const row of rows) {
+    if (row.players != null && !Number.isNaN(row.players)) setCoefficientValue(result, 'players', row.metric, row.attribute, row.players);
+    if (row.entities != null && !Number.isNaN(row.entities)) setCoefficientValue(result, 'entities', row.metric, row.attribute, row.entities);
+  }
+  return result;
+}
+
+function setCoefficientValue(target: Record<string, any>, side: 'players' | 'entities', metric: string, attribute: string, value: number) {
+  if (!isPlainObject(target[side])) target[side] = {};
+  if (metric) {
+    if (!isPlainObject(target[side][metric])) target[side][metric] = {};
+    target[side][metric][attribute] = value;
+  } else {
+    target[side][attribute] = value;
+  }
+}
+
+function mergeCoefficientExtras(base: Record<string, unknown>, extras: unknown) {
+  return { ...asRecord(extras), ...base };
+}
+
+function setNestedExtra(target: Record<string, unknown>, path: string[], value: unknown) {
+  let current: Record<string, any> = target;
+  for (const part of path.slice(0, -1)) {
+    if (!isPlainObject(current[part])) current[part] = {};
+    current = current[part] as Record<string, any>;
+  }
+  current[path[path.length - 1]] = value;
+}
+
+function isNumericLike(value: unknown) {
+  return typeof value === 'number' || (typeof value === 'string' && value.trim() !== '' && !Number.isNaN(Number(value)));
+}
+
+function spellPlaceholders(value: unknown): SpellPlaceholder[] {
+  return placeholderEntries(value)
+    .filter((placeholder) => placeholder.index.trim() && placeholder.name.trim())
+    .sort((left, right) => Number(left.index) - Number(right.index));
+}
+
+function placeholderEntries(value: unknown): SpellPlaceholder[] {
+  if (Array.isArray(value)) {
+    return value.flatMap((item, index) => placeholderNamesFrom(item).map((name) => ({ index: String(index), name })));
+  }
+  if (isPlainObject(value)) {
+    return Object.entries(value).flatMap(([index, name]) => placeholderNamesFrom(name).map((entryName) => ({ index: String(index), name: entryName })));
+  }
+  return placeholderNamesFrom(value).map((name, index) => ({ index: String(index), name }));
+}
+
+function placeholderNamesFrom(value: unknown): string[] {
+  return String(value ?? '')
+    .split(/[\r\n]+/)
+    .map((part) => part.trim())
+    .filter(Boolean)
+    .map((part) => part.replace(/^\{/, '').replace(/\}$/, ''));
+}
+
+function spellDescriptionText(value: unknown, placeholders: SpellPlaceholder[]) {
+  const lines = Array.isArray(value) ? value.map(String) : typeof value === 'string' ? [value] : [];
+  return lines.map((line) => placeholderArgsToNames(line, placeholders)).join('\n');
+}
+
+function serializeSpellDescription(value: string, placeholders: SpellPlaceholder[]) {
+  return value.split('\n').map((line) => {
+    const serialized = placeholderNamesToArgs(line, placeholders);
+    return serialized.length === 0 ? ' ' : serialized;
+  });
+}
+
+function placeholderArgsToNames(value: string, placeholders: SpellPlaceholder[]) {
+  const byIndex = new Map(placeholders.map((placeholder) => [placeholder.index, placeholder.name]));
+  return value.replace(/<arg:(\d+)>/g, (_, index) => {
+    const name = byIndex.get(String(index));
+    return name ? `{${name}}` : `<arg:${index}>`;
+  });
+}
+
+function placeholderNamesToArgs(value: string, placeholders: SpellPlaceholder[]) {
+  return placeholders.reduce((result, placeholder) => {
+    return result.replace(new RegExp(`\\{${escapeRegExp(placeholder.name)}\\}`, 'g'), `<arg:${placeholder.index}>`);
+  }, value);
+}
+
+function escapeRegExp(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}

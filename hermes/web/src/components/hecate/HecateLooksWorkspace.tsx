@@ -1,3 +1,4 @@
+import { PlainTranslationField } from '../fields/TranslationField';
 import { useMemo, useState } from 'react';
 import { ActionIcon, Alert, Badge, Box, Button, Code, ColorInput, Group, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Tabs, Text, Title, TextInput, Tooltip } from '@mantine/core';
 import { parseDocument } from 'yaml';
@@ -70,8 +71,7 @@ export function HecateLooksWorkspace({ selectedPath, yaml, disabled, onYamlChang
                           <Tooltip label="Remove look"><ActionIcon aria-label="Remove look" color="red" variant="subtle" disabled={disabled} onClick={() => setIn(['looks', id], undefined)}>✕</ActionIcon></Tooltip>
                         </Group>
                         <SimpleGrid cols={{ base: 1, md: 2 }}>
-                          <TextInput label="Name (English)" value={look?.name?.en ?? ''} disabled={disabled} onChange={(event) => setIn(['looks', id, 'name', 'en'], event.currentTarget.value)} />
-                          <TextInput label="Name (German)" value={look?.name?.de ?? ''} disabled={disabled} onChange={(event) => setIn(['looks', id, 'name', 'de'], event.currentTarget.value)} />
+                          <PlainTranslationField label="Name" value={look?.name} disabled={disabled} onChange={(language, text) => setIn(['looks', id, 'name', language], text)} />
                           <Select label="Kind" data={KINDS} value={kind || null} disabled={disabled} allowDeselect={false} onChange={(value) => setIn(['looks', id, 'kind'], value ?? 'HORSE')} />
                           <Switch mt="xl" label="Free for everyone" checked={look?.free === true} disabled={disabled} onChange={(event) => setIn(['looks', id, 'free'], event.currentTarget.checked || undefined)} />
                           {kind === 'HORSE' && <>

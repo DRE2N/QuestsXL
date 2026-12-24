@@ -46,78 +46,6 @@ body,
   border-color: var(--mantine-color-dark-5);
 }
 
-.contentListViewport {
-  flex: 1;
-  overflow-y: auto;
-  position: relative;
-}
-
-.contentListSpacer {
-  position: relative;
-}
-
-.contentListRow {
-  position: absolute;
-  left: 0;
-  top: 0;
-  width: 100%;
-  height: 46px;
-  display: flex;
-  align-items: center;
-  color: var(--mantine-color-dark-1);
-}
-
-.contentListRow:hover {
-  background: var(--mantine-color-dark-6);
-}
-
-.contentListRow.active {
-  background: var(--mantine-color-dark-5);
-  color: var(--mantine-color-dark-0);
-}
-
-.contentListText {
-  min-width: 0;
-  flex: 1;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  justify-content: center;
-  padding: 0 14px;
-  border: 0;
-  background: transparent;
-  color: inherit;
-  text-align: left;
-  cursor: pointer;
-}
-
-.contentListText:focus-visible {
-  outline-offset: -2px;
-}
-
-.contentListActions {
-  display: flex;
-  gap: 2px;
-  padding-right: 8px;
-}
-
-.contentListActions .mantine-ActionIcon-root:hover {
-  background: color-mix(in srgb, var(--mantine-color-dark-0) 14%, transparent);
-  color: var(--mantine-color-dark-0);
-}
-
-.contentListActions .mantine-ActionIcon-root.danger:hover {
-  background: color-mix(in srgb, var(--mantine-color-red-4) 24%, transparent);
-  color: var(--mantine-color-red-2);
-}
-
-/* Row tools stay out of the way until the row is hovered, focused or open. */
-@media (hover: hover) {
-  .contentListRow:not(:hover, :focus-within, .active) .contentListActions {
-    display: none;
-  }
-}
-
 .craftingGrid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -934,7 +862,7 @@ body,
   max-width: 900px;
   border: 1px solid #252d39;
   border-radius: 6px;
-  background: #0d1015;
+  background: var(--mantine-color-dark-9);
   user-select: none;
 }
 
@@ -963,7 +891,7 @@ body,
 }
 
 .curveTooltip circle {
-  stroke: #0d1015;
+  stroke: var(--mantine-color-dark-9);
   stroke-width: 2;
 }
 
@@ -988,7 +916,7 @@ body,
 .curveHandle .dot,
 .curveHandle rect {
   fill: #338ced;
-  stroke: #0d1015;
+  stroke: var(--mantine-color-dark-9);
   stroke-width: 2;
 }
 
@@ -1138,3 +1066,9 @@ body,
   background: var(--mantine-color-dark-6);
   font-size: 14px;
 }
+
+.searchButton { margin-left: auto; margin-right: 12px; font-weight: 400; }
+.recentFiles { margin-bottom: 32px; }
+.recentFiles > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); column-gap: 24px; }
+.recentFiles span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.recentFiles small { flex-shrink: 0; }

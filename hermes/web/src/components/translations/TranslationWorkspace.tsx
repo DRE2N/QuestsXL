@@ -3,7 +3,7 @@ import { ActionIcon, Badge, Box, Button, Group, Paper, ScrollArea, Select, Stack
 import { IconCopy, IconPlus, IconSearch, IconTrash } from '@tabler/icons-react';
 import { parseDocument, stringify } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
-import { MiniMessageField } from '../fields/ValueField';
+import { MiniMessageField } from '../fields/MiniMessageField';
 
 type TranslationRow = {
   id: string;

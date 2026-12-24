@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { Accordion, Autocomplete, Button, Checkbox, Group, NumberInput, Stack, TagsInput, Text, TextInput } from '@mantine/core';
 import type { AssetCatalog } from '../../api/types';
+import { LocalizedText } from '../fields/LocalizedText';
 
 type Entries = Record<string, unknown>;
 type EditorProps = {
@@ -22,12 +23,7 @@ export function HephaestusCosmeticsEditor({ data, disabled, assets, onFieldChang
         const name = asRecord(entry.name);
         return (
           <Stack>
-            <Group grow align="start">
-              <TextInput label="English name" value={String(name.en ?? '')} disabled={disabled}
-                onChange={(event) => update({ ...entry, name: { ...name, en: event.currentTarget.value } })} />
-              <TextInput label="German name" value={String(name.de ?? '')} disabled={disabled}
-                onChange={(event) => update({ ...entry, name: { ...name, de: event.currentTarget.value } })} />
-            </Group>
+            <LocalizedText label="Name" value={name} disabled={disabled} onChange={(next) => update({ ...entry, name: next })} />
             <TextInput label="Item model" description="Use a vanilla model ID or an item model from the server resource pack."
               value={String(entry.model ?? '')} disabled={disabled}
               onChange={(event) => update({ ...entry, model: event.currentTarget.value })} />
@@ -75,8 +71,7 @@ export function HephaestusBlockDropsEditor({ data, disabled, assets, onFieldChan
   const itemOptions = itemIds(assets);
   return (
     <Stack>
-      <Text fw={700}>Block drops</Text>
-      <Text size="sm">Sets replacement drops when mining the block for this item. Tool tags can limit which drops apply.</Text>
+      <Text fw={700}>Drops when the block is mined</Text>
       <EntryList entries={asRecord(data.blockDrops)} disabled={disabled} label="Drop rule ID" noun="drop"
         suggestions={itemOptions} validId={(id) => /^[a-z0-9_:/-]+$/.test(id)}
         initialValue={(id) => ({ itemId: id, chance: 1, minAmount: 1, maxAmount: 1 })}

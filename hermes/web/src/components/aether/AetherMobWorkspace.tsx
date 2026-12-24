@@ -1,12 +1,18 @@
 import { useMemo, useState } from 'react';
-import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, Stack, Table, Tabs, Text, Title, TextInput, Textarea } from '@mantine/core';
+import { ActionIcon, Box, Button, Checkbox, Group, NumberInput, Paper, Select, Stack, Table, TagsInput, Text, TextInput } from '@mantine/core';
 import { IconArrowDown, IconArrowUp, IconCopy, IconPlus, IconTrash } from '@tabler/icons-react';
-import { parseDocument, stringify } from 'yaml';
 import type { AssetCatalog, AssetOption, Catalog, QxlEntry } from '../../api/types';
-import { RawYamlEditor } from '../fields/RawYamlEditor';
-import { MiniMessageField, ValueField } from '../fields/ValueField';
-import { QxlSlotEditor } from '../qxl/QxlSlotEditor';
+import { asRecord, isPlainObject, omit } from '../../lib/values';
+import { plainText } from '../../model/describe';
+import { humanize, slotLabel } from '../../model/labels';
 import { parseEntryCollection, serializeEntries } from '../../model/qxlDocument';
+import { Advanced, Card, EditorFrame, EmptyNote, OtherFields, useYamlForm } from '../editor/EditorFrame';
+import { AssetSelect } from '../fields/AssetSelect';
+import { LocalizedText } from '../fields/LocalizedText';
+import { ValueField } from '../fields/ValueField';
+import { craftingItems } from '../hephaestus/HephaestusWorkspace';
+import { QxlSlotEditor } from '../qxl/QxlSlotEditor';
+import type { WorkspaceProps } from '../workspaces';
 
 type MobData = Record<string, any>;
 type GoalRow = { priority: number; type: string; args: string[]; raw: string };
@@ -21,156 +27,96 @@ type BehaviorSpec = { id: string; hint: string; args?: GoalArgSpec[] };
 
 const SPELL_TRIGGERS: SpellTrigger[] = ['onAttack', 'onDamaged', 'onTimer', 'onDeath', 'onTarget'];
 const BEHAVIOR_ACTION_SLOTS = ['onEnter', 'onExit', 'onTick', 'onDamaged', 'onAttack', 'onTarget', 'onDeath'];
-const EQUIPMENT_SLOTS = ['hand', 'offhand', 'helmet', 'chest', 'leggings', 'boots'];
+const TRIGGER_LABELS: Record<SpellTrigger, string> = { onAttack: 'When it attacks', onDamaged: 'When it takes damage', onTimer: 'From time to time', onDeath: 'When it dies', onTarget: 'When it finds a target' };
 
-export function AetherMobWorkspace({ selectedPath, yaml, catalog, assets, disabled, onYamlChange }: { selectedPath: string; yaml: string; catalog: Catalog; assets: AssetCatalog; disabled: boolean; onYamlChange: (yaml: string) => void }) {
-  const parsed = useMemo(() => parseMobYaml(yaml), [yaml]);
-  const [section, setSection] = useState('identity');
-  const data = parsed.data;
+export function AetherMobWorkspace({ selectedPath, yaml, catalog, assets, disabled, onYamlChange }: WorkspaceProps) {
+  const { data, error, update, patch } = useYamlForm(yaml, onYamlChange);
   const errors = useMemo(() => validateMob(data, assets), [data, assets]);
-
-  const commit = (next: MobData) => onYamlChange(stringify(next, { lineWidth: 0 }));
-  const update = (path: string, value: unknown) => {
-    const next = clone(data);
-    setPathValue(next, path, value);
-    commit(next);
-  };
-  const replace = (field: string, value: unknown) => {
-    const next = clone(data);
-    if (value === undefined) delete next[field];
-    else next[field] = value;
-    commit(next);
-  };
-
+  const problems = (...prefixes: string[]) => Object.entries(errors).filter(([field]) => prefixes.some((prefix) => field.startsWith(prefix))).map(([, message]) => message);
+  const props = { data, assets, disabled, update, replace: (field: string, value: unknown) => patch({ [field]: value }) };
   return (
-    <Box p="lg">
-      <Group justify="space-between" mb="md">
-        <Box>
-          <Title order={2}>{selectedPath || 'New Aether mob'}</Title>
-          <Text c="dimmed" size="sm">Aether creature editor</Text>
-        </Box>
-        <Group gap="xs">
-          <Badge variant="outline">aetherMobs</Badge>
-          <Badge color={Object.keys(errors).length ? 'red' : 'green'} variant="light">{Object.keys(errors).length ? `${Object.keys(errors).length} issues` : 'valid locally'}</Badge>
-        </Group>
-      </Group>
-      <Tabs defaultValue="editor" className="centerTabs">
-        <Tabs.List>
-          <Tabs.Tab value="editor">Editor</Tabs.Tab>
-          <Tabs.Tab value="yaml">Raw YAML</Tabs.Tab>
-        </Tabs.List>
-        <Tabs.Panel value="editor" pt="md">
-          <ScrollArea h="calc(100vh - 150px)">
-            {parsed.error ? (
-              <Paper p="md" withBorder><Text c="red" fw={700}>YAML could not be parsed.</Text><Text size="sm">{parsed.error}</Text></Paper>
-            ) : (
-              <div className="aetherWorkspace">
-                <Paper p="md" withBorder className="aetherNav">
-                  <Text fw={700}>{mobTitle(data, selectedPath)}</Text>
-                  <Text size="sm" c="dimmed">{String(data.displayType || 'pig')} / {simpleClassName(data.class)}</Text>
-                  <Stack gap={4} mt="md">
-                    {AETHER_SECTIONS.map((item) => (
-                      <button key={item.value} type="button" className={`aetherNavButton ${section === item.value ? 'active' : ''}`} onClick={() => setSection(item.value)}>{item.label}</button>
-                    ))}
-                  </Stack>
-                </Paper>
-                <Box className="aetherEditorPane">
-                  <ValidationSummary errors={errors} />
-                  {section === 'identity' && <IdentitySection data={data} assets={assets} disabled={disabled} update={update} replace={replace} />}
-                  {section === 'combat' && <CombatSection data={data} assets={assets} disabled={disabled} update={update} replace={replace} />}
-                  {section === 'boss' && <BossSection data={data} assets={assets} disabled={disabled} update={update} />}
-                  {section === 'qxl' && <QxlSection data={data} catalog={catalog} assets={assets} disabled={disabled} update={update} />}
-                  {section === 'ai' && <AiSection data={data} assets={assets} disabled={disabled} update={update} />}
-                  {section === 'behavior' && <BehaviorSection data={data} assets={assets} disabled={disabled} update={update} />}
-                  {section === 'loot' && <LootSection data={data} assets={assets} disabled={disabled} update={update} />}
-                  {section === 'leveling' && <LevelingSection data={data} assets={assets} disabled={disabled} update={update} />}
-                  {section === 'advanced' && <AdvancedSection data={data} disabled={disabled} onChange={commit} />}
-                </Box>
-              </div>
-            )}
-          </ScrollArea>
-        </Tabs.Panel>
-        <Tabs.Panel value="yaml" pt="md">
-          <ScrollArea h="calc(100vh - 150px)">
-            <RawYamlEditor value={yaml} disabled={disabled} minRows={32} onChange={onYamlChange} />
-          </ScrollArea>
-        </Tabs.Panel>
-      </Tabs>
-    </Box>
+    <EditorFrame title={plainText(data.name) || selectedPath || 'New mob'} path={selectedPath} yaml={yaml} disabled={disabled} error={error} onYamlChange={onYamlChange} sections={[
+      { id: 'about', label: 'About', problems: problems('class', 'displayType'), render: () => <AboutSection {...props} /> },
+      { id: 'equipment', label: 'Equipment', render: () => <EquipmentSection {...props} /> },
+      { id: 'stats', label: 'Stats and levels', wide: true, problems: problems('leveling'), render: () => <><AttributeTable title="Stats" value={data.attributes || {}} assets={assets} disabled={disabled} onChange={(value) => update('attributes', value)} /><LevelingSection {...props} /></> },
+      { id: 'loot', label: 'Loot', problems: problems('loot'), render: () => <LootSection {...props} /> },
+      { id: 'skills', label: 'Skills', render: () => <Card title="Skills" hint="What the mob casts, and how likely it is each time."><SpellTriggersEditor spells={asRecord(data.spells)} assets={assets} disabled={disabled} onChange={(value) => update('spells', value)} /></Card> },
+      { id: 'talk', label: 'NPC', wide: true, render: () => <QxlSection data={data} catalog={catalog} assets={assets} disabled={disabled} update={update} /> },
+      { id: 'boss', label: 'Boss', problems: problems('boss'), render: () => <BossSection {...props} /> },
+      { id: 'ai', label: 'Behavior', wide: true, problems: problems('ai'), render: () => <><AiSection {...props} /><Advanced label="Behavior states"><BehaviorSection {...props} /></Advanced></> },
+      { id: 'advanced', label: 'Advanced', render: () => <AdvancedSection {...props} /> }
+    ]} />
   );
 }
 
-function IdentitySection({ data, assets, disabled, update, replace = () => undefined }: SectionProps) {
+const RANKS = ['trash', 'veteran', 'elite', 'boss'];
+
+function AboutSection({ data, assets, disabled, update, replace }: SectionProps) {
+  const isPlayer = String(data.displayType) === 'player';
   return (
-    <Stack gap="sm">
-      <SectionTitle title="Identity" description="Core mob identity, model, localization, and server-side creature class." />
-      <Paper p="md" withBorder className="slotBox">
-        <Stack gap="sm">
-          <ValueField label="class" description="Aether creature implementation class." value={data.class || 'de.erethon.aether.creature.AetherBaseMob'} disabled={disabled} onChange={(value) => update('class', value)} />
-          <EntityTypeField label="displayType" value={data.displayType || 'pig'} description="Vanilla entity type displayed to players." assets={assets} disabled={disabled} onChange={(value) => update('displayType', stripMinecraft(value))} />
-          <Group grow>
-            <ValueField label="version" description="Content version marker." value={data.version ?? 1} kind="number" disabled={disabled} onChange={(value) => update('version', value)} />
-            <ValueField label="team" description="Optional combat/faction team." value={data.team || ''} disabled={disabled} onChange={(value) => update('team', value)} />
-          </Group>
-          <Select label="rank" description="Scales the level curve (Aether → Mob Curves). Empty uses the default rank, usually trash." data={Array.from(new Set(['trash', 'veteran', 'elite', 'boss', ...(data.rank ? [String(data.rank)] : [])]))}
-            value={data.rank ? String(data.rank) : null} clearable disabled={disabled} onChange={(value) => replace('rank', value || undefined)} />
-          <MiniMessageField label="name.en" value={asRecord(data.name).en || ''} disabled={disabled} compact onChange={(value) => update('name.en', value)} />
-          <MiniMessageField label="name.de" value={asRecord(data.name).de || ''} disabled={disabled} compact onChange={(value) => update('name.de', value)} />
-        </Stack>
-      </Paper>
-      <Paper p="md" withBorder className="slotBox">
-        <Stack gap="sm">
-          <Text fw={700}>Presentation</Text>
-          <ValueField label="model / modelId" description="ModelledMob model id. Existing modelId is preserved when present." value={data.modelId ?? data.model ?? ''} disabled={disabled} onChange={(value) => update(data.modelId != null ? 'modelId' : 'model', value)} />
-          <ValueField label="skin" description="Mineskin id or skin URL." value={data.skin || ''} disabled={disabled} onChange={(value) => update('skin', value)} />
-          <TagsField label="skins" value={data.skins || []} disabled={disabled} onChange={(value) => replace('skins', value)} />
-        </Stack>
-      </Paper>
-    </Stack>
+    <Card title="About">
+      <LocalizedText label="Name" value={data.name} disabled={disabled} onChange={(value) => update('name', value)} />
+      <div className="fieldRow">
+        <AssetSelect label="Looks like" choices={entityChoices(assets)} value={stripMinecraft(data.displayType || 'pig')} disabled={disabled} onChange={(value) => update('displayType', value || 'pig')} />
+        <Select label="Rank" description="Stronger ranks have more health and damage at the same level." placeholder="Trash" clearable data={[...new Set([...RANKS, ...(data.rank ? [String(data.rank)] : [])])].map((rank) => ({ value: rank, label: humanize(rank) }))}
+          value={data.rank ? String(data.rank) : null} disabled={disabled} onChange={(value) => replace('rank', value || undefined)} />
+      </div>
+      {(isPlayer || data.skin) && <TextInput label="Skin" description="The ID or address of a skin on mineskin.org." value={String(data.skin ?? '')} disabled={disabled} onChange={(event) => replace('skin', event.currentTarget.value || undefined)} />}
+      {(isPlayer || data.skins) && <TagsInput label="More skins" description="Each mob gets one of them at random." value={listValue(data.skins)} disabled={disabled} onChange={(value) => replace('skins', value.length > 0 ? value : undefined)} />}
+      <TextInput label="Custom model" placeholder="None" value={String(data.modelId ?? data.model ?? '')} disabled={disabled} onChange={(event) => replace(data.modelId != null ? 'modelId' : 'model', event.currentTarget.value || undefined)} />
+    </Card>
   );
 }
 
-function CombatSection({ data, assets, disabled, update }: SectionProps) {
+const EQUIPMENT = { hand: 'Hand', offhand: 'Other hand', helmet: 'Head', chest: 'Chest', leggings: 'Legs', boots: 'Feet' };
+
+function EquipmentSection({ data, assets, disabled, update }: SectionProps) {
   return (
-    <Stack gap="sm">
-      <SectionTitle title="Combat" description="Equipment, base attributes, spawn behavior flags, and home location." />
-      <Paper p="md" withBorder className="slotBox">
-        <Stack gap="sm">
-          <Text fw={700}>Equipment</Text>
-          {EQUIPMENT_SLOTS.map((slot) => (
-            <ValueField key={slot} label={slot} value={asRecord(data.equipment)[slot] || 'minecraft:air'} kind="item" assets={assets} disabled={disabled} onChange={(value) => update(`equipment.${slot}`, value || 'minecraft:air')} />
-          ))}
-        </Stack>
-      </Paper>
-      <AttributeTable title="Base attributes" value={data.attributes || {}} assets={assets} disabled={disabled} onChange={(value) => update('attributes', value)} />
-      <SpellTriggersEditor spells={asRecord(data.spells)} assets={assets} disabled={disabled} onChange={(value) => update('spells', value)} />
-      <Paper p="md" withBorder className="slotBox">
-        <Stack gap="sm">
-          <Text fw={700}>Flags</Text>
-          <Group grow>
-            <ValueField label="instancable" value={data.instancable ?? false} kind="boolean" disabled={disabled} onChange={(value) => update('instancable', value)} />
-            <EnumField label="mobCategory" value={data.mobCategory || 'MONSTER'} options={MOB_CATEGORIES} disabled={disabled} onChange={(value) => update('mobCategory', value)} />
-          </Group>
-          <EntityTypeField
-            label="naturalSpawnType"
-            value={data.naturalSpawnType || 'zombie'}
-            description="Entity type used for natural spawn position checks. Defaults to zombie when unset."
-            assets={assets}
-            disabled={disabled}
-            onChange={(value) => update('naturalSpawnType', stripMinecraft(value))}
-          />
-          {['collision', 'persistent', 'invulnerable', 'invulnerableToPlayers', 'glowing', 'gravity', 'nametagVisible'].map((field) => (
-            <ValueField key={field} label={`config.${field}`} value={asRecord(data.config)[field] ?? defaultConfigFlag(field)} kind="boolean" disabled={disabled} onChange={(value) => update(`config.${field}`, value)} />
-          ))}
-          <Group grow>
-            <ValueField label="config.noDamageTicks" value={asRecord(data.config).noDamageTicks ?? 20} kind="number" disabled={disabled} onChange={(value) => update('config.noDamageTicks', value)} />
-            <ValueField label="config.maximumAir" value={asRecord(data.config).maximumAir ?? 20} kind="number" disabled={disabled} onChange={(value) => update('config.maximumAir', value)} />
-          </Group>
-          <ValueField label="homeLocation" value={data.homeLocation || { x: 0, y: 64, z: 0, range: 32 }} kind="raw" disabled={disabled} onChange={(value) => update('homeLocation', value)} />
-        </Stack>
-      </Paper>
-    </Stack>
+    <Card title="Equipment">
+      <div className="fieldRow" style={{ gridTemplateColumns: 'repeat(2, minmax(0, 1fr))' }}>
+        {Object.entries(EQUIPMENT).map(([slot, label]) => {
+          const item = asRecord(data.equipment)[slot];
+          return <AssetSelect key={slot} label={label} placeholder="Nothing" choices={craftingItems(assets)} value={item === 'minecraft:air' ? '' : item} disabled={disabled} onChange={(value) => update(`equipment.${slot}`, value || 'minecraft:air')} />;
+        })}
+      </div>
+    </Card>
   );
+}
+
+const FLAGS: Array<[string, string]> = [['nametagVisible', 'Name is always visible'], ['collision', 'Can be pushed'], ['gravity', 'Falls down'], ['glowing', 'Glows'], ['invulnerable', 'Cannot take damage'], ['invulnerableToPlayers', 'Players cannot hurt it'], ['persistent', 'Stays after a restart']];
+const KNOWN = ['class', 'displayType', 'version', 'team', 'rank', 'name', 'model', 'modelId', 'skin', 'skins', 'equipment', 'attributes', 'spells', 'instancable', 'mobCategory', 'naturalSpawnType', 'config', 'homeLocation', 'boss', 'qxl', 'ai', 'loot', 'leveling'];
+
+function AdvancedSection({ data, assets, disabled, update, replace }: SectionProps) {
+  const config = asRecord(data.config);
+  return (
+    <>
+      <Card title="Rules">
+        <div className="fieldRow">{FLAGS.map(([field, label]) => <Checkbox key={field} label={label} checked={Boolean(config[field] ?? defaultConfigFlag(field))} disabled={disabled} onChange={(event) => update(`config.${field}`, event.currentTarget.checked)} />)}</div>
+        <Checkbox label="Every player has one of their own" checked={Boolean(data.instancable)} disabled={disabled} onChange={(event) => update('instancable', event.currentTarget.checked)} />
+        <div className="fieldRow">
+          <NumberInput label="Time between two hits (ticks)" min={0} value={Number(config.noDamageTicks ?? 20)} disabled={disabled} onChange={(value) => update('config.noDamageTicks', Number(value || 0))} />
+          <NumberInput label="Breath under water (ticks)" min={0} value={Number(config.maximumAir ?? 20)} disabled={disabled} onChange={(value) => update('config.maximumAir', Number(value || 0))} />
+          <TextInput label="Team" value={String(data.team ?? '')} disabled={disabled} onChange={(event) => replace('team', event.currentTarget.value || undefined)} />
+        </div>
+      </Card>
+      <Card title="Natural spawning">
+        <div className="fieldRow">
+          <Select label="Counts as" allowDeselect={false} data={MOB_CATEGORIES.map((category) => ({ value: category, label: humanize(category) }))} value={String(data.mobCategory || 'MONSTER')} disabled={disabled} onChange={(value) => update('mobCategory', value)} />
+          <AssetSelect label="Spawns in the same places as" choices={entityChoices(assets)} value={stripMinecraft(data.naturalSpawnType || 'zombie')} disabled={disabled} onChange={(value) => update('naturalSpawnType', value || undefined)} />
+        </div>
+      </Card>
+      <Card title="For developers">
+        <TextInput label="Code" description="The Java class of the mob." value={String(data.class ?? '')} placeholder="de.erethon.aether.creature.AetherBaseMob" disabled={disabled} onChange={(event) => update('class', event.currentTarget.value)} />
+        <NumberInput label="Version" w={160} value={Number(data.version ?? 1)} disabled={disabled} onChange={(value) => update('version', Number(value || 1))} />
+        {data.homeLocation && <ValueField label="Home" value={data.homeLocation} kind="raw" disabled={disabled} onChange={(value) => update('homeLocation', value)} />}
+      </Card>
+      <OtherFields data={data} known={KNOWN} disabled={disabled} onChange={(fields) => Object.keys(fields).length > 0 && update('$patch', fields)} />
+    </>
+  );
+}
+
+function entityChoices(assets: AssetCatalog) {
+  return (assets.entityTypes ?? []).map(({ id }) => ({ value: stripMinecraft(id), label: humanize(id) }));
 }
 
 const BREAKBAR_FIELDS: { key: string; label: string; fallback: number; min: number; max: number; whole: boolean; description: string }[] = [
@@ -187,12 +133,11 @@ function BossSection({ data, disabled, update }: SectionProps) {
   const breakbar = asRecord(asRecord(data.boss).breakbar);
   return (
     <Stack gap="sm">
-      <SectionTitle title="Boss" description="Breakbar: bosses ignore crowd control, but skills and ignored control fill the bar. A full bar stuns the boss and exposes it to extra damage." />
       <Paper p="md" withBorder className="slotBox">
         <Stack gap="sm">
           <Group grow>
-            <ValueField label="enabled" value={breakbar.enabled ?? false} kind="boolean" disabled={disabled} onChange={(value) => update('boss.breakbar.enabled', value)} />
-            <ValueField label="autoWindow" value={breakbar.autoWindow ?? true} kind="boolean" disabled={disabled} onChange={(value) => update('boss.breakbar.autoWindow', value)} />
+            <ValueField label="Has a breakbar" value={breakbar.enabled ?? false} kind="boolean" disabled={disabled} onChange={(value) => update('boss.breakbar.enabled', value)} />
+            <ValueField label="Opens by itself" value={breakbar.autoWindow ?? true} kind="boolean" disabled={disabled} onChange={(value) => update('boss.breakbar.autoWindow', value)} />
           </Group>
           <TextInput label="Bar name" value={String(breakbar.name ?? 'Defiance')} disabled={disabled} onChange={(event) => update('boss.breakbar.name', event.currentTarget.value)} />
           {BREAKBAR_FIELDS.map((field) => (
@@ -216,9 +161,8 @@ function QxlSection({ data, catalog, assets, disabled, update }: { data: MobData
   };
   return (
     <Stack gap="sm">
-      <SectionTitle title="QXL actions and conditions" description="Aether NPC integration points loaded by AetherHolder." />
       <Paper p="md" withBorder className="slotBox">
-        <Text fw={700} mb="xs">Visibility and spawn</Text>
+        <Text fw={700} mb="xs">When it is there</Text>
         <div className="sectionGrid">
           {QXL_CONDITION_SLOTS.map((slot) => (
             <QxlSlotEditor
@@ -236,7 +180,7 @@ function QxlSection({ data, catalog, assets, disabled, update }: { data: MobData
         </div>
       </Paper>
       <Paper p="md" withBorder className="slotBox">
-        <Text fw={700} mb="xs">Player interaction actions</Text>
+        <Text fw={700} mb="xs">Talking to it</Text>
         <div className="sectionGrid">
           {QXL_INTERACTION_ACTION_SLOTS.map((slot) => (
             <QxlSlotEditor
@@ -254,7 +198,7 @@ function QxlSection({ data, catalog, assets, disabled, update }: { data: MobData
         </div>
       </Paper>
       <Paper p="md" withBorder className="slotBox">
-        <Text fw={700} mb="xs">Lifecycle and combat actions</Text>
+        <Text fw={700} mb="xs">Its life</Text>
         <div className="sectionGrid">
           {QXL_LIFECYCLE_ACTION_SLOTS.map((slot) => (
             <QxlSlotEditor
@@ -271,7 +215,7 @@ function QxlSection({ data, catalog, assets, disabled, update }: { data: MobData
           ))}
         </div>
       </Paper>
-      <ValueField label="Unsupported qxl fields" value={customFields(qxl, QXL_SLOT_NAMES)} kind="raw" disabled={disabled} onChange={setExtras} />
+      {Object.keys(customFields(qxl, QXL_SLOT_NAMES)).length > 0 && <ValueField label="Other fields" value={customFields(qxl, QXL_SLOT_NAMES)} kind="raw" disabled={disabled} onChange={setExtras} />}
     </Stack>
   );
 }
@@ -280,9 +224,8 @@ function AiSection({ data, assets, disabled, update }: SectionProps) {
   const ai = asRecord(data.ai);
   return (
     <Stack gap="sm">
-      <SectionTitle title="AI goals and targets" description="Aether semicolon goal rows with typed fields for known GoalLoader entries." />
-      <GoalTable title="Goals" value={listValue(ai.goals)} assets={assets} disabled={disabled} onChange={(value) => update('ai.goals', value)} />
-      <GoalTable title="Targets" value={listValue(ai.targets)} assets={assets} disabled={disabled} onChange={(value) => update('ai.targets', value)} />
+      <GoalTable title="What it does" value={listValue(ai.goals)} assets={assets} disabled={disabled} onChange={(value) => update('ai.goals', value)} />
+      <GoalTable title="Whom it attacks" value={listValue(ai.targets)} assets={assets} disabled={disabled} onChange={(value) => update('ai.targets', value)} />
     </Stack>
   );
 }
@@ -310,11 +253,10 @@ function BehaviorSection({ data, assets, disabled, update }: SectionProps) {
   };
   return (
     <Stack gap="sm">
-      <SectionTitle title="Behavior graph" description="Visual state graph for ai.behavior" />
       <Paper p="md" withBorder className="slotBox">
         <Group grow>
-          <ValueField label="tickInterval" value={behavior.tickInterval ?? 1} kind="number" disabled={disabled} onChange={(value) => mutateBehavior((draft) => { draft.tickInterval = value; })} />
-          <Select label="initialState" data={stateIds} value={String(behavior.initialState || '')} disabled={disabled} searchable onChange={(value) => mutateBehavior((draft) => { draft.initialState = value || ''; })} />
+          <ValueField label="Checks every (ticks)" value={behavior.tickInterval ?? 1} kind="number" disabled={disabled} onChange={(value) => mutateBehavior((draft) => { draft.tickInterval = value; })} />
+          <Select label="Starts with" data={stateIds} value={String(behavior.initialState || '')} disabled={disabled} searchable onChange={(value) => mutateBehavior((draft) => { draft.initialState = value || ''; })} />
         </Group>
       </Paper>
       <div className="behaviorWorkspace">
@@ -334,7 +276,7 @@ function BehaviorSection({ data, assets, disabled, update }: SectionProps) {
                 </button>
               );
             })}
-            {stateIds.length === 0 && <Text c="dimmed" size="sm">No behavior states configured.</Text>}
+            {stateIds.length === 0 && <EmptyNote>Nothing.</EmptyNote>}
           </Stack>
         </Paper>
         <Paper p="md" withBorder className="behaviorInspector">
@@ -366,7 +308,7 @@ function BehaviorSection({ data, assets, disabled, update }: SectionProps) {
                 setSelectedState(nextId);
               }} />
               {BEHAVIOR_ACTION_SLOTS.map((slot) => (
-                <BehaviorLineList key={slot} title={slot} kind="action" value={listValue(currentState[slot])} assets={assets} disabled={disabled} onChange={(value) => mutateBehavior((draft) => { draft.states[selectedState][slot] = value; })} />
+                <BehaviorLineList key={slot} title={slotLabel(slot)} kind="action" value={listValue(currentState[slot])} assets={assets} disabled={disabled} onChange={(value) => mutateBehavior((draft) => { draft.states[selectedState][slot] = value; })} />
               ))}
               <TransitionEditor stateId={selectedState} states={states} assets={assets} disabled={disabled} onChange={(next) => mutateBehavior((draft) => { draft.states[selectedState].transitions = next; })} />
               <ValueField label="Raw state extras" value={customFields(currentState, [...BEHAVIOR_ACTION_SLOTS, 'transitions'])} kind="raw" disabled={disabled} onChange={(value) => mutateBehavior((draft) => { applyCustomFields(draft.states[selectedState], value, [...BEHAVIOR_ACTION_SLOTS, 'transitions']); })} />
@@ -385,9 +327,8 @@ function LootSection({ data, assets, disabled, update }: SectionProps) {
   const loot = asRecord(data.loot);
   return (
     <Stack gap="sm">
-      <SectionTitle title="Global loot" description="Fallback loot for non-levelled mobs or legacy configs." />
       <Paper p="md" withBorder className="slotBox">
-        <ValueField label="loot.xp" value={loot.xp ?? 0} kind="number" disabled={disabled} onChange={(value) => update('loot.xp', value)} />
+        <ValueField label="Experience" value={loot.xp ?? 0} kind="number" disabled={disabled} onChange={(value) => update('loot.xp', value)} />
       </Paper>
       <LootItemsEditor value={listValue(loot.items).map(parseLootItem)} assets={assets} disabled={disabled} onChange={(rows) => update('loot.items', rows.map(serializeLootItem))} />
     </Stack>
@@ -404,8 +345,7 @@ function LevelingSection({ data, assets, disabled, update }: SectionProps) {
   return (
     <Stack gap="sm">
       <Group justify="space-between">
-        <SectionTitle title="Leveling" description="Weighted level variants with per-level XP, loot, and attribute ranges." />
-        <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} disabled={disabled} onClick={addLevel}>Level</Button>
+          <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} disabled={disabled} onClick={addLevel}>Level</Button>
       </Group>
       {levels.map((level, index) => (
         <LevelCard
@@ -424,16 +364,7 @@ function LevelingSection({ data, assets, disabled, update }: SectionProps) {
           }}
         />
       ))}
-      {levels.length === 0 && <Paper p="md" withBorder><Text c="dimmed">No level variants configured.</Text></Paper>}
-    </Stack>
-  );
-}
-
-function AdvancedSection({ data, disabled, onChange }: { data: MobData; disabled: boolean; onChange: (data: MobData) => void }) {
-  return (
-    <Stack gap="sm">
-      <SectionTitle title="Advanced raw data" description="Unsupported or uncommon sections are preserved here." />
-      <ValueField label="Full mob YAML data" value={data} kind="raw" disabled={disabled} onChange={(value) => isPlainObject(value) && onChange(value)} />
+      {levels.length === 0 && <Paper p="md" withBorder><Text c="dimmed">It always has the level it is spawned with.</Text></Paper>}
     </Stack>
   );
 }
@@ -443,7 +374,7 @@ type SectionProps = {
   assets: AssetCatalog;
   disabled: boolean;
   update: (path: string, value: unknown) => void;
-  replace?: (field: string, value: unknown) => void;
+  replace: (field: string, value: unknown) => void;
 };
 
 function GoalTable({ title, value, assets, disabled, onChange }: { title: string; value: string[]; assets: AssetCatalog; disabled: boolean; onChange: (value: string[]) => void }) {
@@ -456,18 +387,18 @@ function GoalTable({ title, value, assets, disabled, onChange }: { title: string
         <Text fw={700}>{title}</Text>
         <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} disabled={disabled} onClick={() => commit([...rows, { priority: rows.length, type: 'float', args: [], raw: '' }])}>Goal</Button>
       </Group>
-      <Table withTableBorder withColumnBorders>
-        <Table.Thead><Table.Tr><Table.Th w={90}>Priority</Table.Th><Table.Th w={220}>Type</Table.Th><Table.Th>Arguments</Table.Th><Table.Th w={130}>Actions</Table.Th></Table.Tr></Table.Thead>
+      <Table>
+        <Table.Thead><Table.Tr><Table.Th w={90}>Priority</Table.Th><Table.Th w={220}>Type</Table.Th><Table.Th>Settings</Table.Th><Table.Th w={130} /></Table.Tr></Table.Thead>
         <Table.Tbody>
           {rows.map((row, index) => (
             <Table.Tr key={index}>
               <Table.Td><NumberInput value={row.priority} disabled={disabled} onChange={(value) => update(index, { ...row, priority: Number(value || 0) })} /></Table.Td>
-              <Table.Td><Select data={GOAL_TYPES.map((type) => ({ value: type.id, label: type.id }))} value={row.type} disabled={disabled} searchable onChange={(value) => update(index, { priority: row.priority, type: value || 'float', args: defaultGoalArgs(value || 'float'), raw: '' })} /></Table.Td>
+              <Table.Td><Select data={GOAL_TYPES.map((type) => ({ value: type.id, label: humanize(type.id) }))} value={row.type} disabled={disabled} searchable onChange={(value) => update(index, { priority: row.priority, type: value || 'float', args: defaultGoalArgs(value || 'float'), raw: '' })} /></Table.Td>
               <Table.Td><GoalArgsEditor row={row} assets={assets} disabled={disabled} onChange={(args) => update(index, { ...row, args, raw: '' })} /></Table.Td>
               <Table.Td><RowActions disabled={disabled} index={index} length={rows.length} onUp={() => commit(moveArray(rows, index, -1))} onDown={() => commit(moveArray(rows, index, 1))} onDelete={() => commit(rows.filter((_, itemIndex) => itemIndex !== index))} /></Table.Td>
             </Table.Tr>
           ))}
-          {rows.length === 0 && <Table.Tr><Table.Td colSpan={4}><Text size="sm" c="dimmed">No {title.toLowerCase()} configured.</Text></Table.Td></Table.Tr>}
+          {rows.length === 0 && <Table.Tr><Table.Td colSpan={4}><Text size="sm" c="dimmed">Nothing.</Text></Table.Td></Table.Tr>}
         </Table.Tbody>
       </Table>
     </Paper>
@@ -486,12 +417,12 @@ function GoalArgsEditor({ row, assets, disabled, onChange }: { row: GoalRow; ass
           args[index] = String(next ?? '');
           onChange(args);
         };
-        if (arg.kind === 'entity') return <EntityTypeField key={arg.name} label={arg.name} value={value} assets={assets} disabled={disabled} onChange={(next) => update(stripMinecraft(next))} />;
-        if (arg.kind === 'spell') return <PickerField key={arg.name} label={arg.name} value={value} options={assets.spellbookSpells || []} disabled={disabled} fallback="Spell id" onChange={update} />;
-        if (arg.kind === 'boolean') return <EnumField key={arg.name} label={arg.name} value={value || 'false'} options={['true', 'false']} disabled={disabled} onChange={update} />;
-        if (arg.kind === 'enum') return <EnumField key={arg.name} label={arg.name} value={value} options={[...(arg.options || [])]} disabled={disabled} onChange={update} />;
-        if (arg.kind === 'number') return <NumberInput key={arg.name} label={arg.name} value={Number(value || 0)} disabled={disabled} onChange={(next) => update(next)} />;
-        return <TextInput key={arg.name} label={arg.name} value={value} disabled={disabled} onChange={(event) => update(event.currentTarget.value)} />;
+        if (arg.kind === 'entity') return <EntityTypeField key={arg.name} label={humanize(arg.name)} value={value} assets={assets} disabled={disabled} onChange={(next) => update(stripMinecraft(next))} />;
+        if (arg.kind === 'spell') return <PickerField key={arg.name} label={humanize(arg.name)} value={value} options={assets.spellbookSpells || []} disabled={disabled} fallback="Spell id" onChange={update} />;
+        if (arg.kind === 'boolean') return <EnumField key={arg.name} label={humanize(arg.name)} value={value || 'false'} options={['true', 'false']} disabled={disabled} onChange={update} />;
+        if (arg.kind === 'enum') return <EnumField key={arg.name} label={humanize(arg.name)} value={value} options={[...(arg.options || [])]} disabled={disabled} onChange={update} />;
+        if (arg.kind === 'number') return <NumberInput key={arg.name} label={humanize(arg.name)} value={Number(value || 0)} disabled={disabled} onChange={(next) => update(next)} />;
+        return <TextInput key={arg.name} label={humanize(arg.name)} value={value} disabled={disabled} onChange={(event) => update(event.currentTarget.value)} />;
       })}
     </div>
   );
@@ -510,18 +441,18 @@ function SpellTriggersEditor({ spells, assets, disabled, onChange }: { spells: R
         return (
           <Paper key={trigger} p="md" withBorder className="slotBox">
             <Group justify="space-between" mb="sm">
-              <Text fw={700}>{trigger}</Text>
+              <Text fw={600}>{TRIGGER_LABELS[trigger]}</Text>
               <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} disabled={disabled} onClick={() => updateTrigger(trigger, [...rows, { spell: '', chance: 100, extras: {} }])}>Spell</Button>
             </Group>
             <Stack gap="xs">
               {rows.map((row, index) => (
                 <Group key={index} align="end" grow>
-                  <PickerField label="spell" value={row.spell} options={assets.spellbookSpells || []} disabled={disabled} fallback="Spell id" onChange={(value) => updateTrigger(trigger, rows.map((item, itemIndex) => itemIndex === index ? { ...item, spell: String(value || '') } : item))} />
-                  <NumberInput label="chance %" value={row.chance} disabled={disabled} min={0} max={100} onChange={(value) => updateTrigger(trigger, rows.map((item, itemIndex) => itemIndex === index ? { ...item, chance: Number(value || 0) } : item))} />
+                  <PickerField label="Skill" value={row.spell} options={assets.spellbookSpells || []} disabled={disabled} fallback="Spell id" onChange={(value) => updateTrigger(trigger, rows.map((item, itemIndex) => itemIndex === index ? { ...item, spell: String(value || '') } : item))} />
+                  <NumberInput label="Chance in %" value={row.chance} disabled={disabled} min={0} max={100} onChange={(value) => updateTrigger(trigger, rows.map((item, itemIndex) => itemIndex === index ? { ...item, chance: Number(value || 0) } : item))} />
                   <ActionIcon color="red" variant="subtle" disabled={disabled} onClick={() => updateTrigger(trigger, rows.filter((_, itemIndex) => itemIndex !== index))}><IconTrash size={16} /></ActionIcon>
                 </Group>
               ))}
-              {rows.length === 0 && <Text size="sm" c="dimmed">No spells for {trigger}.</Text>}
+              {rows.length === 0 && <EmptyNote>Nothing.</EmptyNote>}
             </Stack>
           </Paper>
         );
@@ -538,17 +469,17 @@ function AttributeTable({ title, value, assets, disabled, onChange }: { title: s
     <Paper p="md" withBorder className="slotBox">
       <Group justify="space-between" mb="sm">
         <Text fw={700}>{title}</Text>
-        <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} disabled={disabled} onClick={() => commit([...rows, { key: String(rows.length), id: 'max_health', value: 1, extras: {} }])}>Attribute</Button>
+        <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} disabled={disabled} onClick={() => commit([...rows, { key: String(rows.length), id: 'max_health', value: 1, extras: {} }])}>Stat</Button>
       </Group>
-      <Table withTableBorder withColumnBorders>
-        <Table.Thead><Table.Tr><Table.Th>Attribute</Table.Th><Table.Th w={120}>Mode</Table.Th><Table.Th w={130}>Value</Table.Th><Table.Th w={130}>Min</Table.Th><Table.Th w={130}>Max</Table.Th><Table.Th w={130}>Actions</Table.Th></Table.Tr></Table.Thead>
+      <Table>
+        <Table.Thead><Table.Tr><Table.Th>Stat</Table.Th><Table.Th w={130} /><Table.Th w={130}>Value</Table.Th><Table.Th w={130}>Min</Table.Th><Table.Th w={130}>Max</Table.Th><Table.Th w={130} /></Table.Tr></Table.Thead>
         <Table.Tbody>
           {rows.map((row, index) => {
             const mode = row.min != null || row.max != null ? 'range' : 'value';
             return (
               <Table.Tr key={`${row.key}-${index}`}>
                 <Table.Td><PickerField label="" value={row.id} options={assets.attributes || []} disabled={disabled} fallback="attribute" onChange={(value) => update(index, { ...row, id: stripMinecraft(value) })} /></Table.Td>
-                <Table.Td><Select data={['value', 'range']} value={mode} disabled={disabled} onChange={(next) => update(index, next === 'range' ? { ...row, value: undefined, min: row.value ?? row.min ?? 0, max: row.value ?? row.max ?? 0 } : { ...row, value: row.min ?? row.value ?? 0, min: undefined, max: undefined })} /></Table.Td>
+                <Table.Td><Select data={[{ value: 'value', label: 'Fixed' }, { value: 'range', label: 'Random' }]} value={mode} disabled={disabled} onChange={(next) => update(index, next === 'range' ? { ...row, value: undefined, min: row.value ?? row.min ?? 0, max: row.value ?? row.max ?? 0 } : { ...row, value: row.min ?? row.value ?? 0, min: undefined, max: undefined })} /></Table.Td>
                 <Table.Td><NumberInput value={row.value ?? ''} disabled={disabled || mode !== 'value'} onChange={(value) => update(index, { ...row, value: Number(value || 0) })} /></Table.Td>
                 <Table.Td><NumberInput value={row.min ?? ''} disabled={disabled || mode !== 'range'} onChange={(value) => update(index, { ...row, min: Number(value || 0) })} /></Table.Td>
                 <Table.Td><NumberInput value={row.max ?? ''} disabled={disabled || mode !== 'range'} onChange={(value) => update(index, { ...row, max: Number(value || 0) })} /></Table.Td>
@@ -556,7 +487,7 @@ function AttributeTable({ title, value, assets, disabled, onChange }: { title: s
               </Table.Tr>
             );
           })}
-          {rows.length === 0 && <Table.Tr><Table.Td colSpan={6}><Text size="sm" c="dimmed">No attributes configured.</Text></Table.Td></Table.Tr>}
+          {rows.length === 0 && <Table.Tr><Table.Td colSpan={6}><Text size="sm" c="dimmed">The rank and the level decide.</Text></Table.Td></Table.Tr>}
         </Table.Tbody>
       </Table>
     </Paper>
@@ -567,18 +498,18 @@ function LootItemsEditor({ value, assets, disabled, onChange }: { value: LootIte
   return (
     <Paper p="md" withBorder className="slotBox">
       <Group justify="space-between" mb="sm">
-        <Text fw={700}>Loot items</Text>
+        <Text fw={600}>Items</Text>
         <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} disabled={disabled} onClick={() => onChange([...value, { item: '', chance: 100 }])}>Item</Button>
       </Group>
       <Stack gap="xs">
         {value.map((row, index) => (
           <Group key={index} align="end" grow>
-            <PickerField label="item" value={row.item} options={assets.items} disabled={disabled} fallback="item id" onChange={(item) => onChange(value.map((entry, entryIndex) => entryIndex === index ? { ...entry, item: String(item || '') } : entry))} />
-            <NumberInput label="chance %" value={row.chance} disabled={disabled} min={0} onChange={(chance) => onChange(value.map((entry, entryIndex) => entryIndex === index ? { ...entry, chance: Number(chance || 0) } : entry))} />
+            <PickerField label="Item" value={row.item} options={assets.items} disabled={disabled} fallback="item id" onChange={(item) => onChange(value.map((entry, entryIndex) => entryIndex === index ? { ...entry, item: String(item || '') } : entry))} />
+            <NumberInput label="Chance in %" value={row.chance} disabled={disabled} min={0} onChange={(chance) => onChange(value.map((entry, entryIndex) => entryIndex === index ? { ...entry, chance: Number(chance || 0) } : entry))} />
             <ActionIcon color="red" variant="subtle" disabled={disabled} onClick={() => onChange(value.filter((_, entryIndex) => entryIndex !== index))}><IconTrash size={16} /></ActionIcon>
           </Group>
         ))}
-        {value.length === 0 && <Text size="sm" c="dimmed">No loot items configured.</Text>}
+        {value.length === 0 && <Text size="sm" c="dimmed">Nothing.</Text>}
       </Stack>
     </Paper>
   );
@@ -622,16 +553,16 @@ function LevelCard({ level, levels, index, assets, disabled, onChange, onDelete,
             if (event.key === 'Escape') setLevelDraft(level.level);
           }}
         />
-        <NumberInput label="Weight" value={level.weight} disabled={disabled} min={0} onChange={(value) => onChange({ ...level, weight: Number(value || 0) })} />
-        <Select label="XP mode" data={['range', 'value']} value={level.xpMode} disabled={disabled} onChange={(value) => onChange({ ...level, xpMode: value === 'value' ? 'value' : 'range', xpMax: value === 'value' ? level.xpMin : level.xpMax })} />
-        <NumberInput label={level.xpMode === 'value' ? 'XP value' : 'XP min'} value={level.xpMin} disabled={disabled} min={0} onChange={(value) => onChange({ ...level, xpMin: Number(value || 0), xpMax: level.xpMode === 'value' ? Number(value || 0) : level.xpMax })} />
-        {level.xpMode === 'range' && <NumberInput label="XP max" value={level.xpMax} disabled={disabled} min={0} onChange={(value) => onChange({ ...level, xpMax: Number(value || 0) })} />}
+        <NumberInput label="How often" value={level.weight} disabled={disabled} min={0} onChange={(value) => onChange({ ...level, weight: Number(value || 0) })} />
+        <Select label="Experience" data={[{ value: 'range', label: 'Random' }, { value: 'value', label: 'Fixed' }]} value={level.xpMode} disabled={disabled} onChange={(value) => onChange({ ...level, xpMode: value === 'value' ? 'value' : 'range', xpMax: value === 'value' ? level.xpMin : level.xpMax })} />
+        <NumberInput label={level.xpMode === 'value' ? 'Amount' : 'From'} value={level.xpMin} disabled={disabled} min={0} onChange={(value) => onChange({ ...level, xpMin: Number(value || 0), xpMax: level.xpMode === 'value' ? Number(value || 0) : level.xpMax })} />
+        {level.xpMode === 'range' && <NumberInput label="To" value={level.xpMax} disabled={disabled} min={0} onChange={(value) => onChange({ ...level, xpMax: Number(value || 0) })} />}
       </Group>
       <Box mt="md">
         <LootItemsEditor value={level.items} assets={assets} disabled={disabled} onChange={(items) => onChange({ ...level, items })} />
       </Box>
       <Box mt="md">
-        <AttributeTable title="Level attributes" value={serializeAttributes(level.attributes)} assets={assets} disabled={disabled} onChange={(value) => onChange({ ...level, attributes: normalizeAttributes(value) })} />
+        <AttributeTable title="Stats at this level" value={serializeAttributes(level.attributes)} assets={assets} disabled={disabled} onChange={(value) => onChange({ ...level, attributes: normalizeAttributes(value) })} />
       </Box>
       {Object.keys(level.extras).length > 0 && <Box mt="md"><ValueField label="Level extras" value={level.extras} kind="raw" disabled={disabled} onChange={(value) => onChange({ ...level, extras: asRecord(value) })} /></Box>}
     </Paper>
@@ -664,7 +595,7 @@ function BehaviorLineList({ title, kind, value, assets, disabled, onChange }: { 
           return (
             <Paper key={index} p="xs" withBorder>
               <Group align="end" wrap="nowrap">
-                <Select label="type" data={specs.map((item) => ({ value: item.id, label: item.id }))} value={row.type} disabled={disabled} searchable onChange={(value) => update(index, { type: value || '', args: defaultBehaviorArgs(specs, value || ''), raw: '' })} />
+                <Select label="type" data={specs.map((item) => ({ value: item.id, label: humanize(item.id) }))} value={row.type} disabled={disabled} searchable onChange={(value) => update(index, { type: value || '', args: defaultBehaviorArgs(specs, value || ''), raw: '' })} />
                 <Box style={{ flex: 1 }}>
                   <BehaviorArgsEditor row={row} spec={spec} assets={assets} disabled={disabled} onChange={(args) => update(index, { ...row, args, raw: '' })} />
                 </Box>
@@ -695,12 +626,12 @@ function BehaviorArgsEditor({ row, spec, assets, disabled, onChange }: { row: Be
           args[index] = String(next ?? '');
           onChange(args);
         };
-        if (arg.kind === 'spell') return <PickerField key={arg.name} label={arg.name} value={value} options={assets.spellbookSpells || []} disabled={disabled} fallback="Spell id" description={arg.description} onChange={update} />;
-        if (arg.kind === 'entity') return <EntityTypeField key={arg.name} label={arg.name} value={value} assets={assets} disabled={disabled} description={arg.description} onChange={(next) => update(stripMinecraft(next))} />;
-        if (arg.kind === 'boolean') return <EnumField key={arg.name} label={arg.name} value={value || 'false'} options={['true', 'false']} disabled={disabled} onChange={update} />;
-        if (arg.kind === 'enum') return <EnumField key={arg.name} label={arg.name} value={value} options={[...(arg.options || [])]} disabled={disabled} onChange={update} />;
-        if (arg.kind === 'number') return <NumberInput key={arg.name} label={arg.name} description={arg.description} value={Number(value || 0)} disabled={disabled} onChange={(next) => update(next)} />;
-        return <TextInput key={arg.name} label={arg.name} description={arg.description} value={value} disabled={disabled} onChange={(event) => update(event.currentTarget.value)} />;
+        if (arg.kind === 'spell') return <PickerField key={arg.name} label={humanize(arg.name)} value={value} options={assets.spellbookSpells || []} disabled={disabled} fallback="Spell id" description={arg.description} onChange={update} />;
+        if (arg.kind === 'entity') return <EntityTypeField key={arg.name} label={humanize(arg.name)} value={value} assets={assets} disabled={disabled} description={arg.description} onChange={(next) => update(stripMinecraft(next))} />;
+        if (arg.kind === 'boolean') return <EnumField key={arg.name} label={humanize(arg.name)} value={value || 'false'} options={['true', 'false']} disabled={disabled} onChange={update} />;
+        if (arg.kind === 'enum') return <EnumField key={arg.name} label={humanize(arg.name)} value={value} options={[...(arg.options || [])]} disabled={disabled} onChange={update} />;
+        if (arg.kind === 'number') return <NumberInput key={arg.name} label={humanize(arg.name)} description={arg.description} value={Number(value || 0)} disabled={disabled} onChange={(next) => update(next)} />;
+        return <TextInput key={arg.name} label={humanize(arg.name)} description={arg.description} value={value} disabled={disabled} onChange={(event) => update(event.currentTarget.value)} />;
       })}
     </div>
   );
@@ -777,20 +708,6 @@ function GoalProfilesEditor({ behavior, assets, disabled, onChange }: { behavior
   );
 }
 
-function SectionTitle({ title, description }: { title: string; description: string }) {
-  return <Box><Title order={2}>{title}</Title><Text size="sm" c="dimmed">{description}</Text></Box>;
-}
-
-function ValidationSummary({ errors }: { errors: Record<string, string> }) {
-  const entries = Object.entries(errors);
-  if (entries.length === 0) return <Alert color="green" variant="light" mb="sm">No mob config issues detected. </Alert>;
-  return (
-    <Alert color="red" variant="light" mb="sm" title={`${entries.length} issue${entries.length === 1 ? '' : 's'}`}>
-      <Stack gap={2}>{entries.map(([key, message]) => <Text key={key} size="sm"><b>{key}</b>: {message}</Text>)}</Stack>
-    </Alert>
-  );
-}
-
 function EntityTypeField({ label, value, description, assets, disabled, onChange }: { label: string; value: unknown; description?: string; assets: AssetCatalog; disabled: boolean; onChange: (value: unknown) => void }) {
   return <PickerField label={label} value={String(value ?? '')} options={assets.entityTypes || []} disabled={disabled} fallback="entity type" onChange={onChange} description={description} />;
 }
@@ -807,11 +724,6 @@ function EnumField({ label, value, options, disabled, onChange }: { label: strin
   return <Select label={label} value={String(value ?? '')} data={options} disabled={disabled} searchable onChange={(value) => onChange(value || '')} />;
 }
 
-function TagsField({ label, value, disabled, onChange }: { label: string; value: unknown; disabled: boolean; onChange: (value: string[]) => void }) {
-  const text = Array.isArray(value) ? value.map(String).join('\n') : '';
-  return <Textarea label={label} description="One entry per line." value={text} disabled={disabled} autosize minRows={2} onChange={(event) => onChange(event.currentTarget.value.split('\n').map((line) => line.trim()).filter(Boolean))} />;
-}
-
 function RowActions({ disabled, index, length, onUp, onDown, onDelete }: { disabled: boolean; index: number; length: number; onUp: () => void; onDown: () => void; onDelete: () => void }) {
   return (
     <Group gap={4}>
@@ -822,29 +734,18 @@ function RowActions({ disabled, index, length, onUp, onDown, onDelete }: { disab
   );
 }
 
-function parseMobYaml(yaml: string): { data: MobData; error?: string } {
-  try {
-    const parsed = parseDocument(yaml || '{}').toJS();
-    return { data: isPlainObject(parsed) ? parsed : {} };
-  } catch (error) {
-    return { data: {}, error: error instanceof Error ? error.message : 'Invalid YAML' };
-  }
-}
-
 function validateMob(data: MobData, assets: AssetCatalog) {
   const errors: Record<string, string> = {};
-  if (!String(data.class || '').trim()) errors.class = 'Required. Aether uses this class to instantiate the creature.';
-  if (!String(data.displayType || '').trim()) errors.displayType = 'Required. Use a vanilla entity type such as pig, zombie, or player.';
+  if (!String(data.class || '').trim()) errors.class = 'The code of the mob is missing. Use de.erethon.aether.creature.AetherBaseMob under Advanced.';
+  if (!String(data.displayType || '').trim()) errors.displayType = 'Choose what the mob looks like.';
   const breakbar = asRecord(asRecord(data.boss).breakbar);
   for (const field of BREAKBAR_FIELDS) {
     if (breakbar[field.key] == null) continue;
     const value = Number(breakbar[field.key]);
-    if (!Number.isFinite(value) || (field.whole && !Number.isInteger(value))) errors[`boss.breakbar.${field.key}`] = `Must be ${field.whole ? 'a whole number' : 'a number'}.`;
-    else if (value < field.min || value > field.max) errors[`boss.breakbar.${field.key}`] = `Must be between ${field.min} and ${field.max}.`;
+    if (!Number.isFinite(value) || (field.whole && !Number.isInteger(value))) errors[`boss.breakbar.${field.key}`] = `${field.label} must be ${field.whole ? 'a whole number' : 'a number'}.`;
+    else if (value < field.min || value > field.max) errors[`boss.breakbar.${field.key}`] = `${field.label} must be between ${field.min} and ${field.max}.`;
   }
-  if (breakbar.intervalTicks != null && Number(breakbar.intervalTicks) < Number(breakbar.windowTicks ?? 140) + 20) errors['boss.breakbar.intervalTicks'] = 'Must be at least windowTicks + 20.';
-  if (!String(asRecord(data.name).en || '').trim()) errors['name.en'] = 'Recommended. English is the fallback display name.';
-  if (!String(asRecord(data.name).de || '').trim()) errors['name.de'] = 'Recommended for German player-facing content.';
+  if (breakbar.intervalTicks != null && Number(breakbar.intervalTicks) < Number(breakbar.windowTicks ?? 140) + 20) errors['boss.breakbar.intervalTicks'] = 'The interval must be at least 20 ticks longer than the window.';
   for (const level of normalizeLevels(data.leveling)) {
     if (!/^\d+$/.test(level.level)) errors[`leveling.${level.level}`] = 'Level keys must be numeric.';
     if (level.xpMode === 'range' && level.xpMin > level.xpMax) errors[`leveling.${level.level}.xp`] = 'XP min cannot be greater than XP max.';
@@ -856,7 +757,7 @@ function validateMob(data: MobData, assets: AssetCatalog) {
   const availableItems = new Set((assets.items || []).map((item) => item.id));
   if (availableItems.size > 0) {
     listValue(asRecord(data.loot).items).map(parseLootItem).forEach((item, index) => {
-      if (item.item && !availableItems.has(item.item)) errors[`loot.items.${index}`] = `${item.item} is not in the Hephaestus item catalog.`;
+      if (item.item && !availableItems.has(item.item)) errors[`loot.items.${index}`] = `${item.item} in the loot does not exist.`;
     });
   }
   const behavior = asRecord(asRecord(data.ai).behavior);
@@ -964,17 +865,6 @@ function serializeLootItem(row: LootItemRow) {
   return `${row.item};${row.chance}`;
 }
 
-function setPathValue(target: Record<string, any>, path: string, value: unknown) {
-  const parts = path.split('.');
-  let current = target;
-  for (let index = 0; index < parts.length - 1; index++) {
-    const part = parts[index];
-    if (!isPlainObject(current[part])) current[part] = {};
-    current = current[part];
-  }
-  current[parts[parts.length - 1]] = value;
-}
-
 function listValue(value: unknown): string[] {
   if (Array.isArray(value)) return value.map(String);
   if (value == null || isPlainObject(value)) return [];
@@ -992,10 +882,6 @@ function applyCustomFields(target: Record<string, any>, value: unknown, known: s
   if (isPlainObject(value)) {
     for (const [key, fieldValue] of Object.entries(value)) target[key] = fieldValue;
   }
-}
-
-function omit(data: Record<string, any>, keys: string[]) {
-  return Object.fromEntries(Object.entries(data).filter(([key]) => !keys.includes(key)));
 }
 
 function stripMinecraft(value: unknown) {
@@ -1045,56 +931,25 @@ function moveArray<T>(items: T[], index: number, direction: number) {
   return next;
 }
 
-function mobTitle(data: MobData, selectedPath: string) {
-  return String(asRecord(data.name).en || asRecord(data.name).de || selectedPath || 'Aether mob');
-}
-
-function simpleClassName(value: unknown) {
-  const text = String(value || '');
-  if (!text) return 'No class';
-  const dot = text.lastIndexOf('.');
-  return dot >= 0 ? text.slice(dot + 1) : text;
-}
-
 function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value ?? {}));
 }
 
-function asRecord(value: unknown): Record<string, any> {
-  return isPlainObject(value) ? value as Record<string, any> : {};
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
-}
-
-const AETHER_SECTIONS = [
-  { value: 'identity', label: 'Identity' },
-  { value: 'combat', label: 'Combat' },
-  { value: 'boss', label: 'Boss' },
-  { value: 'qxl', label: 'QXL' },
-  { value: 'ai', label: 'AI' },
-  { value: 'behavior', label: 'Behavior' },
-  { value: 'loot', label: 'Loot' },
-  { value: 'leveling', label: 'Leveling' },
-  { value: 'advanced', label: 'Advanced' }
-];
-
 const QXL_CONDITION_SLOTS = [
-  { name: 'visibilityConditions', title: 'Visibility conditions' },
-  { name: 'spawnConditions', title: 'Spawn conditions' }
+  { name: 'visibilityConditions', title: 'Players see it only if' },
+  { name: 'spawnConditions', title: 'Spawns only if' }
 ] as const;
 
 const QXL_INTERACTION_ACTION_SLOTS = [
-  { name: 'rightClickActions', title: 'Right click actions' },
-  { name: 'leftClickActions', title: 'Left click actions' }
+  { name: 'rightClickActions', title: 'When a player right-clicks it' },
+  { name: 'leftClickActions', title: 'When a player left-clicks it' }
 ] as const;
 
 const QXL_LIFECYCLE_ACTION_SLOTS = [
-  { name: 'spawnActions', title: 'Spawn actions' },
-  { name: 'deathActions', title: 'Death actions' },
-  { name: 'damageActions', title: 'Damage actions' },
-  { name: 'attackActions', title: 'Attack actions' }
+  { name: 'spawnActions', title: 'When it spawns' },
+  { name: 'deathActions', title: 'When it dies' },
+  { name: 'damageActions', title: 'When it takes damage' },
+  { name: 'attackActions', title: 'When it attacks' }
 ] as const;
 
 const QXL_SLOT_NAMES = [

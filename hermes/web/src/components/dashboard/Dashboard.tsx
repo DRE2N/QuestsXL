@@ -7,6 +7,7 @@ import { EventTelemetryPanel } from '../events/EventTelemetryPanel';
 import { OpenDrafts } from '../drafts/OpenDrafts';
 import type { DraftSummary } from '../../model/editBuffers';
 import type { ContentType } from '../../api/types';
+import { displayNameOf, recentFiles, type IndexEntry } from '../../model/contentIndex';
 
 type ServerStatus = {
   name?: string;
@@ -26,7 +27,7 @@ const GROUP_LABELS: Record<string, string> = { QXL: 'QuestsXL' };
 
 type MetricSample = { at: number; tps: number; mspt: number };
 
-export function Dashboard({ types, drafts, onOpenDraft, onOpenType, onOpenServer }: { types: ContentType[]; drafts: DraftSummary[]; onOpenDraft: (draft: DraftSummary) => void; onOpenType: (type: string) => void | Promise<void>; onOpenServer: () => void }) {
+export function Dashboard({ types, drafts, index, onOpenFile, onOpenType, onOpenServer }: { types: ContentType[]; drafts: DraftSummary[]; index: IndexEntry[]; onOpenFile: (type: string, path: string) => void; onOpenType: (type: string) => void | Promise<void>; onOpenServer: () => void }) {
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [samples, setSamples] = useState<MetricSample[]>([]);
 
@@ -64,7 +65,8 @@ export function Dashboard({ types, drafts, onOpenDraft, onOpenType, onOpenServer
               <Title order={1}>Content</Title>
               <IncidentPreview />
             </Group>
-            <OpenDrafts drafts={drafts} types={types} onOpen={onOpenDraft} />
+            <OpenDrafts drafts={drafts} types={types} onOpen={(draft) => onOpenFile(draft.type, draft.path)} />
+            <RecentFiles index={index} types={types} onOpen={onOpenFile} />
             <div className="categoryGroups">
               {groups.map((group) => (
                 <section key={group.group} className="categoryGroup">
@@ -112,6 +114,24 @@ export function Dashboard({ types, drafts, onOpenDraft, onOpenType, onOpenServer
         <EventTelemetryPanel />
       </Stack>
     </Box>
+  );
+}
+
+function RecentFiles({ index, types, onOpen }: { index: IndexEntry[]; types: ContentType[]; onOpen: (type: string, path: string) => void }) {
+  const files = useMemo(() => {
+    const known = new Map(index.map((entry) => [`${entry.type}/${entry.path}`, entry]));
+    return recentFiles().slice(0, 6).map((entry) => known.get(`${entry.type}/${entry.path}`) ?? entry);
+  }, [index]);
+  if (files.length === 0) return null;
+  return (
+    <section className="recentFiles" aria-label="Recently opened">
+      <Title order={3} mb={6}>Recently opened</Title>
+      <div>{files.map((entry) => (
+        <button key={`${entry.type}/${entry.path}`} type="button" className="categoryLink" onClick={() => onOpen(entry.type, entry.path)}>
+          <span>{displayNameOf(entry)}</span><small>{types.find((type) => type.id === entry.type)?.label ?? entry.type}</small>
+        </button>
+      ))}</div>
+    </section>
   );
 }
 

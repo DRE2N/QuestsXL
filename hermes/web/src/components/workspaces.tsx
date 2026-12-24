@@ -22,11 +22,16 @@ import { FactionsQuarterWorkspace } from './factions/FactionsQuarterWorkspace';
 import { FactionsScoringWorkspace } from './factions/FactionsScoringWorkspace';
 import { FactionsTitlesWorkspace } from './factions/FactionsTitlesWorkspace';
 import { FactionsWarUpgradesWorkspace } from './factions/FactionsWarUpgradesWorkspace';
+import { HecateClassWorkspace } from './hecate/HecateClassWorkspace';
 import { HecateCombatWorkspace } from './hecate/HecateCombatWorkspace';
 import { HecateLooksWorkspace } from './hecate/HecateLooksWorkspace';
 import { HecateMasteriesWorkspace } from './hecate/HecateMasteriesWorkspace';
+import { HecateTraitlineWorkspace } from './hecate/HecateTraitlineWorkspace';
 import { HecateTrialsWorkspace } from './hecate/HecateTrialsWorkspace';
-import { StructuredContentWorkspace } from './StructuredContentEditor';
+import { EditorFrame } from './editor/EditorFrame';
+import { RawYamlEditor } from './fields/RawYamlEditor';
+import { HephaestusWorkspace } from './hephaestus/HephaestusWorkspace';
+import { SpellbookWorkspace } from './spellbook/SpellbookWorkspace';
 import { TranslationWorkspace } from './translations/TranslationWorkspace';
 
 export type SecondaryContentAccess = {
@@ -49,7 +54,7 @@ export type WorkspaceProps = {
 /** Types that are edited as a graph of steps. */
 export const GRAPH_TYPES = ['quests', 'events', 'interactions', 'macros', 'periodicQuests', 'globalObjectives'];
 
-/** The editors of all types that have one of their own. The others use the form for structured content. */
+/** The editors of all types that have one of their own. */
 export const WORKSPACES: Record<string, ComponentType<WorkspaceProps>> = {
   aetherCurves: AetherCurvesWorkspace,
   aetherMobs: AetherMobWorkspace,
@@ -72,14 +77,28 @@ export const WORKSPACES: Record<string, ComponentType<WorkspaceProps>> = {
   factionsScoring: FactionsScoringWorkspace,
   factionsTitles: FactionsTitlesWorkspace,
   factionsWarUpgrades: FactionsWarUpgradesWorkspace,
+  hecateClasses: HecateClassWorkspace,
   hecateCombat: HecateCombatWorkspace,
   hecateMasteries: HecateMasteriesWorkspace,
+  hecateTraitlines: HecateTraitlineWorkspace,
   hecateTravelLooks: HecateLooksWorkspace,
   hecateTrials: HecateTrialsWorkspace,
+  hephaestusCosmetics: HephaestusWorkspace,
+  hephaestusItems: HephaestusWorkspace,
+  hephaestusJobRecipes: HephaestusWorkspace,
+  hephaestusJobs: HephaestusWorkspace,
+  hephaestusShops: HephaestusWorkspace,
+  hephaestusSilkDrops: HephaestusWorkspace,
+  hephaestusUpgrades: HephaestusWorkspace,
+  hephaestusVanillaRecipes: HephaestusWorkspace,
+  spellbookEffects: SpellbookWorkspace,
+  spellbookSpells: SpellbookWorkspace,
+  spellbookTraits: SpellbookWorkspace,
   translations: TranslationWorkspace,
   worldPoints: WorldPointsWorkspace
 };
 
-export function structuredWorkspace({ onYamlChange, ...props }: WorkspaceProps) {
-  return <StructuredContentWorkspace {...props} onChange={onYamlChange} />;
+/** For types without an editor of their own. */
+export function RawWorkspace({ selectedPath, yaml, disabled, onYamlChange }: WorkspaceProps) {
+  return <EditorFrame title={selectedPath} path={selectedPath} yaml={yaml} disabled={disabled} sections={[{ id: 'yaml', label: 'YAML', render: () => <RawYamlEditor value={yaml} disabled={disabled} minRows={28} onChange={onYamlChange} /> }]} onYamlChange={onYamlChange} />;
 }

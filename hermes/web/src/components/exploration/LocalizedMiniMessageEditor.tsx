@@ -1,5 +1,4 @@
-import { SimpleGrid } from '@mantine/core';
-import { MiniMessageField } from '../fields/ValueField';
+import { TranslationPairField } from '../fields/TranslationField';
 
 export type LocalizedText = {
   en: string;
@@ -14,12 +13,7 @@ export function LocalizedMiniMessageEditor({ label, value, disabled, compact = f
   compact?: boolean;
   onChange: (value: LocalizedText) => void;
 }) {
-  return (
-    <SimpleGrid cols={{ base: 1, md: 2 }} spacing="xs">
-      <MiniMessageField label={`${label}.en`} value={value.en} compact={compact} disabled={disabled} onChange={(next) => onChange({ ...value, en: String(next ?? '') })} />
-      <MiniMessageField label={`${label}.de`} value={value.de} compact={compact} disabled={disabled} onChange={(next) => onChange({ ...value, de: String(next ?? '') })} />
-    </SimpleGrid>
-  );
+  return <TranslationPairField label={label} en={value.en} de={value.de} compact={compact} disabled={disabled} onChange={(language, text) => onChange({ ...value, [language]: text })} />;
 }
 
 export function localizedFromRecord(values: Record<string, string>, key: string, fallback = ''): LocalizedText {

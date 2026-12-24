@@ -1,4 +1,4 @@
-import { Badge, Box, Button, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Text } from '@mantine/core';
+import { Badge, Button, Group, NumberInput, Paper, Select, SimpleGrid, Stack, Text } from '@mantine/core';
 import type { AssetCatalog } from '../../api/types';
 
 type Slot = { level?: number; traits?: string[] };
@@ -22,17 +22,13 @@ export function HecateTraitSlotsEditor({ value, assets, disabled, onChange }: { 
   };
   return (
     <Stack gap="xs">
-      <Box>
-        <Text size="sm" fw={600}>Trait slots</Text>
-        <Text size="xs" c="dimmed">Players pick one trait per slot outside combat. The first trait is free, each of the others costs one passed trial.</Text>
-      </Box>
       {SLOTS.map(({ key, label, level, hint }) => {
         const slot = slots[key];
         if (!slot) {
           return (
             <Paper key={key} p="sm" withBorder>
               <Group justify="space-between">
-                <Text size="sm" c="dimmed">{label}: not used by this discipline</Text>
+                <Text size="sm" c="dimmed">{label}: not used</Text>
                 <Button size="xs" variant="light" disabled={disabled} onClick={() => update(key, { level, traits: ['', '', ''] })}>Add slot</Button>
               </Group>
             </Paper>

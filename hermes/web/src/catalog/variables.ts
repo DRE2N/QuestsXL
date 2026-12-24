@@ -91,3 +91,15 @@ function catalogFor(catalog: Catalog, category: EntryCategory) {
   if (category === 'condition') return catalog.conditions;
   return catalog.objectives;
 }
+
+/** Choices for a picker, each variable once. */
+export function variableSelectData(variables: VariableOption[]) {
+  const byToken = new Map<string, { value: string; label: string }>();
+  for (const variable of variables) {
+    const token = variableToken(variable);
+    if (byToken.has(token)) continue;
+    const source = variable.source ? ` (${variable.source})` : '';
+    byToken.set(token, { value: token, label: `${token}${source}` });
+  }
+  return Array.from(byToken.values());
+}

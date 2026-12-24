@@ -99,7 +99,11 @@ export function setCurveInYaml(yaml: string, attribute: string, curve: StatCurve
   return doc.toString({ lineWidth: 0, flowCollectionPadding: /\{ /.test(yaml) });
 }
 
+const ATTRIBUTE_LABELS: Record<string, string> = { stat_cdr: 'Cooldown reduction', stat_healingpower: 'Healing power', stat_crit_chance: 'Critical hit chance', stat_crit_damage: 'Critical hit damage', stat_energy_regen: 'Energy regeneration', stat_health_regen: 'Health regeneration' };
+
 export function attributeLabel(attribute: string) {
+  const known = ATTRIBUTE_LABELS[attribute.replace(/^minecraft:/, '')];
+  if (known) return known;
   const name = attribute.replace(/^minecraft:/, '').replace(/^stat_/, '').replaceAll('_', ' ');
   return name.charAt(0).toUpperCase() + name.slice(1);
 }

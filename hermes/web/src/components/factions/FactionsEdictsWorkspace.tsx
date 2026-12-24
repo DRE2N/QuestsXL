@@ -1,5 +1,6 @@
+import { PlainTranslationField } from '../fields/TranslationField';
 import { useMemo, useState } from 'react';
-import { Alert, Badge, Box, Button, Group, NavLink, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Tabs, Text, Title, TextInput, Textarea } from '@mantine/core';
+import { Alert, Badge, Box, Button, Group, NavLink, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Tabs, Text, Title, TextInput } from '@mantine/core';
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 
@@ -110,10 +111,8 @@ export function FactionsEdictsWorkspace({ selectedPath, yaml, disabled, onYamlCh
                           <Button size="xs" color="red" variant="subtle" disabled={disabled} onClick={() => removeEdict(current)}>Remove</Button>
                         </Group>
                         <SimpleGrid cols={{ base: 1, md: 2 }}>
-                          <TextInput label="Name (English)" value={String(edict.name?.en ?? '')} disabled={disabled} onChange={(event) => setIn(['edicts', current, 'name', 'en'], event.currentTarget.value)} />
-                          <TextInput label="Name (German)" value={String(edict.name?.de ?? '')} disabled={disabled} onChange={(event) => setIn(['edicts', current, 'name', 'de'], event.currentTarget.value)} />
-                          <Textarea label="Description (English)" autosize minRows={2} value={String(edict.description?.en ?? '')} disabled={disabled} onChange={(event) => setIn(['edicts', current, 'description', 'en'], event.currentTarget.value)} />
-                          <Textarea label="Description (German)" autosize minRows={2} value={String(edict.description?.de ?? '')} disabled={disabled} onChange={(event) => setIn(['edicts', current, 'description', 'de'], event.currentTarget.value)} />
+                          <PlainTranslationField label="Name" value={edict?.name} disabled={disabled} onChange={(language, text) => setIn(['edicts', current, 'name', language], text)} />
+                          <PlainTranslationField label="Description" long value={edict?.description} disabled={disabled} onChange={(language, text) => setIn(['edicts', current, 'description', language], text)} />
                         </SimpleGrid>
                         <SimpleGrid cols={{ base: 1, md: 3 }}>
                           <Select label="Effect" data={Object.entries(EFFECTS).map(([value, item]) => ({ value, label: item.label }))} value={String(edict.effect ?? '').toUpperCase() || null} disabled={disabled} allowDeselect={false}

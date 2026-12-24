@@ -1,3 +1,4 @@
+import { PlainTranslationField } from '../fields/TranslationField';
 import { useMemo, useState } from 'react';
 import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Tabs, TagsInput, Text, Title, TextInput, Tooltip } from '@mantine/core';
 import { parseDocument } from 'yaml';
@@ -87,8 +88,7 @@ export function FactionsMetasWorkspace({ selectedPath, yaml, disabled, onYamlCha
                         <Tooltip label="Remove meta"><ActionIcon color="red" variant="subtle" disabled={disabled} onClick={() => setIn(['metas', id], undefined)}>✕</ActionIcon></Tooltip>
                       </Group>
                       <SimpleGrid cols={{ base: 1, md: 2 }}>
-                        <TextInput label="Name (English)" value={meta?.name?.en ?? ''} disabled={disabled} onChange={(event) => setIn(['metas', id, 'name', 'en'], event.currentTarget.value)} />
-                        <TextInput label="Name (German)" value={meta?.name?.de ?? ''} disabled={disabled} onChange={(event) => setIn(['metas', id, 'name', 'de'], event.currentTarget.value)} />
+                        <PlainTranslationField label="Name" value={meta?.name} disabled={disabled} onChange={(language, text) => setIn(['metas', id, 'name', language], text)} />
                         <Select label="Hosted by" description="Every alliance has at most one meta." data={ALLIANCES} value={String(meta?.alliance ?? -1)} disabled={disabled} allowDeselect={false}
                           onChange={(value) => setIn(['metas', id, 'alliance'], Number(value ?? -1))} />
                         <TextInput label="QuestsXL event" description="The first event of the chain." value={meta?.event ?? ''} disabled={disabled}

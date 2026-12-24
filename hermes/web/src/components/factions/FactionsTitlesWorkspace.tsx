@@ -1,5 +1,6 @@
+import { PlainTranslationField } from '../fields/TranslationField';
 import { useMemo } from 'react';
-import { Alert, Badge, Box, Group, Paper, ScrollArea, SimpleGrid, Stack, Tabs, Text, TextInput } from '@mantine/core';
+import { Alert, Badge, Box, Group, Paper, ScrollArea, Stack, Tabs, Text } from '@mantine/core';
 import { parseDocument } from 'yaml';
 import { MAX_TITLE_LENGTH, TITLE_LEVELS, validateTitles } from '../../model/factionTitles';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
@@ -20,13 +21,8 @@ export function FactionsTitlesWorkspace({ selectedPath, yaml, disabled, onYamlCh
     onYamlChange(doc.toString());
   };
   const title = (alliance: string, path: string[], label: string) => (
-    <SimpleGrid cols={2} key={path.join('.')}>
-      {(['en', 'de'] as const).map((language) => (
-        <TextInput key={language} label={`${label} (${language === 'en' ? 'English' : 'German'})`} maxLength={MAX_TITLE_LENGTH} disabled={disabled}
-          value={String([...path, language].reduce((value: any, key) => value?.[key], alliances[alliance]) ?? '')}
-          onChange={(event) => setIn(['alliances', alliance, ...path, language], event.currentTarget.value)} />
-      ))}
-    </SimpleGrid>
+    <PlainTranslationField key={path.join('.')} label={label} maxLength={MAX_TITLE_LENGTH} disabled={disabled} value={path.reduce((value: any, key) => value?.[key], alliances[alliance])}
+      onChange={(language, text) => setIn(['alliances', alliance, ...path, language], text)} />
   );
 
   return (
@@ -53,7 +49,7 @@ export function FactionsTitlesWorkspace({ selectedPath, yaml, disabled, onYamlCh
               <Stack gap="md">
                 {hints.length > 0 && <Alert color="red" variant="light" title="Problems">{hints.map((hint) => <Text key={hint} size="sm">{hint}</Text>)}</Alert>}
                 <Alert variant="light" title="How it works">A faction and its leader get the titles of the faction's level, officers and members keep theirs. They show in /f show, on faction and player names in chat and when a faction reaches a new level.</Alert>
-                <Tabs defaultValue={Object.keys(alliances)[0]}>
+                <Tabs key={Object.keys(alliances)[0]} defaultValue={Object.keys(alliances)[0]}>
                   <Tabs.List>
                     {Object.keys(alliances).map((id) => <Tabs.Tab key={id} value={id}>{ALLIANCES[id] ?? `Alliance ${id}`}</Tabs.Tab>)}
                   </Tabs.List>

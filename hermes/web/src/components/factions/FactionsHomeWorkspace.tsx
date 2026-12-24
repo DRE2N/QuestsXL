@@ -1,5 +1,6 @@
+import { PlainTranslationField } from '../fields/TranslationField';
 import { useMemo, useState } from 'react';
-import { ActionIcon, Alert, Badge, Box, Button, Group, MultiSelect, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Tabs, TagsInput, Text, Title, TextInput, Textarea } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Group, MultiSelect, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Tabs, TagsInput, Text, Title, TextInput } from '@mantine/core';
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 
@@ -71,6 +72,7 @@ export function FactionsHomeWorkspace({ selectedPath, yaml, disabled, onYamlChan
     setNewFurnishing('');
   };
 
+  const residentTranslation = (label: string, path: string[], long = false) => <PlainTranslationField label={label} long={long} value={path.reduce<any>((at, key) => at?.[key], resident)} disabled={disabled} onChange={(language, text) => setIn(['residents', current!, ...path, language], text)} />;
   const residentText = (label: string, path: string[]) => {
     const value = path.reduce<any>((at, key) => at?.[key], resident);
     return <TextInput label={label} value={String(value ?? '')} disabled={disabled} onChange={(event) => setIn(['residents', current!, ...path], event.currentTarget.value)} />;
@@ -112,15 +114,9 @@ export function FactionsHomeWorkspace({ selectedPath, yaml, disabled, onYamlChan
                     <Stack gap="sm">
                       <SimpleGrid cols={{ base: 1, md: 3 }}>
                         {residentText('Name', ['name'])}
-                        {residentText('Trade (English)', ['trade', 'en'])}
-                        {residentText('Trade (German)', ['trade', 'de'])}
+                        {residentTranslation('Trade', ['trade'])}
                       </SimpleGrid>
-                      <SimpleGrid cols={{ base: 1, md: 2 }}>
-                        {(['en', 'de'] as const).map((language) => (
-                          <Textarea key={language} label={language === 'en' ? 'Greeting (English)' : 'Greeting (German)'} autosize minRows={2} disabled={disabled}
-                            value={String(resident.greeting?.[language] ?? '')} onChange={(event) => setIn(['residents', current, 'greeting', language], event.currentTarget.value)} />
-                        ))}
-                      </SimpleGrid>
+                      {residentTranslation('Greeting', ['greeting'], true)}
                       <TextInput label="Skin" description="The ID at the end of a textures.minecraft.net address" value={String(resident.skin ?? '')} disabled={disabled}
                         onChange={(event) => setIn(['residents', current, 'skin'], event.currentTarget.value.trim().replace(/^.*\/texture\//, ''))} />
                       <Text fw={700}>Help with resting</Text>
@@ -136,8 +132,7 @@ export function FactionsHomeWorkspace({ selectedPath, yaml, disabled, onYamlChan
                       <SimpleGrid cols={{ base: 1, md: 4 }}>
                         {residentText('Item ID', ['gift', 'item'])}
                         <NumberInput label="Amount (0 = nothing)" value={Number(resident.gift?.amount ?? 0)} min={0} max={2304} disabled={disabled} onChange={(value) => setIn(['residents', current, 'gift', 'amount'], Math.floor(Number(value || 0)))} />
-                        {residentText('Item name, plural (English)', ['gift', 'name', 'en'])}
-                        {residentText('Item name, plural (German)', ['gift', 'name', 'de'])}
+                        {residentTranslation('Item name, plural', ['gift', 'name'])}
                       </SimpleGrid>
                     </Stack>
                   </Paper>
