@@ -53,6 +53,12 @@ public class InstanceManager {
      */
     private final Map<QPlayer, InstancedArea> playerInstances = new ConcurrentHashMap<>();
 
+    /**
+     * Members of an instance who currently stand outside its area, for example on the street in front of their
+     * apartment. They see the instance, but belong to the shared world.
+     */
+    private final Set<QPlayer> outsideArea = ConcurrentHashMap.newKeySet();
+
     private final Map<String, CompletableFuture<Void>> saveChains = new ConcurrentHashMap<>();
     private final Map<String, InstancedArea> persistentInstances = new ConcurrentHashMap<>();
     private final Map<String, CompletableFuture<InstancedArea>> pendingLoads = new ConcurrentHashMap<>();
@@ -432,6 +438,7 @@ public class InstanceManager {
         for (QPlayer player : players) {
             instance.addParticipant(player);
             playerInstances.put(player, instance);
+            if (!instance.getTemplate().isInArea(player.getPlayer().getLocation())) outsideArea.add(player);
             QuestsXL.log("[InstanceManager] Added player " + player.getPlayer().getName() +
                         " to playerInstances map. Total tracked: " + playerInstances.size());
         }
@@ -445,7 +452,7 @@ public class InstanceManager {
 
         // Update player visibility for all players entering this instance
         for (QPlayer player : players) {
-            updatePlayerVisibility(player, instance);
+            refreshPlayerVisibility(player);
         }
 
         // Apply the virtual view without unloading any client chunks.
@@ -466,6 +473,7 @@ public class InstanceManager {
      */
     public void leaveInstance(QPlayer player) {
         InstancedArea instance = playerInstances.remove(player);
+        outsideArea.remove(player);
         if (instance == null) {
             return;
         }
@@ -476,7 +484,7 @@ public class InstanceManager {
             plugin.getApartmentService().onInstanceLeft(player.getPlayer(), instance.getTemplate().getId());
         }
 
-        resetPlayerVisibility(player);
+        refreshPlayerVisibility(player);
 
         sendRealWorldView(player, instance);
 
@@ -490,6 +498,28 @@ public class InstanceManager {
      */
     public InstancedArea getActiveInstance(QPlayer player) {
         return playerInstances.get(player);
+    }
+
+    /**
+     * Gets the instance whose area a player stands in. Unlike {@link #getActiveInstance}, this is null for players
+     * who only have an instance loaded because they are close to it.
+     */
+    public InstancedArea getOccupiedInstance(QPlayer player) {
+        return outsideArea.contains(player) ? null : playerInstances.get(player);
+    }
+
+    /**
+     * Tracks whether a member of an instance stands inside its area.
+     */
+    public void updateOccupancy(QPlayer player, Location location) {
+        InstancedArea instance = playerInstances.get(player);
+        if (instance == null) {
+            return;
+        }
+        boolean changed = instance.getTemplate().isInArea(location) ? outsideArea.remove(player) : outsideArea.add(player);
+        if (changed) {
+            refreshPlayerVisibility(player);
+        }
     }
 
     /**
@@ -675,13 +705,14 @@ public class InstanceManager {
             if (!playerInstances.remove(qPlayer, instance)) {
                 continue;
             }
+            outsideArea.remove(qPlayer);
             instances.add(instance);
             instance.removeParticipant(qPlayer);
             dropService.hideDrops(instance, qPlayer.getPlayer());
             if (plugin.getApartmentService() != null) {
                 plugin.getApartmentService().onInstanceLeft(qPlayer.getPlayer(), templateId);
             }
-            resetPlayerVisibility(qPlayer);
+            refreshPlayerVisibility(qPlayer);
             sendRealWorldView(qPlayer, instance);
         }
         activeInstances.values().stream()
@@ -773,65 +804,22 @@ public class InstanceManager {
     }
 
     /**
-     * Updates player visibility when entering an instance.
-     * Hides players who are in different instances or not in any instance.
-     * Shows players who are in the same instance.
+     * Shows or hides a player and everyone else in their world to each other. Players see each other if they share an
+     * instance or stand in the same place, be that an instance or the shared world.
      */
-    private void updatePlayerVisibility(QPlayer enteringPlayer, InstancedArea instance) {
-        Player player = enteringPlayer.getPlayer();
-        World world = instance.getTemplate().getWorld();
-
-        if (world == null) {
-            return;
-        }
-
-        // Check all players in the same world
-        for (Player otherPlayer : world.getPlayers()) {
+    void refreshPlayerVisibility(QPlayer qPlayer) {
+        Player player = qPlayer.getPlayer();
+        InstancedArea instance = playerInstances.get(qPlayer);
+        InstancedArea occupied = getOccupiedInstance(qPlayer);
+        for (Player otherPlayer : player.getWorld().getPlayers()) {
             if (otherPlayer.equals(player)) {
-                continue; // Skip self
-            }
-
-            QPlayer otherQPlayer = plugin.getDatabaseManager().getCurrentPlayer(otherPlayer);
-            if (otherQPlayer == null) {
                 continue;
             }
-
-            InstancedArea otherInstance = playerInstances.get(otherQPlayer);
-
-            if (otherInstance != null && otherInstance.equals(instance)) {
-                // Same instance - make sure they can see each other
-                player.showEntity(plugin, otherPlayer);
-                otherPlayer.showEntity(plugin, player);
-                QuestsXL.log("[InstanceManager] Players " + player.getName() + " and " + otherPlayer.getName() +
-                           " can see each other (same instance)");
-            } else {
-                // Different instance or no instance - hide them from each other
-                player.hideEntity(plugin, otherPlayer);
-                otherPlayer.hideEntity(plugin, player);
-                QuestsXL.log("[InstanceManager] Players " + player.getName() + " and " + otherPlayer.getName() +
-                           " hidden from each other (different instances)");
-            }
-        }
-    }
-
-    /**
-     * Resets player visibility when leaving an instance.
-     * Shows all players again that were previously hidden.
-     */
-    private void resetPlayerVisibility(QPlayer leavingPlayer) {
-        Player player = leavingPlayer.getPlayer();
-        World world = player.getWorld();
-
-        // Show all players in the same world again
-        for (Player otherPlayer : world.getPlayers()) {
-            if (otherPlayer.equals(player)) {
-                continue; // Skip self
-            }
-
-            QPlayer otherQPlayer = plugin.getDatabaseManager().getCurrentPlayer(otherPlayer);
-            InstancedArea leavingInstance = playerInstances.get(leavingPlayer);
-            InstancedArea otherInstance = otherQPlayer == null ? null : playerInstances.get(otherQPlayer);
-            if (leavingInstance == otherInstance) {
+            QPlayer other = plugin.getDatabaseManager().getCurrentPlayer(otherPlayer);
+            boolean visible = other == null
+                    ? occupied == null
+                    : occupied == getOccupiedInstance(other) || instance != null && instance == playerInstances.get(other);
+            if (visible) {
                 player.showEntity(plugin, otherPlayer);
                 otherPlayer.showEntity(plugin, player);
             } else {
@@ -839,8 +827,6 @@ public class InstanceManager {
                 otherPlayer.hideEntity(plugin, player);
             }
         }
-
-        QuestsXL.log("[InstanceManager] Reset visibility for player " + player.getName());
     }
 
     /**
@@ -874,11 +860,12 @@ public class InstanceManager {
             QuestsXL.log("Interrupted while waiting for instance shutdown saves; continuing shutdown.");
         }
         var previousMemberships = new java.util.ArrayList<>(playerInstances.entrySet());
+        outsideArea.clear();
         previousMemberships.forEach(entry -> {
             playerInstances.remove(entry.getKey(), entry.getValue());
             sendRealWorldView(entry.getKey(), entry.getValue());
         });
-        previousMemberships.forEach(entry -> resetPlayerVisibility(entry.getKey()));
+        previousMemberships.forEach(entry -> refreshPlayerVisibility(entry.getKey()));
         activeInstances.values().forEach(dropService::removePhysicalDrops);
         activeInstances.clear();
         persistentInstances.clear();

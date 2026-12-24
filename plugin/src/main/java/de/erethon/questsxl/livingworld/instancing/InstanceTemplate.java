@@ -4,6 +4,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.level.block.Blocks;
+import org.bukkit.Location;
 import org.bukkit.World;
 import org.bukkit.util.BoundingBox;
 
@@ -108,6 +109,14 @@ public class InstanceTemplate {
                 && pos.getX() >= getMinBlockX() && pos.getX() <= getMaxBlockX()
                 && pos.getY() >= getMinBlockY() && pos.getY() <= getMaxBlockY()
                 && pos.getZ() >= getMinBlockZ() && pos.getZ() <= getMaxBlockZ();
+    }
+
+    /**
+     * Checks if a location is in this template's area, including the outermost blocks.
+     */
+    public boolean isInArea(Location location) {
+        return world != null && world.equals(location.getWorld())
+                && isInArea(new BlockPos(location.getBlockX(), location.getBlockY(), location.getBlockZ()));
     }
 
     /**

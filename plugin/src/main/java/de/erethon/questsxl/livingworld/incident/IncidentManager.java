@@ -258,7 +258,7 @@ public final class IncidentManager {
         }
         QPlayer character = plugin.getDatabaseManager().getCurrentPlayer(player);
         return character != null && character.isDataLoaded() && !character.isClosed()
-                && plugin.getInstanceManager().getActiveInstance(character) == null;
+                && plugin.getInstanceManager().getOccupiedInstance(character) == null;
     }
 
     private List<IncidentSelector.Site> sites(IncidentCatalog snapshot) {

@@ -67,7 +67,7 @@ public class AutoTrackingManager {
      * Updates automatic tracking for a specific player
      */
     public void updatePlayerAutoTracking(QPlayer qPlayer) {
-        boolean instanced = plugin.getInstanceManager().getActiveInstance(qPlayer) != null;
+        boolean instanced = plugin.getInstanceManager().getOccupiedInstance(qPlayer) != null;
         QEvent tracked = qPlayer.getTrackedEvent();
         if (tracked != null && (tracked.getState() != EventState.ACTIVE || (instanced && tracked.isIncident()))) {
             qPlayer.setTrackedEvent(null, 0);

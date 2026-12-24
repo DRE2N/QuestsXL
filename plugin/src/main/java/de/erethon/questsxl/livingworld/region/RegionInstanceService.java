@@ -124,6 +124,17 @@ public class RegionInstanceService implements Listener {
         }
     }
 
+    /** Whether a location is in or near the instanced region that owns a template. */
+    public boolean isNearInstancedRegion(InstanceTemplate template, Location location) {
+        for (QRegion region : regionManager.getRegions()) {
+            if (region.isInstanced() && template.getId().equals(region.getInstanceTemplateId())) {
+                return location.getWorld() == template.getWorld()
+                        && (region.isInRegion(location) || isNearRegion(region, location));
+            }
+        }
+        return false;
+    }
+
     /**
      * Checks if a location is near a region based on its proximity distance.
      */

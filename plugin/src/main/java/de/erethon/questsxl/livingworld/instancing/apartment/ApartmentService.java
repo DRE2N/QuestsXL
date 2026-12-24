@@ -9,6 +9,7 @@ import de.erethon.questsxl.livingworld.instancing.InstanceTemplate;
 import de.erethon.questsxl.livingworld.instancing.InstancedArea;
 import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.Bukkit;
+import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
 import org.bukkit.block.Sign;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -274,6 +275,13 @@ public class ApartmentService implements Listener {
         double y = Math.max(template.getMinBlockY(), Math.min(player.getY(), template.getMaxBlockY()));
         double z = Math.max(template.getMinBlockZ(), Math.min(player.getZ(), template.getMaxBlockZ()));
         return player.getLocation().distanceSquared(new org.bukkit.Location(player.getWorld(), x, y, z));
+    }
+
+    /** Whether a location is close enough to a rentable template for a tenant to keep it loaded. */
+    public boolean isNearRentable(InstanceTemplate template, Location location) {
+        return template.isRentable() && location.getWorld() != null
+                && isNearApartment(template.getId(), location.getWorld().getName(),
+                location.getBlockX() >> 4, location.getBlockZ() >> 4);
     }
 
     private boolean isNearApartment(String templateId, String worldName, int playerChunkX, int playerChunkZ) {

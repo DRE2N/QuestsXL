@@ -153,10 +153,14 @@ public class PlayerListener extends AbstractListener {
         if (activeInstance != null && !plugin.getAnimationManager().isPlaying(player)) {
             Location destination = event.getTo();
             var template = activeInstance.getTemplate();
-            if (destination.getWorld() != template.getWorld()
-                    || template.getBounds() == null
-                    || !template.getBounds().contains(destination.getX(), destination.getY(), destination.getZ())) {
+            // Apartments and instanced regions load on approach, so their players stay members while nearby
+            if (!template.isInArea(destination)
+                    && !plugin.getApartmentService().isNearRentable(template, destination)
+                    && (regionManager.getInstanceService() == null
+                    || !regionManager.getInstanceService().isNearInstancedRegion(template, destination))) {
                 plugin.getInstanceManager().leaveInstance(qp);
+            } else {
+                plugin.getInstanceManager().updateOccupancy(qp, destination);
             }
         }
         QRegion regionFrom = regionManager.getByLocation(event.getFrom());

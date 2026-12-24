@@ -84,7 +84,7 @@ public class InstanceInventoryListener implements Listener {
         plugin.getServer().getScheduler().runTaskLater(plugin, () -> {
             QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(player);
             if (qPlayer != null) {
-                updatePlayerVisibilityForJoin(qPlayer);
+                plugin.getInstanceManager().refreshPlayerVisibility(qPlayer);
             }
         }, 20L);
     }
@@ -96,50 +96,4 @@ public class InstanceInventoryListener implements Listener {
             plugin.getInstanceManager().leaveInstance(qPlayer);
         }
     }
-
-
-    /**
-     * Updates visibility for a player who just joined or changed worlds.
-     * If they're in an instance, hide other players not in the same instance.
-     * If they're not in an instance, make sure they can see everyone.
-     */
-    private void updatePlayerVisibilityForJoin(QPlayer qPlayer) {
-        InstanceManager manager = plugin.getInstanceManager();
-        if (manager == null) {
-            return;
-        }
-
-        Player player = qPlayer.getPlayer();
-        InstancedArea playerInstance = manager.getActiveInstance(qPlayer);
-
-        // Check all players in the same world
-        for (Player otherPlayer : player.getWorld().getPlayers()) {
-            if (otherPlayer.equals(player)) {
-                continue; // Skip self
-            }
-
-            QPlayer otherQPlayer = plugin.getDatabaseManager().getCurrentPlayer(otherPlayer);
-            if (otherQPlayer == null) {
-                continue;
-            }
-
-            InstancedArea otherInstance = manager.getActiveInstance(otherQPlayer);
-
-            // Determine visibility based on instance membership
-            if (playerInstance != null && otherInstance != null && playerInstance.equals(otherInstance)) {
-                // Both in same instance - show each other
-                player.showEntity(plugin, otherPlayer);
-                otherPlayer.showEntity(plugin, player);
-            } else if (playerInstance != null || otherInstance != null) {
-                // One or both in an instance, but not the same - hide each other
-                player.hideEntity(plugin, otherPlayer);
-                otherPlayer.hideEntity(plugin, player);
-            } else {
-                // Neither in an instance - show each other
-                player.showEntity(plugin, otherPlayer);
-                otherPlayer.showEntity(plugin, player);
-            }
-        }
-    }
 }
-

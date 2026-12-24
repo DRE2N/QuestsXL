@@ -35,7 +35,7 @@ public class InInstanceCondition extends QBaseCondition {
             return false;
         }
 
-        InstancedArea instance = instanceManager.getActiveInstance(player);
+        InstancedArea instance = instanceManager.getOccupiedInstance(player);
         if (instance == null) {
             return false;
         }

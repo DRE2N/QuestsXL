@@ -304,7 +304,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
 
     private boolean isPublicParticipant(Player player) {
         QPlayer character = databaseManager.getCurrentPlayer(player);
-        return character != null && plugin.getInstanceManager().getActiveInstance(character) == null;
+        return character != null && plugin.getInstanceManager().getOccupiedInstance(character) == null;
     }
 
     private void refreshPlayersInRange() {
