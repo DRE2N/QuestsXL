@@ -593,6 +593,132 @@ public class HermesContentService {
         return future;
     }
 
+    /**
+     * A content file on the server. Files that Hermes edits entry by entry, like recipes and translations, are
+     * {@code whole}: their item path is the path of the file.
+     */
+    public record ContentFile(HermesContentType type, String itemPath, Path live, boolean whole) {
+    }
+
+    /**
+     * Finds the content type that owns a live file.
+     * @return null if Hermes doesn't manage the file
+     */
+    public ContentFile contentFile(Path file) {
+        Path live = file.toAbsolutePath().normalize();
+        if (!live.getFileName().toString().endsWith(".yml")) {
+            return null;
+        }
+        Path plugins = plugin.getDataFolder().toPath().toAbsolutePath().normalize().getParent();
+        if (isTranslationFile(live.getFileName().toString()) && live.startsWith(plugins) && !isIgnoredTranslationPath(live)) {
+            return new ContentFile(HermesContentType.TRANSLATIONS, normalize(plugins.relativize(live)), live, true);
+        }
+        for (HermesContentType type : HermesContentType.values()) {
+            if (type == HermesContentType.TRANSLATIONS || type == HermesContentType.DAEDALUS_MODELS) {
+                continue;
+            }
+            boolean aggregate = type == HermesContentType.HEPHAESTUS_JOBS || type == HermesContentType.HEPHAESTUS_VANILLA_RECIPES;
+            Path root = (aggregate ? virtualRootFile(type) : type.root().toPath()).toAbsolutePath().normalize();
+            if (aggregate || !type.directory()) {
+                if (live.equals(root)) {
+                    return new ContentFile(type, root.getFileName().toString(), live, aggregate);
+                }
+            } else if (live.startsWith(root)) {
+                return new ContentFile(type, normalize(root.relativize(live)), live, isVirtualHephaestusType(type));
+            }
+        }
+        return null;
+    }
+
+    /** Whether someone has an unpublished draft of a file, or of an entry in it. */
+    public boolean hasDraft(ContentFile file) throws IOException {
+        if (!file.whole()) {
+            return Files.exists(resolveDraftPath(file.type(), file.itemPath()));
+        }
+        Path drafts = draftRoot.resolve(file.type().id());
+        if (!Files.isDirectory(drafts)) {
+            return false;
+        }
+        String prefix = file.type() == HermesContentType.TRANSLATIONS
+                ? file.itemPath().substring(0, file.itemPath().indexOf('/')) : file.itemPath();
+        try (Stream<Path> files = Files.walk(drafts)) {
+            return files.filter(Files::isRegularFile).anyMatch(path -> normalize(drafts.relativize(path)).startsWith(prefix));
+        }
+    }
+
+    /**
+     * Publishes files that were edited outside of the web editor like a batch from it: validated, with a backup, and
+     * queued for the next git push. Every type of content is reloaded once.
+     * @return the errors of every file, and whether it was published
+     */
+    public CompletableFuture<Map<ContentFile, FileOutcome>> publishFiles(Map<ContentFile, String> files) {
+        Map<ContentFile, FileOutcome> outcomes = new LinkedHashMap<>();
+        Map<ContentFile, String> direct = new LinkedHashMap<>();
+        List<ContentFile> scripts = new ArrayList<>();
+        files.forEach((file, yaml) -> {
+            if (!file.whole() && isQxlScriptContent(file.type())) {
+                scripts.add(file);
+                return;
+            }
+            List<Map<String, Object>> errors = file.whole() ? validateYaml(yaml).errors()
+                    : validateForPublish(file.type(), file.itemPath(), yaml);
+            if (errors.isEmpty()) {
+                direct.put(file, yaml);
+            } else {
+                outcomes.put(file, new FileOutcome(false, errors));
+            }
+        });
+        CompletableFuture<Map<String, Object>> batch = scripts.isEmpty() ? CompletableFuture.completedFuture(Map.of())
+                : publishBatch(scripts.stream().map(file -> Map.of("type", file.type().id(), "path", file.itemPath(),
+                        "yaml", files.get(file))).toList());
+        CompletableFuture<Map<ContentFile, FileOutcome>> future = new CompletableFuture<>();
+        batch.whenComplete((result, error) -> Bukkit.getScheduler().runTask(plugin, () -> {
+            for (ContentFile file : scripts) {
+                outcomes.put(file, scriptOutcome(file, result, error));
+            }
+            Map<HermesContentType, ContentFile> reloads = new LinkedHashMap<>();
+            direct.forEach((file, yaml) -> {
+                try {
+                    outcomes.put(file, new FileOutcome(true, new ArrayList<>(writeFile(file, yaml))));
+                    reloads.put(file.type(), file);
+                } catch (Throwable e) {
+                    outcomes.put(file, new FileOutcome(false, List.of(exceptionError("Publish failed", e, file.itemPath()))));
+                }
+            });
+            reloads.forEach((type, file) -> outcomes.get(file).errors().addAll(type == HermesContentType.TRANSLATIONS
+                    ? reloadPluginByName(file.itemPath().substring(0, file.itemPath().indexOf('/'))) : reloadSafely(type)));
+            future.complete(outcomes);
+        }));
+        return future;
+    }
+
+    public record FileOutcome(boolean published, List<Map<String, Object>> errors) {
+    }
+
+    private FileOutcome scriptOutcome(ContentFile file, Map<String, Object> result, Throwable error) {
+        if (error != null) {
+            return new FileOutcome(false, List.of(exceptionError("Publish failed", error, file.itemPath())));
+        }
+        String path = displayPathSafe(file.type(), file.itemPath());
+        for (Map<String, Object> row : validationMessages(result, "files")) {
+            if (file.type().id().equals(row.get("type")) && path.equals(row.get("path"))) {
+                return new FileOutcome(Boolean.TRUE.equals(row.get("success")), validationMessages(row, "errors"));
+            }
+        }
+        return new FileOutcome(false, validationMessages(result, "errors"));
+    }
+
+    private List<Map<String, Object>> writeFile(ContentFile file, String yaml) throws IOException, InvalidConfigurationException {
+        if (!file.whole()) {
+            return publishWithoutReload(file.type(), file.itemPath(), yaml).errors();
+        }
+        backupAs(file.live(), file.type(), file.itemPath());
+        Files.createDirectories(file.live().getParent());
+        Files.writeString(file.live(), yaml, StandardCharsets.UTF_8);
+        String gitPath = file.type() == HermesContentType.TRANSLATIONS ? file.itemPath() : file.type().gitPath(file.itemPath());
+        return plugin.getGitExportService().markDirtyPath(gitPath, file.live(), false);
+    }
+
     public Map<String, Object> validateBatch(List<Map<String, String>> items) {
         List<BatchItem> qxlItems = new ArrayList<>();
         List<BatchItem> otherItems = new ArrayList<>();
@@ -1758,7 +1884,14 @@ public class HermesContentService {
         if (!Files.exists(live)) {
             return;
         }
-        String safeName = displayPath(type, itemPath).replace('\\', '_').replace('/', '_').replace(':', '_');
+        backupAs(live, type, displayPath(type, itemPath));
+    }
+
+    private void backupAs(Path live, HermesContentType type, String name) throws IOException {
+        if (!Files.exists(live)) {
+            return;
+        }
+        String safeName = name.replace('\\', '_').replace('/', '_').replace(':', '_');
         Path backup = backupRoot.resolve(type.id()).resolve(LocalDateTime.now().format(BACKUP_FORMAT) + "-" + safeName);
         Files.createDirectories(backup.getParent());
         Files.copy(live, backup, StandardCopyOption.REPLACE_EXISTING);

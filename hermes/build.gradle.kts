@@ -146,6 +146,18 @@ tasks {
         authors = listOf("Malfrador", "Fyreum")
         depend = listOf("Hecate", "QuestsXL")
         softDepend = listOf("Aether", "Hephaestus", "Spellbook", "Factions", "Daedalus")
+        commands {
+            register("hermes") {
+                description = "Edits content files on the server through Hermes"
+                usage = "/hermes <checkout|publish|status|discard> [path in the plugins folder]"
+                permission = "hermes.edit"
+            }
+        }
+        permissions {
+            register("hermes.edit") {
+                default = BukkitPluginDescription.Permission.Default.OP
+            }
+        }
     }
 }
 

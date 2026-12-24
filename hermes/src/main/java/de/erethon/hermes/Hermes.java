@@ -28,6 +28,7 @@ public final class Hermes extends JavaPlugin {
         }
         gitExportService = new HermesGitExportService(this);
         getServer().getPluginManager().registerEvents(new HermesNamedLocationListener(this), this);
+        getCommand("hermes").setExecutor(new HermesCommand(this));
 
         FileConfiguration config = getConfig();
         if (!config.getBoolean("enabled", false)) {
