@@ -61,6 +61,7 @@ public class HermesWebServer {
     private final Path staticRoot;
     private final boolean allowLoopbackAuthoring;
     private final HermesReviewService reviewService;
+    private final HermesDebugLogin debugLogin;
     private HttpServer server;
 
     public HermesWebServer(Hermes plugin, ConfigurationSection config) {
@@ -74,6 +75,7 @@ public class HermesWebServer {
         this.balanceSnapshotPager = new BalanceSnapshotPager(contentService, balanceSchemaService, balanceService);
         this.allowLoopbackAuthoring = config.getBoolean("allowLoopbackAuthoring", false);
         this.reviewService = new HermesReviewService(plugin, contentService, config);
+        this.debugLogin = HermesDebugLogin.fromConfig(config, plugin.getLogger());
         String configuredStaticPath = config.getString("staticPath", "");
         String staticPath = configuredStaticPath == null || configuredStaticPath.isBlank()
                 ? new java.io.File(plugin.getDataFolder(), "web").getAbsolutePath()
@@ -744,6 +746,10 @@ public class HermesWebServer {
         Optional<UUID> playerId = accountService().authenticate(cookie(exchange, WebAccountService.SESSION_COOKIE)).join();
         if (playerId.isEmpty()) {
             playerId = authenticateProxyUser(exchange);
+        }
+        if (playerId.isEmpty() && debugLogin.accepts(exchange.getRemoteAddress())) {
+            handler.handle(debugLogin.user());
+            return;
         }
         if (playerId.isEmpty()) {
             sendJson(exchange, 401, Map.of("error", "Not authenticated"));

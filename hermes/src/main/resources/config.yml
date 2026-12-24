@@ -2,6 +2,11 @@ enabled: false
 host: "0.0.0.0"
 port: 8081
 allowLoopbackAuthoring: false
+# Only for development: opens Hermes as an admin without a login. Ignored unless host is a loopback address such as 127.0.0.1.
+debug:
+  loginWithoutPassword: false
+  # Acts as this player while they are online, for everything that happens in game.
+  playerName: ""
 staticPath: ""
 maxModelUploadBytes: 26214400
 git:

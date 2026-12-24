@@ -37,7 +37,12 @@ export default defineConfig({
   server: {
     proxy: {
       '/api/control': 'http://localhost:3000',
-      '/api': 'http://localhost:8081'
+      '/api': {
+        target: 'http://localhost:8081',
+        changeOrigin: true,
+        // The local server only answers pages it served itself.
+        configure: (proxy) => proxy.on('proxyReq', (request) => request.removeHeader('origin'))
+      }
     }
   }
 });

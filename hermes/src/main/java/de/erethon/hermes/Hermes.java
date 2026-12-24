@@ -76,6 +76,8 @@ public final class Hermes extends JavaPlugin {
         config.addDefault("host", "0.0.0.0");
         config.addDefault("port", 8081);
         config.addDefault("allowLoopbackAuthoring", false);
+        config.addDefault("debug.loginWithoutPassword", false);
+        config.addDefault("debug.playerName", "");
         config.addDefault("staticPath", "");
         config.addDefault("maxModelUploadBytes", 26214400);
         config.addDefault("git.enabled", false);
