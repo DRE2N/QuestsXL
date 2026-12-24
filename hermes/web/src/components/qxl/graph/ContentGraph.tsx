@@ -5,12 +5,13 @@ import type { AssetCatalog, Catalog, EntryCategory, QxlDocument, QxlEntry, QxlIn
 import { addInteraction, addRewardSlot, addStage, rootSlotsForInspector, walkEntries } from '../../../model/qxlDocument';
 import { createNames, duration, place, plainText, stageOutcomes, type Outcome } from '../../../model/describe';
 import { humanize, slotLabel } from '../../../model/labels';
+import { clock, type StepMark } from '../../../model/simulation';
 import { GraphProvider, targetFor, useGraph, type Graph, type Issue, type MutateDoc } from './GraphContext';
 import { addLabel, IssueMark, StepSections, type Section } from './StepList';
 
-export function ContentGraph({ doc, contentId, catalog, assets, selection, disabled, issues, onSelect, onMutate }: {
+export function ContentGraph({ doc, contentId, catalog, assets, selection, disabled, issues, marks, onSelect, onMutate }: {
   doc: QxlDocument; contentId: string; catalog: Catalog; assets: AssetCatalog; selection: Selection; disabled: boolean;
-  issues: Map<string, Issue[]>; onSelect: (selection: Selection) => void; onMutate: MutateDoc;
+  issues: Map<string, Issue[]>; marks?: Map<string, StepMark>; onSelect: (selection: Selection) => void; onMutate: MutateDoc;
 }) {
   const names = useMemo(() => createNames(assets, contentId), [assets, contentId]);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(new Set());
@@ -37,7 +38,7 @@ export function ContentGraph({ doc, contentId, catalog, assets, selection, disab
     return () => cancelAnimationFrame(frame);
   }, [selection]);
   const graph: Graph = {
-    doc, docType: doc.type, catalog, names, selection, disabled, issues, collapsed, dragged, templates: true, onSelect, onMutate, onDrag: setDragged,
+    doc, docType: doc.type, catalog, names, selection, disabled, issues, marks, collapsed, dragged, templates: true, onSelect, onMutate, onDrag: setDragged,
     onToggle: (id) => setCollapsed((current) => { const next = new Set(current); if (!next.delete(id)) next.add(id); return next; })
   };
   const staged = doc.type === 'events' || doc.type === 'quests';
@@ -101,7 +102,8 @@ function StartCard() {
 }
 
 function StageCard({ stage }: { stage: QxlStage }) {
-  const { doc, names, selection, issues, onSelect } = useGraph();
+  const { doc, names, selection, issues, marks, onSelect } = useGraph();
+  const mark = marks?.get(`stage:${stage.id}`);
   const selected = selection.kind === 'stage' && selection.id === stage.id;
   const outcomes = stageOutcomes(doc, stage.id, names);
   const section = (slot: keyof QxlStage & string, category: EntryCategory): Section => ({
@@ -111,14 +113,12 @@ function StageCard({ stage }: { stage: QxlStage }) {
   return (
     <>
       <Connector />
-      <div className="graphStage" data-stage={stage.id}>
-        <article className={`graphCard clickable ${selected ? 'selected' : ''}`} onClick={() => onSelect({ kind: 'stage', id: stage.id })}>
-          <header><h3>Stage {stage.id}</h3><IssueMark issues={issues.get(`stage:${stage.id}`)} /></header>
+        <article data-stage={stage.id} className={`graphCard clickable ${selected ? 'selected' : ''} ${marks && !mark ? 'untouched' : ''}`} onClick={() => onSelect({ kind: 'stage', id: stage.id })}>
+          <header><h3>Stage {stage.id}</h3><IssueMark issues={issues.get(`stage:${stage.id}`)} />{marks && <span className="stageMark">{mark ? `reached after ${clock(mark.seconds)}` : 'not reached'}</span>}</header>
           {intro && <p>“{intro}”</p>}
+          {outcomes.length > 0 && <ul className="graphOutcomes">{outcomes.map((outcome) => <OutcomeItem key={outcome.entryId} outcome={outcome} />)}</ul>}
           <StepSections sections={[section('conditions', 'condition'), section('onStart', 'action'), section('objectives', 'objective'), section('onFinish', 'action')]} />
         </article>
-        {outcomes.length > 0 && <ul className="graphOutcomes">{outcomes.map((outcome) => <OutcomeItem key={outcome.entryId} outcome={outcome} />)}</ul>}
-      </div>
     </>
   );
 }
@@ -128,7 +128,8 @@ function OutcomeItem({ outcome }: { outcome: Outcome }) {
   const Glyph = outcome.kind === 'fail' ? IconCircleX : outcome.kind === 'finish' ? IconCircleCheck : IconArrowBigRightLines;
   return (
     <li className={outcome.kind}>
-      <button type="button" onClick={() => {
+      <button type="button" onClick={(event) => {
+        event.stopPropagation();
         onSelect({ kind: 'entry', id: outcome.entryId });
         if (outcome.kind === 'jump') document.querySelector(`[data-stage="${CSS.escape(outcome.stage!)}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       }}>
@@ -206,30 +207,4 @@ function Lists() {
       <StepSections sections={sections} />
     </article>
   );
-}
-
-/** Finds the entry or stage each problem belongs to. */
-export function issuesByStep(doc: QxlDocument, messages: Array<{ message: string; hint?: string; severity?: string; path?: string }>) {
-  const known = new Set<string>();
-  walkEntries(doc, (entry) => known.add(entry.id));
-  doc.stages.forEach((stage) => known.add(`stage:${stage.id}`));
-  const issues = new Map<string, Issue[]>();
-  for (const { message, hint, severity, path } of messages) {
-    if (!path || severity === 'info') continue;
-    const id = stepAtPath(path, known, doc.type);
-    if (id) issues.set(id, [...issues.get(id) ?? [], { severity: severity === 'warning' ? 'warning' : 'error', message: hint ? `${message} ${hint}` : message }]);
-  }
-  return issues;
-}
-
-export function stepAtPath(path: string, known: ReadonlySet<string>, docType: string): string | null {
-  let current = path.replace(/\[(\d+)\]/g, '.@$1');
-  while (current) {
-    const candidates = [`entry:${current}`, ...(docType === 'interactions' ? [`entry:interactions.${current}`] : []), current.replace(/^stages\.([^.]+)$/, 'stage:$1')];
-    const found = candidates.find((candidate) => known.has(candidate));
-    if (found) return found;
-    if (!current.includes('.')) return null;
-    current = current.slice(0, current.lastIndexOf('.'));
-  }
-  return null;
 }

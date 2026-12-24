@@ -119,7 +119,9 @@ public final class ContentCompiler {
         }
         WorldContentChecks.validate(documents, diagnostics, references);
         validateStageLinks(documents, languageFailures, diagnostics);
-        LogicChecks.validate(documents.stream().filter(document -> !languageFailures.contains(document.source())).toList(), diagnostics);
+        List<CompiledContent> readable = documents.stream().filter(document -> !languageFailures.contains(document.source())).toList();
+        LogicChecks.validate(readable, diagnostics);
+        SimulationChecks.validate(readable, diagnostics);
         SymbolGraph graph = new SymbolGraph(symbols, references);
         ValidationContext context = new ValidationContext(graph);
 

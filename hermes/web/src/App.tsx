@@ -52,7 +52,7 @@ import { CheckMessageCard, type CheckMessage } from './components/checks/CheckMe
 import { Dashboard } from './components/dashboard/Dashboard';
 import { ContentList, type FileMark } from './components/layout/ContentList';
 import { EditPanel } from './components/qxl/EditPanel';
-import { issuesByStep, stepAtPath } from './components/qxl/graph/ContentGraph';
+import { issuesByStep, stepAtPath } from './model/steps';
 import { ConnectionList, ProblemList, SidePanel, type PanelTab } from './components/qxl/SidePanel';
 import { GRAPH_TYPES } from './components/workspaces';
 import { ServerControlPage } from './components/server/ServerControlPage';

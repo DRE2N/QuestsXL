@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { Alert, Button, Checkbox, Divider, MultiSelect, NumberInput, Select, SimpleGrid, Stack, Text, TextInput } from '@mantine/core';
 import { stringify } from 'yaml';
 import type { AssetCatalog, AssetOption } from '../../api/types';
-import { EventDryRun } from './EventDryRun';
+import { PlannedWaves } from './PlannedWaves';
 
 type NumberValue = number | string;
 
@@ -162,7 +162,7 @@ export function TimedDefenseWizard({ path, assets, pathError, onCreate }: {
     </SimpleGrid>
     {error && <Alert color="red" role="alert">{error}</Alert>}
     {ready && <Text size="sm">Kill budget {n.waves * n.minPerWave}–{n.waves * n.maxPerWave} · Last wave at {finalWave}s</Text>}
-    <EventDryRun path={path} yaml={yaml} />
+    {ready && <PlannedWaves path={path} yaml={yaml} />}
     <Button disabled={!ready} onClick={() => onCreate(yaml)}>Create editable draft</Button>
   </Stack>;
 }

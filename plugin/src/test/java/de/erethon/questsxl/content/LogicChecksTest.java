@@ -189,7 +189,8 @@ class LogicChecksTest {
                 new ContentSource(ContentKind.EVENT, "test", "events/test.yml", yaml)));
         assertEquals(List.of(), result.diagnostics().stream().filter(found -> found.severity() == DiagnosticSeverity.ERROR
                 && !found.code().equals("QXL-UNKNOWN-PARTICIPATION-PROFILE") && !found.path().equals("participationProfile")).toList());
-        return result.diagnostics().stream().filter(found -> found.severity() == DiagnosticSeverity.WARNING)
+        return result.diagnostics().stream().filter(found -> found.severity() == DiagnosticSeverity.WARNING
+                        && !found.code().equals("QXL-SIMULATION"))
                 .map(found -> found.code() + " " + found.path()).toList();
     }
 }

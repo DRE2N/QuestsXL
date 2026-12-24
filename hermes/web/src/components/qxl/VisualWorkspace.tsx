@@ -1,11 +1,15 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Badge, Box, Group, Paper, ScrollArea, Tabs, Text, Title } from '@mantine/core';
+import { Badge, Box, Button, Group, Paper, ScrollArea, Tabs, Text, Title } from '@mantine/core';
 import type { ContentItem, QxlDocument, Selection } from '../../api/types';
 import type { CheckMessage } from '../checks/CheckMessageCard';
 import { DaedalusModelsWorkspace } from '../daedalus/DaedalusModelsWorkspace';
-import { EventDryRun } from '../events/EventDryRun';
 import { EventRunInspector } from '../events/EventRunInspector';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
+import { createNames } from '../../model/describe';
+import { outcomeLabel, runMarks, scenarioLabel } from '../../model/simulation';
+import { stepIds } from '../../model/steps';
+import { SimulationView } from '../simulation/SimulationView';
+import { useSimulation } from '../simulation/useSimulation';
 import { GRAPH_TYPES, structuredWorkspace, WORKSPACES, type WorkspaceProps } from '../workspaces';
 import { ContentGraph } from './graph/ContentGraph';
 import type { Issue, MutateDoc } from './graph/GraphContext';
@@ -39,9 +43,17 @@ export function VisualWorkspace({ graph, selectedItem, onRefreshItems, onOpenPat
 
 function GraphWorkspace({ doc, contentId, selection, issues, sourceJump, onSelect, onMutate, selectedType, selectedPath, yaml, catalog, assets, disabled, onYamlChange }: WorkspaceProps & GraphProps) {
   const [view, setView] = useState<string | null>('editor');
-  useEffect(() => { setView('editor'); }, [selectedPath]);
+  const [scenario, setScenario] = useState('together');
+  const [players, setPlayers] = useState(3);
+  const [seed, setSeed] = useState<number>();
+  const [onGraph, setOnGraph] = useState(false);
+  useEffect(() => { setView('editor'); setOnGraph(false); setSeed(undefined); }, [selectedPath]);
   useEffect(() => { if (sourceJump) setView('yaml'); }, [sourceJump]);
   const isEvent = selectedType === 'events';
+  const names = useMemo(() => createNames(assets, contentId), [assets, contentId]);
+  const { result, error } = useSimulation({ type: selectedType, path: selectedPath, yaml, players, seed, enabled: isEvent && !doc.parseError && (view === 'simulation' || onGraph) });
+  const run = result?.report.runs.find((each) => each.scenario.id === scenario) ?? result?.report.runs[0];
+  const marks = useMemo(() => onGraph && run ? runMarks(run, stepIds(doc), doc.type) : undefined, [onGraph, run, doc]);
   const [folder, name] = useMemo(() => {
     const slash = selectedPath.lastIndexOf('/');
     return [selectedPath.slice(0, Math.max(slash, 0)), selectedPath.slice(slash + 1).replace(/\.ya?ml$/i, '')];
@@ -57,21 +69,27 @@ function GraphWorkspace({ doc, contentId, selection, issues, sourceJump, onSelec
         <Tabs.List>
           <Tabs.Tab value="editor">Editor</Tabs.Tab>
           <Tabs.Tab value="yaml">Raw YAML</Tabs.Tab>
-          {isEvent && <Tabs.Tab value="preview">Dry run</Tabs.Tab>}
+          {isEvent && <Tabs.Tab value="simulation">Simulation</Tabs.Tab>}
           {isEvent && !disabled && <Tabs.Tab value="run">Live run</Tabs.Tab>}
         </Tabs.List>
         <Tabs.Panel value="editor" pt="md">
           <ScrollArea h="calc(100vh - 165px)" type="auto">
+            {marks && run && <div className="runBar"><span>Simulated: <b>{scenarioLabel(run.scenario)}</b> · {outcomeLabel(run)}</span>
+              <Button size="compact-xs" variant="light" onClick={() => setView('simulation')}>Timeline</Button>
+              <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setOnGraph(false)}>Hide</Button></div>}
             {doc.parseError
               ? <Paper p="md" withBorder><Text c="red" fw={700}>The YAML has an error, so the graph can't be shown.</Text><Text size="sm">{doc.parseError}</Text></Paper>
-              : <ContentGraph key={selectedPath} doc={doc} contentId={contentId} catalog={catalog} assets={assets} selection={selection} disabled={disabled} issues={issues} onSelect={onSelect} onMutate={onMutate} />}
+              : <ContentGraph key={selectedPath} doc={doc} contentId={contentId} catalog={catalog} assets={assets} selection={selection} disabled={disabled} issues={issues} marks={marks} onSelect={onSelect} onMutate={onMutate} />}
           </ScrollArea>
         </Tabs.Panel>
         <Tabs.Panel value="yaml" pt="md">
           <ScrollArea h="calc(100vh - 165px)"><RawYamlEditor value={yaml} focusPosition={sourceJump} onChange={onYamlChange} minRows={32} disabled={disabled} /></ScrollArea>
         </Tabs.Panel>
-        {isEvent && <Tabs.Panel value="preview" pt="md">
-          <ScrollArea h="calc(100vh - 165px)"><EventDryRun path={selectedPath} yaml={yaml} /></ScrollArea>
+        {isEvent && <Tabs.Panel value="simulation" pt="md">
+          <ScrollArea h="calc(100vh - 165px)" type="auto">
+            <SimulationView doc={doc} names={names} result={result} error={doc.parseError ? 'The YAML has an error. Fix it to simulate this script.' : error} scenario={scenario} players={players} seed={seed}
+              selection={selection} onScenario={setScenario} onPlayers={setPlayers} onSeed={setSeed} onSelect={onSelect} onShowGraph={() => { setOnGraph(true); setView('editor'); }} />
+          </ScrollArea>
         </Tabs.Panel>}
         {isEvent && !disabled && <Tabs.Panel value="run" pt="md">
           <ScrollArea h="calc(100vh - 165px)"><EventRunInspector key={contentId} eventId={contentId} /></ScrollArea>

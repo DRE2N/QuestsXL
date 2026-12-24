@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { Catalog, QxlDocument } from '../src/api/types';
-import { stepAtPath } from '../src/components/qxl/graph/ContentGraph';
+import { stepAtPath } from '../src/model/steps';
 import { targetFor } from '../src/components/qxl/graph/GraphContext';
 import { createNames, describeEntry, phraseText, plainText, stageOutcomes } from '../src/model/describe';
 import { duplicateEntry, findEntry, moveEntryTo, parseQxlDocument, walkEntries } from '../src/model/qxlDocument';

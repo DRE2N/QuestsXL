@@ -300,23 +300,15 @@ public class HermesWebServer {
             handleNamedLocations(exchange);
             return;
         }
-        if (path.equals("/api/events/preview")) {
+        if (path.equals("/api/simulate")) {
             requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.VIEWER, user -> {
                 JsonObject body = readJson(exchange);
-                String itemPath = requiredString(body, "path");
-                String yaml = optionalString(body, "yaml");
-                Integer seed = null;
-                if (body.has("seed") && !body.get("seed").isJsonNull()) {
-                    try {
-                        seed = body.get("seed").getAsBigDecimal().intValueExact();
-                    } catch (ArithmeticException | NumberFormatException exception) {
-                        throw new IllegalArgumentException("The seed must be a signed 32-bit integer.");
-                    }
-                }
+                HermesContentType type = HermesContentType.byId(requiredString(body, "type"));
+                Integer seed = optionalInt(body, "seed"), players = optionalInt(body, "players");
                 var registry = QuestsXL.get().getMacroRegistry();
-                sendJson(exchange, 200, EventAuthoringPreview.preview(yaml, seed,
-                        contentService.validate(HermesContentType.EVENTS, itemPath, yaml),
-                        registry == null ? Map.of() : registry.getTemplates()));
+                sendJson(exchange, 200, ScriptSimulation.run(type, requiredString(body, "path"), optionalString(body, "yaml"),
+                        players == null ? 3 : players, seed, registry == null ? Map.of() : registry.getTemplates(),
+                        QuestsXL.get().getEventManager()::participationProfile));
             }));
             return;
         }
@@ -959,6 +951,15 @@ public class HermesWebServer {
             throw new IllegalArgumentException("Missing " + key);
         }
         return object.get(key).getAsString();
+    }
+
+    private static Integer optionalInt(JsonObject body, String key) {
+        if (!body.has(key) || body.get(key).isJsonNull()) return null;
+        try {
+            return body.get(key).getAsBigDecimal().intValueExact();
+        } catch (ArithmeticException | NumberFormatException exception) {
+            throw new IllegalArgumentException("'" + key + "' must be a whole number.");
+        }
     }
 
     private static String optionalString(JsonObject object, String key) {

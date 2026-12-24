@@ -1,0 +1,38 @@
+package de.erethon.questsxl.content;
+
+import org.junit.jupiter.api.Test;
+
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+
+class SimulationChecksTest {
+
+    @Test
+    void reportsWhatOnlyShowsUpInARun() {
+        assertEquals(List.of("QXL-SIMULATION stages.1.objectives.@0"), check("""
+                stages:
+                  - id: 0
+                    onStart: ['spawn_mob: mob=Wolf; amount=4', 'spawn_mob: mob=Bear; amount=4']
+                    objectives: ['kill_mob: mobs=Wolf,Bear; goal=4']
+                  - id: 1
+                    objectives: ['kill_mob: mobs=Wolf; goal=4']
+                """));
+    }
+
+    @Test
+    void leavesProblemsToTheChecksThatExplainThem() {
+        assertEquals(List.of("QXL-KILL-GOAL-TOO-HIGH stages.0.objectives.@0.goal"), check("""
+                stages:
+                  - id: 0
+                    onStart: ['spawn_mob: mob=Wolf; amount=4']
+                    objectives: ['kill_mob: mobs=Wolf; goal=5']
+                """));
+    }
+
+    private static List<String> check(String yaml) {
+        return new ContentCompiler(new ContentValidatorRegistry()).compile(List.of(
+                        new ContentSource(ContentKind.EVENT, "test", "events/test.yml", yaml))).diagnostics().stream()
+                .map(found -> found.code() + " " + found.path()).toList();
+    }
+}

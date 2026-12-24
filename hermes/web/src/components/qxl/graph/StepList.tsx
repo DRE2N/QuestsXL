@@ -5,6 +5,7 @@ import type { EntryCategory, QxlEntry } from '../../../api/types';
 import { moveEntryTo, slotNamesFor, type AddTarget } from '../../../model/qxlDocument';
 import { describeEntry, isWatcher, phraseText, type Phrase } from '../../../model/describe';
 import { componentLabel, slotLabel } from '../../../model/labels';
+import { clock, type StepMark } from '../../../model/simulation';
 import { AddStepMenu } from './AddStepMenu';
 import { targetFor, useGraph, type Issue } from './GraphContext';
 import { StepIcon } from './stepIcons';
@@ -55,7 +56,7 @@ export function StepList({ target, label, entries, adds }: Section) {
 
 function Step({ entry, target }: { entry: QxlEntry; target: AddTarget }) {
   const graph = useGraph();
-  const { catalog, names, selection, disabled, issues, collapsed, dragged, onSelect, onToggle, onDrag } = graph;
+  const { catalog, names, selection, disabled, issues, marks, collapsed, dragged, onSelect, onToggle, onDrag } = graph;
   const drop = useDropTarget(target, entry.id);
   const selected = selection.kind === 'entry' && selection.id === entry.id;
   const text = describeEntry(entry, names);
@@ -67,11 +68,13 @@ function Step({ entry, target }: { entry: QxlEntry; target: AddTarget }) {
       adds: addLabel(slot.category)
     }))
     .sort((left, right) => order(left.target.slot) - order(right.target.slot));
+  const mark = marks?.get(entry.id);
+  const untouched = marks != null && entry.category !== 'condition' && !mark?.count;
   const nested = sections.reduce((count, section) => count + section.entries.length, 0);
   const closed = nested > 0 && collapsed.has(entry.id);
   return (
     <li {...drop.handlers} className={`step ${drop.over ? 'dropBefore' : ''} ${dragged?.id === entry.id ? 'dragged' : ''}`}>
-      <div className={`stepRow ${entry.category} ${selected ? 'selected' : ''} ${isWatcher(entry) ? 'watcher' : ''}`} data-step={entry.id} draggable={!disabled}
+      <div className={`stepRow ${entry.category} ${selected ? 'selected' : ''} ${isWatcher(entry) ? 'watcher' : ''} ${untouched ? 'untouched' : ''}`} data-step={entry.id} draggable={!disabled}
         onDragStart={(event) => { event.stopPropagation(); event.dataTransfer.effectAllowed = 'move'; event.dataTransfer.setData('text/plain', phraseText(text.title)); onDrag({ id: entry.id, category: entry.category }); }}
         onDragEnd={() => onDrag(null)}
         onClick={(event) => { event.stopPropagation(); onSelect({ kind: 'entry', id: entry.id }); }}>
@@ -80,6 +83,7 @@ function Step({ entry, target }: { entry: QxlEntry; target: AddTarget }) {
           <PhraseView phrase={text.title} />
           {text.detail && <small>{text.detail}</small>}
         </button>
+        {mark && <RunMark mark={mark} />}
         <IssueMark issues={issues.get(entry.id)} />
         {nested > 0 && <button type="button" className="stepToggle" aria-expanded={!closed} aria-label={closed ? `Show ${nested} nested steps` : 'Hide nested steps'} onClick={(event) => { event.stopPropagation(); onToggle(entry.id); }}>
           {closed && <span>{nested}</span>}{closed ? <IconChevronRight size={16} /> : <IconChevronDown size={16} />}
@@ -88,6 +92,13 @@ function Step({ entry, target }: { entry: QxlEntry; target: AddTarget }) {
       {!closed && (nested > 0 || selected) && <div className="nestedSteps"><StepSections sections={sections} offerEmpty={selected} /></div>}
     </li>
   );
+}
+
+function RunMark({ mark: { count, seconds, skipped } }: { mark: StepMark }) {
+  const text = count === 0 ? 'skipped' : count === 1 ? clock(seconds) : `${count}×`;
+  const label = count === 0 ? `Skipped ${skipped === 1 ? 'once' : `${skipped} times`}, because a condition was not met.`
+    : `Ran ${count === 1 ? 'once' : `${count} times`}, first after ${clock(seconds)}.${skipped ? ` Skipped ${skipped} times.` : ''}`;
+  return <Tooltip label={label} withArrow><span className="runMark">{text}</span></Tooltip>;
 }
 
 export function PhraseView({ phrase }: { phrase: Phrase }) {
