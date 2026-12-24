@@ -56,6 +56,7 @@ public class HermesContentService {
     private final Hermes plugin;
     private final QuestsXL qxl;
     private final Path draftRoot;
+    private final HermesDrafts drafts;
     private final Path backupRoot;
     private final ContentCompiler qxlCompiler = new ContentCompiler();
     private final HermesContentCounts counts = new HermesContentCounts(
@@ -66,6 +67,7 @@ public class HermesContentService {
         this.plugin = plugin;
         this.qxl = QuestsXL.get();
         this.draftRoot = plugin.getDataFolder().toPath().resolve("web-drafts");
+        this.drafts = new HermesDrafts(draftRoot);
         this.backupRoot = plugin.getDataFolder().toPath().resolve("web-backups");
         counts.refreshIfOutdated();
     }
@@ -188,17 +190,117 @@ public class HermesContentService {
         );
     }
 
-    public Map<String, Object> saveDraft(HermesContentType type, String itemPath, String yaml) throws IOException {
+    /** The published file with its draft. A new file has only a draft, and its published text is empty. */
+    public Map<String, Object> readForEditing(HermesContentType type, String itemPath) throws IOException {
+        Map<String, Object> result = new LinkedHashMap<>();
+        try {
+            result.putAll(read(type, itemPath));
+        } catch (IllegalArgumentException exception) {
+            Map<String, Object> draft = readDraft(type, itemPath);
+            if (!Boolean.TRUE.equals(draft.get("exists"))) throw exception;
+            result.putAll(Map.of("type", type.id(), "path", displayPath(type, itemPath), "yaml", "", "exists", false, "draft", draft));
+        }
+        result.put("version", versionOf(result));
+        return result;
+    }
+
+    private static String versionOf(Map<String, Object> read) {
+        return Boolean.FALSE.equals(read.get("exists")) ? HermesDrafts.MISSING : HermesDrafts.version(String.valueOf(read.get("yaml")));
+    }
+
+    private String liveVersion(HermesContentType type, String itemPath) throws IOException {
+        try {
+            return versionOf(read(type, itemPath));
+        } catch (IllegalArgumentException missing) {
+            return HermesDrafts.MISSING;
+        }
+    }
+
+    public List<Map<String, Object>> listDrafts() throws IOException {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (HermesDrafts.Draft draft : drafts.list()) {
+            HermesContentType type;
+            String live;
+            try {
+                type = HermesContentType.byId(draft.type());
+                live = liveVersion(type, draft.path());
+            } catch (IllegalArgumentException unknown) {
+                continue;
+            }
+            Map<String, Object> dto = draftDto(draft);
+            dto.put("type", type.id());
+            dto.put("path", displayPath(type, draft.path()));
+            dto.put("isNew", live.isEmpty());
+            dto.put("outdated", draft.baseVersion() != null && !draft.baseVersion().equals(live));
+            result.add(dto);
+        }
+        return result;
+    }
+
+    /**
+     * @param author the player who saves it
+     * @param baseVersion the published version the draft is based on, null if unknown
+     * @param knownDraftVersion the draft the author has seen, null to replace whatever is there
+     */
+    public Map<String, Object> saveDraft(HermesContentType type, String itemPath, String yaml, String author,
+                                         String baseVersion, String knownDraftVersion) throws IOException {
         ValidationResult validation = validateYaml(yaml);
-        Path draft = resolveDraftPath(type, itemPath);
-        Files.createDirectories(draft.getParent());
-        Files.writeString(draft, yaml, StandardCharsets.UTF_8);
+        String relative = draftFile(type, itemPath);
+        HermesDrafts.Draft conflict = drafts.save(type.id(), relative, displayPath(type, itemPath), yaml, author,
+                baseVersion == null ? liveVersion(type, itemPath) : baseVersion, knownDraftVersion);
+        if (conflict != null) {
+            return Map.of("success", false, "valid", validation.valid(), "errors", List.of(), "conflict", draftConflict(conflict));
+        }
         return Map.of(
                 "success", true,
                 "valid", validation.valid(),
                 "errors", validation.errors(),
-                "draftPath", normalize(draftRoot.relativize(draft))
+                "version", HermesDrafts.version(yaml),
+                "draftPath", type.id() + "/" + relative
         );
+    }
+
+    /** @return the conflict if somebody saved another draft in the meantime */
+    public Map<String, Object> discardDraft(HermesContentType type, String itemPath, String knownDraftVersion) throws IOException {
+        HermesDrafts.Draft existing = drafts.read(type.id(), draftFile(type, itemPath));
+        if (HermesDrafts.isUnseen(existing, null, knownDraftVersion)) {
+            return Map.of("success", false, "conflict", draftConflict(existing));
+        }
+        drafts.delete(type.id(), draftFile(type, itemPath));
+        return Map.of("success", true);
+    }
+
+    private static Map<String, Object> draftConflict(HermesDrafts.Draft draft) {
+        Map<String, Object> conflict = draftDto(draft);
+        conflict.put("kind", "draft");
+        conflict.put("yaml", draft.yaml());
+        return conflict;
+    }
+
+    private static Map<String, Object> draftDto(HermesDrafts.Draft draft) {
+        Map<String, Object> dto = new LinkedHashMap<>();
+        dto.put("author", draft.author());
+        dto.put("updatedAt", draft.updatedAt());
+        dto.put("version", draft.version());
+        if (draft.baseVersion() != null) dto.put("baseVersion", draft.baseVersion());
+        return dto;
+    }
+
+    /** Finds changes of others that publishing would drop. Null versions are not checked. */
+    private Map<String, Object> publishConflict(HermesContentType type, String itemPath, String yaml, String baseVersion,
+                                                String draftVersion) throws IOException {
+        if (baseVersion != null) {
+            String live = liveVersion(type, itemPath);
+            if (!live.equals(baseVersion) && !live.equals(HermesDrafts.version(yaml))) {
+                Map<String, Object> conflict = new LinkedHashMap<>();
+                conflict.put("kind", "published");
+                conflict.put("version", live);
+                conflict.put("yaml", live.isEmpty() ? "" : String.valueOf(read(type, itemPath).get("yaml")));
+                return conflict;
+            }
+        }
+        HermesDrafts.Draft draft = drafts.read(type.id(), draftFile(type, itemPath));
+        return HermesDrafts.isUnseen(draft, yaml, draftVersion) ? draftConflict(draft) : null;
     }
 
     public Map<String, Object> validate(HermesContentType type, String itemPath, String yaml) {
@@ -465,7 +567,7 @@ public class HermesContentService {
             try {
                 if (isVirtualHephaestusType(type)) {
                     publishVirtualHephaestus(type, itemPath, yaml);
-                    deleteDraftIfExists(type, itemPath);
+                    dropPublishedDraft(type, itemPath, yaml);
                     List<Map<String, Object>> reloadWarnings = reloadSafely(type);
                     List<Map<String, Object>> errors = new ArrayList<>(reloadWarnings);
                     errors.addAll(plugin.getGitExportService().markDirty(type, displayPath(type, itemPath), virtualContentPath(type, itemPath), false));
@@ -480,7 +582,7 @@ public class HermesContentService {
                 backup(live, type, itemPath);
                 Files.createDirectories(live.getParent());
                 Files.writeString(live, yaml, StandardCharsets.UTF_8);
-                deleteDraftIfExists(type, itemPath);
+                dropPublishedDraft(type, itemPath, yaml);
                 List<Map<String, Object>> reloadWarnings = reloadSafely(type);
                 List<Map<String, Object>> errors = new ArrayList<>(errors());
                 errors.addAll(reloadWarnings);
@@ -517,7 +619,7 @@ public class HermesContentService {
                 fileResults.add(fileResult(type.id(), displayPathSafe(type, path), false, validationErrors));
                 continue;
             }
-            batchItems.add(new BatchItem(type, path, yaml));
+            batchItems.add(new BatchItem(type, path, yaml, item.get("baseVersion"), item.get("draftVersion")));
         }
         List<BatchItem> qxlItems = new ArrayList<>(batchItems.stream()
                 .filter(item -> isQxlScriptContent(item.type())).toList());
@@ -554,7 +656,17 @@ public class HermesContentService {
             try {
                 for (BatchItem item : batchItems) {
                     try {
+                        Map<String, Object> conflict = publishConflict(item.type(), item.path(), item.yaml(), item.baseVersion(), item.draftVersion());
+                        if (conflict != null) {
+                            Map<String, Object> refused = fileResult(item.type().id(), displayPathSafe(item.type(), item.path()), false,
+                                    List.of(error("Changed by somebody else", "This file changed since you opened it. Compare both versions before you publish.",
+                                            displayPathSafe(item.type(), item.path()))));
+                            refused.put("conflict", conflict);
+                            fileResults.add(refused);
+                            continue;
+                        }
                         PublishWriteResult writeResult = publishWithoutReload(item.type(), item.path(), item.yaml());
+                        if (item.draftVersion() != null) drafts.delete(item.type().id(), draftFile(item.type(), item.path()));
                         reloadGroups.putIfAbsent(writeResult.reloadGroup(), new ArrayList<>());
                         fileResults.add(fileResult(item.type().id(), writeResult.path(), true, writeResult.errors()));
                     } catch (Throwable e) {
@@ -1017,7 +1129,7 @@ public class HermesContentService {
         }
         if (isVirtualHephaestusType(type)) {
             publishVirtualHephaestus(type, itemPath, yaml);
-            deleteDraftIfExists(type, itemPath);
+            dropPublishedDraft(type, itemPath, yaml);
             List<Map<String, Object>> errors = new ArrayList<>();
             errors.addAll(plugin.getGitExportService().markDirty(type, displayPath(type, itemPath), virtualContentPath(type, itemPath), false));
             return new PublishWriteResult(displayPath(type, itemPath), reloadGroupFor(type, itemPath), errors);
@@ -1026,7 +1138,7 @@ public class HermesContentService {
         backup(live, type, itemPath);
         Files.createDirectories(live.getParent());
         Files.writeString(live, yaml, StandardCharsets.UTF_8);
-        deleteDraftIfExists(type, itemPath);
+        dropPublishedDraft(type, itemPath, yaml);
         List<Map<String, Object>> errors = new ArrayList<>();
         errors.addAll(plugin.getGitExportService().markDirty(type, displayPath(type, itemPath), live, false));
         return new PublishWriteResult(displayPath(type, itemPath), reloadGroupFor(type, itemPath), errors);
@@ -1158,13 +1270,8 @@ public class HermesContentService {
             try {
                 if (isVirtualHephaestusType(type)) {
                     moveVirtualHephaestus(type, itemPath, nextPath);
-                    Path draft = resolveDraftPath(type, itemPath);
-                    if (Files.exists(draft)) {
-                        Path movedDraft = resolveDraftPath(type, nextPath);
-                        Files.createDirectories(movedDraft.getParent());
-                        Files.move(draft, movedDraft, StandardCopyOption.REPLACE_EXISTING);
-                    }
                     String normalizedNextPath = displayPath(type, nextPath);
+                    drafts.move(type.id(), draftFile(type, itemPath), draftFile(type, nextPath), normalizedNextPath);
                     List<Map<String, Object>> reloadWarnings = reloadSafely(type);
                     List<Map<String, Object>> errors = new ArrayList<>(reloadWarnings);
                     errors.addAll(plugin.getGitExportService().markDirty(type, displayPath(type, itemPath), virtualContentPath(type, itemPath), false));
@@ -1194,12 +1301,7 @@ public class HermesContentService {
                 backup(source, type, itemPath);
                 Files.createDirectories(target.getParent());
                 Files.move(source, target);
-                Path draft = resolveDraftPath(type, itemPath);
-                if (Files.exists(draft)) {
-                    Path movedDraft = resolveDraftPath(type, nextPath);
-                    Files.createDirectories(movedDraft.getParent());
-                    Files.move(draft, movedDraft, StandardCopyOption.REPLACE_EXISTING);
-                }
+                drafts.move(type.id(), draftFile(type, itemPath), draftFile(type, nextPath), normalizedNextPath);
                 List<Map<String, Object>> reloadWarnings = reloadSafely(type);
                 List<Map<String, Object>> errors = new ArrayList<>(errors());
                 errors.addAll(reloadWarnings);
@@ -1323,7 +1425,7 @@ public class HermesContentService {
         Files.createDirectories(root);
         english.save(englishPath.toFile());
         german.save(germanPath.toFile());
-        deleteDraftIfExists(HermesContentType.TRANSLATIONS, translationItemPath);
+        dropPublishedDraft(HermesContentType.TRANSLATIONS, translationItemPath, yaml);
         List<Map<String, Object>> errors = new ArrayList<>();
         errors.addAll(plugin.getGitExportService().markDirtyPath(translationGitPath(itemPath, "english.yml"), englishPath, false));
         errors.addAll(plugin.getGitExportService().markDirtyPath(translationGitPath(itemPath, "german.yml"), germanPath, false));
@@ -2607,19 +2709,24 @@ public class HermesContentService {
     }
 
     private Map<String, Object> readDraft(HermesContentType type, String itemPath) throws IOException {
-        Path draft = resolveDraftPath(type, itemPath);
-        if (!Files.exists(draft)) {
+        HermesDrafts.Draft draft = drafts.read(type.id(), draftFile(type, itemPath));
+        if (draft == null) {
             return Map.of("exists", false);
         }
-        return Map.of(
-                "exists", true,
-                "yaml", Files.readString(draft, StandardCharsets.UTF_8),
-                "updatedAt", Files.getLastModifiedTime(draft).toInstant().toString()
-        );
+        Map<String, Object> result = draftDto(draft);
+        result.put("exists", true);
+        result.put("yaml", draft.yaml());
+        return result;
+    }
+
+    /** Keeps the draft if somebody works on something else than what was published. */
+    private void dropPublishedDraft(HermesContentType type, String itemPath, String yaml) throws IOException {
+        HermesDrafts.Draft draft = drafts.read(type.id(), draftFile(type, itemPath));
+        if (draft != null && draft.version().equals(HermesDrafts.version(yaml))) deleteDraftIfExists(type, itemPath);
     }
 
     private void deleteDraftIfExists(HermesContentType type, String itemPath) throws IOException {
-        Files.deleteIfExists(resolveDraftPath(type, itemPath));
+        drafts.delete(type.id(), draftFile(type, itemPath));
     }
 
     private static void requireDirectoryType(HermesContentType type, String operation) {
@@ -2664,17 +2771,15 @@ public class HermesContentService {
     }
 
     private Path resolveDraftPath(HermesContentType type, String itemPath) {
+        return drafts.file(type.id(), draftFile(type, itemPath));
+    }
+
+    private static String draftFile(HermesContentType type, String itemPath) {
         String relative = isVirtualHephaestusType(type)
                 ? normalizeVirtualItemPath(type, itemPath)
                 : type == HermesContentType.TRANSLATIONS ? translationPluginName(itemPath) + ".yml"
                 : type.directory() ? normalizeItemPath(itemPath) : type.root().getName();
-        relative = relative.replace('#', '_');
-        Path target = draftRoot.resolve(type.id()).resolve(relative).normalize();
-        Path allowed = draftRoot.resolve(type.id()).normalize();
-        if (!target.startsWith(allowed)) {
-            throw new IllegalArgumentException("Invalid draft path");
-        }
-        return target;
+        return relative.replace('#', '_');
     }
 
     private Path requireRoot(HermesContentType type) throws IOException {
@@ -2784,7 +2889,10 @@ public class HermesContentService {
     private record TranslationValidation(List<Map<String, Object>> errors, List<Map<String, Object>> warnings) {
     }
 
-    private record BatchItem(HermesContentType type, String path, String yaml) {
+    private record BatchItem(HermesContentType type, String path, String yaml, String baseVersion, String draftVersion) {
+        BatchItem(HermesContentType type, String path, String yaml) {
+            this(type, path, yaml, null, null);
+        }
     }
 
     private record PublishWriteResult(String path, String reloadGroup, List<Map<String, Object>> errors) {

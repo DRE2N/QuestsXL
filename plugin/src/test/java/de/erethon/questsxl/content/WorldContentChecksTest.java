@@ -35,7 +35,8 @@ class WorldContentChecksTest {
                 """);
         var result = compiler.compile(List.of(first, orphan, chain));
         assertEquals(List.of("QXL-SPAWN-BUDGET", "QXL-EVENT-CHAIN"),
-                result.diagnostics().stream().map(ContentDiagnostic::code).toList());
+                result.diagnostics().stream().filter(found -> found.severity() == DiagnosticSeverity.ERROR)
+                        .map(ContentDiagnostic::code).toList());
     }
 
     @Test

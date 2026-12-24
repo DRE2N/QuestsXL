@@ -3,6 +3,10 @@ import { ActionIcon, Badge, Box, Group, Text, Tooltip } from '@mantine/core';
 import { IconPencil, IconRestore, IconTrash } from '@tabler/icons-react';
 import type { ContentItem } from '../../api/types';
 
+export type FileMark = { state: 'unsaved' | 'draft' | 'invalid'; author?: string; isNew: boolean };
+const MARK_LABELS = { unsaved: 'edited', draft: 'draft', invalid: 'problem' };
+const MARK_COLORS = { unsaved: 'yellow', draft: 'orange', invalid: 'red' };
+
 const ROW_HEIGHT = 46;
 
 /** The folder, or for entries that share one file the file name. A path that only repeats the ID is not shown. */
@@ -12,11 +16,11 @@ function locationHint(path: string) {
 }
 const OVERSCAN = 8;
 
-export function ContentList({ items, selectedPath, canManageFiles, dirtyPaths = new Set(), loading = false, onOpen, onRevert, onMove, onDelete }: {
+export function ContentList({ items, selectedPath, canManageFiles, marks = new Map(), loading = false, onOpen, onRevert, onMove, onDelete }: {
   items: ContentItem[];
   selectedPath: string;
   canManageFiles: boolean;
-  dirtyPaths?: Set<string>;
+  marks?: Map<string, FileMark>;
   loading?: boolean;
   onOpen: (item: ContentItem) => void;
   onRevert: (item: ContentItem) => void;
@@ -43,8 +47,8 @@ export function ContentList({ items, selectedPath, canManageFiles, dirtyPaths = 
       <div className="contentListSpacer" style={{ height: items.length * ROW_HEIGHT }}>
         {visible.rows.map((item, index) => {
           const active = item.path === selectedPath;
-          const dirty = dirtyPaths.has(item.path);
-          const hint = locationHint(item.path);
+          const mark = marks.get(item.path);
+          const hint = [mark?.state === 'draft' && mark.author ? `Draft by ${mark.author}` : '', locationHint(item.path)].filter(Boolean).join(' · ');
           return (
             <div
               key={item.path}
@@ -54,20 +58,20 @@ export function ContentList({ items, selectedPath, canManageFiles, dirtyPaths = 
               <button type="button" className="contentListText" title={item.path} aria-current={active || undefined} onClick={() => onOpen(item)}>
                 <Group gap={6} wrap="nowrap">
                   <Text size="sm" fw={500} truncate>{item.id}</Text>
-                  {dirty && <Badge size="xs" color="yellow" style={{ flexShrink: 0 }}>edited</Badge>}
+                  {mark && <Badge size="xs" color={MARK_COLORS[mark.state]} style={{ flexShrink: 0 }}>{mark.isNew ? 'new' : MARK_LABELS[mark.state]}</Badge>}
                 </Group>
                 {hint && <Text size="xs" c="dimmed" truncate>{hint}</Text>}
               </button>
-              {(dirty || canManageFiles) && (
+              {(mark || canManageFiles) && (
                 <div className="contentListActions">
-                  {dirty && (
-                    <Tooltip label="Revert local edits">
-                      <ActionIcon size="sm" variant="subtle" color="yellow" aria-label={`Revert ${item.id}`} onClick={() => onRevert(item)}>
+                  {mark && (
+                    <Tooltip label="Discard changes">
+                      <ActionIcon size="sm" variant="subtle" color="yellow" aria-label={`Discard changes of ${item.id}`} onClick={() => onRevert(item)}>
                         <IconRestore size={14} />
                       </ActionIcon>
                     </Tooltip>
                   )}
-                  {canManageFiles && (
+                  {canManageFiles && !item.isNew && (
                     <>
                       <Tooltip label="Rename or move">
                         <ActionIcon size="sm" variant="subtle" aria-label={`Rename or move ${item.id}`} onClick={() => onMove(item)}>

@@ -140,7 +140,7 @@ function ExplorableTable({ rows, sets, setIds, disabled, assets, onChange }: { r
     return () => window.removeEventListener('resize', updateHeight);
   }, []);
   const sortedRows = useMemo(() => rows
-    .filter((row) => filter === 'all' || (filter === 'poi' && row.type === 'poi') || (filter === 'lootChest' && row.type === 'lootChest') || (filter === 'waypoint' && row.type === 'waypoint') || (filter === 'missingSet' && !setIds.has(row.parentSet)))
+    .filter((row) => filter === 'all' || (filter === 'poi' && row.type === 'poi') || (filter === 'lootChest' && row.type === 'lootChest') || (filter === 'waypoint' && row.type === 'waypoint') || (filter === 'missingSet' && hasMissingSet(row, setIds)))
     .filter((row) => `${row.id} ${row.parentSet} ${row.displayName.en} ${row.displayName.de}`.toLowerCase().includes(query.toLowerCase()))
     .sort((a, b) => a.parentSet.localeCompare(b.parentSet) || a.type.localeCompare(b.type) || a.id.localeCompare(b.id)), [rows, filter, query, setIds]);
   const items = groupedItems(sortedRows, sets);
@@ -204,7 +204,7 @@ function ExplorableVirtualRow({ top, height, row, expanded, sets, setIds, disabl
         {expanded ? <IconChevronDown size={16} /> : <IconChevronRight size={16} />}
         <Badge w={94} variant="light" color={row.type === 'poi' ? 'blue' : row.type === 'lootChest' ? 'yellow' : 'teal'}>{row.type === 'poi' ? 'POI' : row.type === 'lootChest' ? 'Loot' : 'Waypoint'}</Badge>
         <Text w={220} fw={600} truncate>{row.id || '(new)'}</Text>
-        <Text w={220} c={!setIds.has(row.parentSet) ? 'red' : undefined} truncate>{row.parentSet || 'No set'}</Text>
+        <Text w={220} c={hasMissingSet(row, setIds) ? 'red' : undefined} truncate>{row.parentSet || 'No set'}</Text>
         <Text flex={1} c="dimmed" truncate>{row.displayName.en || row.displayName.de}</Text>
         <Text w={160} c="dimmed" size="xs" ta="right">{row.world} {formatCoord(row.x)}, {formatCoord(row.y)}, {formatCoord(row.z)}</Text>
         <Tooltip label="Duplicate"><ActionIcon variant="subtle" disabled={disabled} onClick={(event) => { event.stopPropagation(); onDuplicate(); }}><IconCopy size={16} /></ActionIcon></Tooltip>
@@ -220,7 +220,7 @@ function ExplorableEditor({ row, sets, disabled, assets, onUpdate }: { row: Expl
     <Stack gap="sm">
       <Group grow align="start">
         <TextInput label="id" value={row.id} disabled={disabled} error={!row.id.trim()} onChange={(event) => onUpdate({ id: event.currentTarget.value })} />
-        <SetSelector label="parentSet" value={row.parentSet} sets={sets} disabled={disabled} error={!row.parentSet.trim()} onChange={(parentSet) => onUpdate({ parentSet })} />
+        <SetSelector label="parentSet" value={row.parentSet} sets={sets} disabled={disabled} error={row.type !== 'waypoint' && !row.parentSet.trim()} onChange={(parentSet) => onUpdate({ parentSet })} />
         {row.type === 'poi' && <NumberInput label="radius" value={row.radius} disabled={disabled} min={0} onChange={(radius) => onUpdate({ radius: Number(radius || 0) })} />}
         {row.type === 'waypoint' && <NumberInput label="cooldown" value={row.cooldown} disabled={disabled} min={0} onChange={(cooldown) => onUpdate({ cooldown: Number(cooldown || 0) } as Partial<ExplorableRow>)} />}
       </Group>
@@ -471,6 +471,8 @@ function serializeLootItems(rows: LootItemRow[]) {
   return rows.filter((row) => row.item.trim()).map((row) => `${row.item.trim()}:${clampChance(row.chance)}`).join(',');
 }
 
+const hasMissingSet = (row: ExplorableRow, setIds: Set<string>) => !setIds.has(row.parentSet) && (row.type !== 'waypoint' || Boolean(row.parentSet));
+
 function validateExplorables(rows: ExplorableRow[], sets: SetRow[], assets: AssetCatalog) {
   const errors: string[] = [];
   const ids = new Set<string>();
@@ -479,7 +481,8 @@ function validateExplorables(rows: ExplorableRow[], sets: SetRow[], assets: Asse
     if (!row.id.trim()) errors.push(`${row.type}: missing id`);
     if (row.id && ids.has(`${row.type}:${row.id}`)) errors.push(`${row.type}: duplicate id ${row.id}`);
     ids.add(`${row.type}:${row.id}`);
-    if (!row.parentSet.trim()) errors.push(`${row.id || '(new)'}: missing parentSet`);
+    // Waypoints may stand alone, everything else counts towards a set.
+    if (!row.parentSet.trim() && row.type !== 'waypoint') errors.push(`${row.id || '(new)'}: missing parentSet`);
     if (row.parentSet && !setIds.has(row.parentSet)) errors.push(`${row.id || '(new)'}: unknown parentSet ${row.parentSet}`);
     if (!row.world.trim() || [row.x, row.y, row.z].some((value) => Number.isNaN(value))) errors.push(`${row.id || '(new)'}: invalid location`);
   });

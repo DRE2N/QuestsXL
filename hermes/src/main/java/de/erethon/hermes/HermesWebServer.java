@@ -339,6 +339,10 @@ public class HermesWebServer {
             }));
             return;
         }
+        if (path.equals("/api/drafts")) {
+            requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.VIEWER, user -> sendJson(exchange, 200, contentService.listDrafts())));
+            return;
+        }
         if (path.equals("/api/content/types")) {
             requireUser(exchange, HermesWebRole.VIEWER, user -> sendJson(exchange, 200, contentService.listTypes()));
             return;
@@ -527,13 +531,22 @@ public class HermesWebServer {
                 .filter(element -> element.isJsonObject())
                 .map(element -> {
                     JsonObject item = element.getAsJsonObject();
-                    return Map.of(
-                            "type", stringValue(item, "type"),
-                            "path", stringValue(item, "path"),
-                            "yaml", stringValue(item, "yaml")
-                    );
+                    Map<String, String> result = new LinkedHashMap<>();
+                    result.put("type", stringValue(item, "type"));
+                    result.put("path", stringValue(item, "path"));
+                    result.put("yaml", stringValue(item, "yaml"));
+                    for (String version : List.of("baseVersion", "draftVersion")) {
+                        String value = presentString(item, version);
+                        if (value != null) result.put(version, value);
+                    }
+                    return result;
                 })
                 .toList();
+    }
+
+    /** @return null if the key is missing, which is something else than an empty text */
+    private static String presentString(JsonObject object, String key) {
+        return object.has(key) && !object.get(key).isJsonNull() ? object.get(key).getAsString() : null;
     }
 
     private void handleGitApi(HttpExchange exchange, String relative) throws IOException {
@@ -647,10 +660,15 @@ public class HermesWebServer {
             return;
         }
         switch (action) {
-            case "read" -> requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.VIEWER, user -> sendJson(exchange, 200, contentService.read(type, query(exchange).getOrDefault("path", "")))));
+            case "read" -> requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.VIEWER, user -> sendJson(exchange, 200, contentService.readForEditing(type, query(exchange).getOrDefault("path", "")))));
             case "draft" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
                 JsonObject body = readJson(exchange);
-                sendJson(exchange, 200, contentService.saveDraft(type, requiredString(body, "path"), stringValue(body, "yaml")));
+                sendJson(exchange, 200, contentService.saveDraft(type, requiredString(body, "path"), stringValue(body, "yaml"),
+                        user.playerName(), presentString(body, "baseVersion"), presentString(body, "draftVersion")));
+            }));
+            case "discard" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
+                JsonObject body = readJson(exchange);
+                sendJson(exchange, 200, contentService.discardDraft(type, requiredString(body, "path"), presentString(body, "draftVersion")));
             }));
             case "validate" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.VIEWER, user -> {
                 JsonObject body = readJson(exchange);

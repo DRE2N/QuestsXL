@@ -33,9 +33,13 @@ public class StageAction extends QBaseAction {
     @Override
     public void playInternal(Quester quester) {
         if (!conditions(quester)) return;
-        if (quester instanceof QPlayer player) {
-            QQuest quest = questID == null && findTopParent() instanceof QQuest owner
-                    ? owner : plugin.getQuestManager().getByName(questID);
+        // An objective of an event may run its actions for the player who triggered it.
+        QEvent owner = quester instanceof QPlayer && questID == null ? eventContext(quester) : null;
+        if (owner != null) {
+            if (!owner.setCurrentStage(stageID)) return;
+        } else if (quester instanceof QPlayer player) {
+            QQuest quest = questID == null && findTopParent() instanceof QQuest parent
+                    ? parent : plugin.getQuestManager().getByName(questID);
             if (quest == null) {
                 throw new RuntimeException("Quest " + questID + " does not exist. (StageAction in " + id() + ")");
             }

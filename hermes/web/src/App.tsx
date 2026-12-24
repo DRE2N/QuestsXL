@@ -53,7 +53,7 @@ import {
 import { LoginScreen } from './components/auth/LoginScreen';
 import { CheckMessageCard, type CheckMessage } from './components/checks/CheckMessageCard';
 import { Dashboard } from './components/dashboard/Dashboard';
-import { ContentList } from './components/layout/ContentList';
+import { ContentList, type FileMark } from './components/layout/ContentList';
 import { CatalogPanel } from './components/qxl/CatalogPanel';
 import { Inspector } from './components/qxl/Inspector';
 import { ServerControlPage } from './components/server/ServerControlPage';
@@ -64,6 +64,32 @@ import { UsedFeaturesPanel } from './components/qxl/UsedFeaturesPanel';
 import { VisualWorkspace } from './components/qxl/VisualWorkspace';
 import { TimedDefenseWizard } from './components/events/TimedDefenseWizard';
 import { patchYaml } from './model/yamlPatch';
+import {
+  STATE_COLORS,
+  STATE_LABELS,
+  bufferFromFile,
+  bufferKey,
+  bufferState,
+  editBuffer,
+  isChanged,
+  isUnsaved,
+  keepMine,
+  newBuffer,
+  publishedBuffer,
+  savedBuffer,
+  takeTheirs,
+  timeAgo,
+  versionsOf,
+  type Conflict,
+  type ContentFile,
+  type DraftSummary,
+  type EditBuffer,
+  type UsedBy
+} from './model/editBuffers';
+import { ConflictModal, type OpenConflict } from './components/drafts/ConflictModal';
+import { DiscardModal } from './components/drafts/DiscardModal';
+import { PublishModal } from './components/drafts/PublishModal';
+import { Toasts, useToasts } from './components/layout/Toasts';
 
 const EMPTY_ASSETS: AssetCatalog = { quests: [], events: [], items: [], blocks: [], mobs: [], dialogues: [], hecateClasses: [], hecateTraitlines: [], spellbookSpells: [], spellbookTraits: [], spellbookEffects: [], entityTypes: [], worlds: [], namedLocations: [], materials: [], attributes: [] };
 
@@ -85,28 +111,16 @@ type GitStatus = {
   errors?: CheckMessage[];
   warnings?: CheckMessage[];
 };
-type ContentStatus = 'clean' | 'staged' | 'invalid' | 'published';
-const STATUS_LABELS: Record<ContentStatus, string> = { clean: 'No changes', staged: 'Draft', invalid: 'Check failed', published: 'Published' };
-type EditBuffer = {
-  type: string;
-  path: string;
-  yaml: string;
-  baseYaml: string;
-  dirty: boolean;
-  status: ContentStatus;
-  messages: CheckMessage[];
-  lastTouched: number;
-};
-type BatchPublishFileResult = { type: string; path: string; success: boolean; errors: CheckMessage[] };
+type ValidationResponse = { valid: boolean; errors: CheckMessage[]; warnings?: CheckMessage[]; usedBy?: UsedBy[] };
+/** Content that the server compiles as a whole, so that a check finds broken references and logic mistakes. */
+const COMPILED_TYPES = ['quests', 'events', 'interactions', 'macros', 'dialogues', 'respawns', 'explorables', 'explorationSets', 'globalObjectives', 'periodicQuests', 'worldPoints'];
+type BatchPublishFileResult = { type: string; path: string; success: boolean; errors: CheckMessage[]; conflict?: Conflict };
 type BatchPublishResult = {
   success: boolean;
   files: BatchPublishFileResult[];
   reloads: Array<{ plugin: string; success: boolean; errors: CheckMessage[] }>;
   errors: CheckMessage[];
 };
-
-const bufferKey = (type: string, path: string) => `${type}:${path}`;
-const isBufferChanged = (buffer: EditBuffer) => buffer.dirty;
 
 const normalizedPath = (value: string) => value.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+|\/+$/g, '').toLowerCase();
 
@@ -138,10 +152,13 @@ export default function App() {
   const [assets, setAssets] = useState<AssetCatalog>(EMPTY_ASSETS);
   const [selectedType, setSelectedType] = useState(initialRoute.type || 'quests');
   const [selectedPath, setSelectedPath] = useState(initialRoute.path || '');
-  const [yaml, setYaml] = useState('');
   const [buffers, setBuffers] = useState<Record<string, EditBuffer>>({});
   const [search, setSearch] = useState('');
-  const [status, setStatus] = useState<ContentStatus>('clean');
+  const [drafts, setDrafts] = useState<DraftSummary[]>([]);
+  const [conflict, setConflict] = useState<OpenConflict | null>(null);
+  const [discardTarget, setDiscardTarget] = useState<EditBuffer | null>(null);
+  const [saving, setSaving] = useState(false);
+  const { toasts, show: showToast, close: closeToast } = useToasts();
   const [messages, setMessages] = useState<CheckMessage[]>([]);
   const [sourceJump, setSourceJump] = useState<{ line: number; column?: number }>();
   const [newOpen, setNewOpen] = useState(false);
@@ -177,13 +194,70 @@ export default function App() {
     void api<ReviewQueue>('/api/review').then(setReviewQueue).catch(() => undefined);
   }, [me?.playerId, me?.role]);
   const canManageFiles = canEdit && Boolean(types.find((type) => type.id === selectedType)?.directory);
-  const changedBuffers = useMemo(() => Object.values(buffers).filter((buffer) => buffer.type !== 'daedalusModels' && isBufferChanged(buffer)), [buffers]);
-  const dirtyPaths = useMemo(() => new Set(changedBuffers.filter((buffer) => buffer.type === selectedType).map((buffer) => buffer.path)), [changedBuffers, selectedType]);
+  const currentBuffer = selectedPath ? buffers[bufferKey(selectedType, selectedPath)] : undefined;
+  const yaml = currentBuffer?.yaml ?? '';
+  const changedBuffers = useMemo(() => Object.values(buffers).filter(isChanged), [buffers]);
+  const unsavedBuffers = useMemo(() => Object.values(buffers).filter(isUnsaved), [buffers]);
+  const listedItems = useMemo(() => {
+    // New files exist only as drafts or in this browser until they are published.
+    const known = new Set(items.map((item) => item.path));
+    const added = [
+      ...drafts.filter((draft) => draft.type === selectedType && draft.isNew),
+      ...Object.values(buffers).filter((buffer) => buffer.type === selectedType && buffer.isNew)
+    ].filter((file) => !known.has(file.path) && known.add(file.path));
+    return [...added.map((file) => ({ type: selectedType, path: file.path, id: eventIdFromPath(file.path.split('#').at(-1) ?? file.path), isNew: true })), ...items] as ContentItem[];
+  }, [items, drafts, buffers, selectedType]);
+  const fileMarks = useMemo(() => {
+    const marks = new Map<string, FileMark>();
+    drafts.filter((draft) => draft.type === selectedType).forEach((draft) => marks.set(draft.path, { state: 'draft', author: draft.author, isNew: draft.isNew }));
+    Object.values(buffers).filter((buffer) => buffer.type === selectedType).forEach((buffer) => {
+      const state = bufferState(buffer);
+      if (isUnsaved(buffer) || state === 'invalid') marks.set(buffer.path, { state: isUnsaved(buffer) ? 'unsaved' : 'invalid', isNew: buffer.isNew });
+      else if (!buffer.draft) marks.delete(buffer.path);
+    });
+    return marks;
+  }, [drafts, buffers, selectedType]);
+  const teammateDraft = drafts.find((draft) => currentBuffer && draft.type === currentBuffer.type && draft.path === currentBuffer.path
+    && draft.version !== currentBuffer.draft?.version);
   const changedCount = changedBuffers.length;
   const currentMessages = useMemo(
     () => messagesForFile(messages, selectedType, selectedPath),
     [messages, selectedPath, selectedType]
   );
+
+  const refreshDrafts = async () => {
+    try {
+      const loaded = await api<DraftSummary[]>('/api/drafts');
+      setDrafts(loaded);
+      return loaded;
+    } catch {
+      return drafts;
+    }
+  };
+
+  const readBuffer = async (type: string, path: string) =>
+    bufferFromFile(await api<ContentFile>(`/api/content/${type}/read?path=${encodeURIComponent(path)}`));
+
+  const putBuffer = (buffer: EditBuffer) => setBuffers((current) => ({ ...current, [bufferKey(buffer.type, buffer.path)]: buffer }));
+
+  useEffect(() => {
+    if (!me) return;
+    const refresh = () => { if (document.visibilityState === 'visible') void refreshDrafts(); };
+    refresh();
+    const timer = window.setInterval(refresh, 30000);
+    window.addEventListener('focus', refresh);
+    return () => {
+      window.clearInterval(timer);
+      window.removeEventListener('focus', refresh);
+    };
+  }, [me?.playerId]);
+
+  useEffect(() => {
+    if (unsavedBuffers.length === 0) return;
+    const warn = (event: BeforeUnloadEvent) => event.preventDefault();
+    window.addEventListener('beforeunload', warn);
+    return () => window.removeEventListener('beforeunload', warn);
+  }, [unsavedBuffers.length === 0]);
 
   const loadSession = async () => {
     try {
@@ -242,78 +316,21 @@ export default function App() {
     return loaded;
   };
 
-  const updateCurrentYaml = (next: string, nextStatus: ContentStatus = 'staged') => {
-    // No buffer yet means the file is still loading; staging now would replace it with an empty document.
-    if (selectedPath && selectedType !== 'daedalusModels' && !buffers[bufferKey(selectedType, selectedPath)]) return;
-    setYaml(next);
-    setStatus(nextStatus);
-    if (!selectedPath || selectedType === 'daedalusModels') return;
-    const key = bufferKey(selectedType, selectedPath);
-    setBuffers((current) => {
-      const existing = current[key];
-      return {
-        ...current,
-        [key]: {
-          type: selectedType,
-          path: selectedPath,
-          yaml: next,
-          baseYaml: existing?.baseYaml ?? '',
-          dirty: true,
-          status: nextStatus,
-          messages: existing?.messages ?? [],
-          lastTouched: Date.now()
-        }
-      };
-    });
+  const updateCurrentYaml = (next: string) => {
+    if (selectedPath && selectedType !== 'daedalusModels') updateSecondaryContent(selectedType, selectedPath, next);
   };
 
   const loadSecondaryContent = async (type: string, path: string) => {
     const key = bufferKey(type, path);
-    const existing = buffers[key];
-    if (existing) {
-      return { type, path, yaml: existing.yaml, baseYaml: existing.baseYaml };
-    }
-    const data = await api<{ yaml: string; draft?: { exists: boolean; yaml?: string } }>(`/api/content/${type}/read?path=${encodeURIComponent(path)}`);
-    const nextYaml = data.draft?.exists && data.draft.yaml != null ? data.draft.yaml : data.yaml;
-    const nextStatus: ContentStatus = data.draft?.exists ? 'staged' : 'clean';
-    setBuffers((current) => current[key] ? current : ({
-      ...current,
-      [key]: {
-        type,
-        path,
-        yaml: nextYaml,
-        baseYaml: data.yaml,
-        dirty: false,
-        status: nextStatus,
-        messages: [],
-        lastTouched: Date.now()
-      }
-    }));
-    return { type, path, yaml: nextYaml, baseYaml: data.yaml };
+    const buffer = buffers[key] ?? await readBuffer(type, path);
+    setBuffers((current) => current[key] ? current : { ...current, [key]: buffer });
+    return buffer;
   };
 
-  const updateSecondaryContent = (type: string, path: string, next: string, nextStatus: ContentStatus = 'staged') => {
-    if (selectedType === type && selectedPath === path) {
-      setYaml(next);
-      setStatus(nextStatus);
-    }
+  const updateSecondaryContent = (type: string, path: string, next: string) => {
     const key = bufferKey(type, path);
-    setBuffers((current) => {
-      const existing = current[key];
-      return {
-        ...current,
-        [key]: {
-          type,
-          path,
-          yaml: next,
-          baseYaml: existing?.baseYaml ?? '',
-          dirty: true,
-          status: nextStatus,
-          messages: existing?.messages ?? [],
-          lastTouched: Date.now()
-        }
-      };
-    });
+    // No buffer yet means the file is still loading; editing now would replace it with an empty document.
+    setBuffers((current) => current[key] ? { ...current, [key]: editBuffer(current[key], next) } : current);
   };
 
   const loadItems = async (type = selectedType) => {
@@ -334,7 +351,8 @@ export default function App() {
     const route = readRouteFromUrl();
     const preferredPath = route.type === type ? route.path || selectedPath : selectedPath;
     const fallbackPath = loaded[0]?.path || '';
-    const nextPath = preferredPath && loaded.some((item) => item.path === preferredPath) ? preferredPath : fallbackPath;
+    const nextPath = preferredPath && (loaded.some((item) => item.path === preferredPath) || buffers[bufferKey(type, preferredPath)]
+      || (await refreshDrafts()).some((draft) => draft.type === type && draft.path === preferredPath)) ? preferredPath : fallbackPath;
     if (nextPath) {
       try {
         await openItem(type, nextPath, true, !route.path && !selectedPath, request);
@@ -346,8 +364,6 @@ export default function App() {
     } else {
       if (request !== contentNavigation.current) return;
       setSelectedPath('');
-      setYaml('');
-      setStatus('clean');
       writeRouteToUrl(type, '', true);
     }
   };
@@ -359,8 +375,6 @@ export default function App() {
     if (type === 'daedalusModels') {
       setSelectedType(type);
       setSelectedPath(path);
-      setYaml('');
-      setStatus('clean');
       setMessages([]);
       setSelection({ kind: 'root' });
       if (!skipUrl) {
@@ -368,52 +382,30 @@ export default function App() {
       }
       return;
     }
-    const key = bufferKey(type, path);
-    const existing = buffers[key];
-    if (existing) {
+    const show = (buffer: EditBuffer) => {
       setSelectedType(type);
       setSelectedPath(path);
-      setYaml(existing.yaml);
-      setStatus(existing.status);
-      setMessages(existing.messages || []);
+      setMessages(buffer.messages);
       setSelection({ kind: 'root' });
-      if (!skipUrl) {
-        writeRouteToUrl(type, path, replaceUrl);
-      }
+      if (!skipUrl) writeRouteToUrl(type, path, replaceUrl);
+    };
+    const existing = buffers[bufferKey(type, path)];
+    if (existing && isUnsaved(existing)) {
+      show(existing);
       return;
     }
     setContentLoading(true);
-    let data: { yaml: string; draft?: { exists: boolean; yaml?: string } };
+    let loaded: EditBuffer;
     try {
-      data = await api(`/api/content/${type}/read?path=${encodeURIComponent(path)}`);
+      loaded = await readBuffer(type, path);
     } finally {
       if (request === contentNavigation.current) setContentLoading(false);
     }
     if (request !== contentNavigation.current) return;
-    const nextYaml = data.draft?.exists && data.draft.yaml != null ? data.draft.yaml : data.yaml;
-    const nextStatus: ContentStatus = data.draft?.exists ? 'staged' : 'clean';
-    setSelectedType(type);
-    setSelectedPath(path);
-    setYaml(nextYaml);
-    setStatus(nextStatus);
-    setMessages([]);
-    setSelection({ kind: 'root' });
-    setBuffers((current) => ({
-      ...current,
-      [key]: {
-        type,
-        path,
-        yaml: nextYaml,
-        baseYaml: data.yaml,
-        dirty: false,
-        status: nextStatus,
-        messages: [],
-        lastTouched: Date.now()
-      }
-    }));
-    if (!skipUrl) {
-      writeRouteToUrl(type, path, replaceUrl);
-    }
+    // Keep what is known about a file that is still the same.
+    const buffer = existing?.yaml === loaded.yaml ? { ...loaded, check: existing.check, messages: existing.messages, usedBy: existing.usedBy } : loaded;
+    putBuffer(buffer);
+    show(buffer);
   };
 
   useEffect(() => { loadSession(); }, []);
@@ -455,8 +447,6 @@ export default function App() {
       setDashboardOpen(false);
       if (nextType !== selectedType) {
         setItems([]);
-        setYaml('');
-        setStatus('clean');
       }
       setContentLoading(true);
       setSelectedType(nextType);
@@ -471,12 +461,11 @@ export default function App() {
   }, [me, view, selectedType, selectedPath]);
 
   const doc = useMemo(() => parseQxlDocument(yaml, selectedType, catalog), [yaml, selectedType, catalog]);
-  const filteredItems = items.filter((item) => `${item.id} ${item.path}`.toLowerCase().includes(search.toLowerCase()));
+  const filteredItems = listedItems.filter((item) => `${item.id} ${item.path}`.toLowerCase().includes(search.toLowerCase()));
   const editableVisual = ['quests', 'events', 'interactions', 'macros', 'periodicQuests', 'globalObjectives'].includes(selectedType) && !doc.parseError;
   const structuredContent = ['aetherMobs', 'aetherCurves', 'hephaestusItems', 'hephaestusUpgrades', 'hephaestusJobs', 'hephaestusVanillaRecipes', 'hephaestusJobRecipes', 'hephaestusShops', 'hephaestusCosmetics', 'hephaestusSilkDrops', 'dialogues', 'hecateClasses', 'hecateTraitlines', 'spellbookSpells', 'spellbookTraits', 'spellbookEffects', 'factionsBuildings', 'factionsPalettes', 'factionsWarUpgrades', 'factionsLogistics', 'factionsCampaign', 'factionsScoring', 'factionsEdicts', 'factionsPopulation', 'factionsGear', 'factionsMetas', 'factionsLandsturm', 'factionsEconomy', 'factionsCharters', 'factionsQuarter', 'factionsHome', 'factionsTitles', 'factionsHunger', 'hecateCombat', 'hecateMasteries', 'hecateTrials', 'hecateTravelLooks', 'daedalusModels', 'translations', 'explorables'].includes(selectedType);
-  const selectedItem = items.find((item) => item.path === selectedPath);
+  const selectedItem = listedItems.find((item) => item.path === selectedPath);
   const isDaedalus = selectedType === 'daedalusModels';
-  const currentBuffer = selectedPath ? buffers[bufferKey(selectedType, selectedPath)] : undefined;
   const baseYaml = currentBuffer?.baseYaml ?? yaml;
 
   const commitDoc = (next: QxlDocument, nextSelection = selection) => {
@@ -503,40 +492,94 @@ export default function App() {
     updateCurrentYaml(`${yaml.trimEnd()}\n${snippetFor(entry)}\n`);
   };
 
-  const saveDraft = async () => {
-    if (isDaedalus) return;
-    const targets = changedBuffers;
+  const saveDraft = async (targets = unsavedBuffers) => {
+    if (isDaedalus || !canEdit || saving) return;
     if (targets.length === 0) {
-      setMessages([{ title: 'No changes to save', message: 'Edit some files!', location: selectedPath }]);
+      showToast('Everything is saved already.');
       return;
     }
-    const allMessages: CheckMessage[] = [];
-    for (const target of targets) {
-      const result = await api<{ valid: boolean; errors: CheckMessage[] }>(`/api/content/${target.type}/draft`, {
-        method: 'POST',
-        body: JSON.stringify({ path: target.path, yaml: target.yaml })
-      });
-      const nextStatus: ContentStatus = result.valid ? 'staged' : 'invalid';
-      const targetMessages = messagesForFile(
-        scopedMessages(result.errors || [], target.type, target.path),
-        target.type,
-        target.path
-      );
-      allMessages.push(...targetMessages);
-      setBuffers((current) => {
+    setSaving(true);
+    let saved = 0;
+    try {
+      for (const target of targets) {
+        const result = await api<{ success: boolean; valid: boolean; errors: CheckMessage[]; version?: string; conflict?: Conflict }>(`/api/content/${target.type}/draft`, {
+          method: 'POST',
+          body: JSON.stringify({ path: target.path, yaml: target.yaml, ...versionsOf(target) })
+        });
+        if (result.conflict) {
+          setConflict({ buffer: target, conflict: result.conflict, action: 'save' });
+          break;
+        }
+        saved++;
+        const checks = messagesForFile(scopedMessages(result.errors || [], target.type, target.path), target.type, target.path);
         const key = bufferKey(target.type, target.path);
-        const existing = current[key] || target;
-        return { ...current, [key]: { ...existing, status: nextStatus, messages: targetMessages, lastTouched: Date.now() } };
+        setBuffers((current) => {
+          const buffer = savedBuffer(current[key] ?? target, target.yaml, result.version ?? '', me?.playerName ?? '');
+          return { ...current, [key]: result.valid ? buffer : { ...buffer, check: 'invalid', messages: checks } };
+        });
+        if (!result.valid && target.type === selectedType && target.path === selectedPath) setMessages(checks);
+      }
+      if (saved > 0) showToast(saved === 1 ? 'Draft saved.' : `${saved} drafts saved.`);
+    } catch (error) {
+      showToast(`The draft could not be saved: ${errorText(error)}`, 'error');
+    } finally {
+      setSaving(false);
+      void refreshDrafts();
+    }
+  };
+
+  const openTeammateDraft = async () => {
+    if (!currentBuffer) return;
+    const fresh = await readBuffer(currentBuffer.type, currentBuffer.path);
+    if (!isUnsaved(currentBuffer)) putBuffer(fresh);
+    else if (fresh.draft) setConflict({ buffer: currentBuffer, conflict: { kind: 'draft', ...fresh.draft }, action: 'save' });
+  };
+
+  const discardChanges = async (buffer: EditBuffer) => {
+    if (buffer.draft) {
+      const result = await api<{ success: boolean; conflict?: Conflict }>(`/api/content/${buffer.type}/discard`, {
+        method: 'POST',
+        body: JSON.stringify({ path: buffer.path, draftVersion: buffer.draft.version })
       });
-      if (target.type === selectedType && target.path === selectedPath) {
-        setStatus(nextStatus);
-        setMessages(targetMessages);
+      if (result.conflict) {
+        setDiscardTarget(null);
+        setConflict({ buffer, conflict: result.conflict, action: 'save' });
+        return;
       }
     }
-    const selectedMessages = messagesForFile(allMessages, selectedType, selectedPath);
-    setMessages(selectedMessages.length > 0
-      ? selectedMessages
-      : [{ title: 'Drafts saved', message: `${targets.length} changed file${targets.length === 1 ? '' : 's'} saved as drafts.`, location: selectedPath }]);
+    setDiscardTarget(null);
+    void refreshDrafts();
+    const selected = buffer.type === selectedType && buffer.path === selectedPath;
+    if (buffer.isNew) {
+      setBuffers((current) => {
+        const next = { ...current };
+        delete next[bufferKey(buffer.type, buffer.path)];
+        return next;
+      });
+      if (selected && items[0]) await openItem(selectedType, items[0].path, true);
+      else if (selected) setSelectedPath('');
+    } else {
+      putBuffer(await readBuffer(buffer.type, buffer.path));
+      if (selected) {
+        setMessages([]);
+        setSelection({ kind: 'root' });
+      }
+    }
+    showToast('Changes discarded.');
+  };
+
+  const solveConflict = async (mine: boolean) => {
+    if (!conflict) return;
+    const current = buffers[bufferKey(conflict.buffer.type, conflict.buffer.path)] ?? conflict.buffer;
+    const solved = mine ? keepMine(current, conflict.conflict) : takeTheirs(current, conflict.conflict);
+    putBuffer(solved);
+    setConflict(null);
+    if (!mine) {
+      setSelection({ kind: 'root' });
+      return;
+    }
+    if (conflict.action === 'save') await saveDraft([solved]);
+    else await publishBuffers([solved]);
   };
 
   const goToCheck = async (message: CheckMessage) => {
@@ -574,42 +617,51 @@ export default function App() {
       const result = await api<{ valid: boolean; errors: CheckMessage[] }>(`/api/files/daedalusModels/validate?path=${encodeURIComponent(selectedPath)}`, { method: 'POST', body: '' });
       const checks = result.errors?.length ? result.errors : [{ title: 'Validation passed', message: 'Daedalus model structure looks valid.', location: selectedPath }];
       setMessages(checks);
-      setStatus(result.valid ? 'clean' : 'invalid');
       return;
     }
-    const result = await api<{ valid: boolean; errors: CheckMessage[]; warnings?: CheckMessage[]; usedBy?: Array<{ source: string; path: string }> }>(`/api/content/${selectedType}/validate`, {
-      method: 'POST',
-      body: JSON.stringify({ path: selectedPath, yaml })
-    });
-    const checks = messagesForFile(scopedMessages(
-      [...(result.errors || []), ...(result.warnings || [])], selectedType, selectedPath
-    ), selectedType, selectedPath);
-    const uses: CheckMessage[] = (result.usedBy ?? []).map((use) => ({
-      title: 'Used by', message: use.source, source: use.source, relatedTo: `${selectedType}/${selectedPath}`,
-      path: use.path, location: use.path, severity: 'info'
-    }));
-    setMessages([...(checks.length > 0 ? checks : [{ title: 'Validation passed', message: 'No YAML or content validation issues were reported.', location: selectedPath }]), ...uses]);
-    const nextStatus: ContentStatus = result.valid ? 'staged' : 'invalid';
-    setStatus(nextStatus);
-    if (selectedPath) {
-      const key = bufferKey(selectedType, selectedPath);
-      setBuffers((current) => {
-        const existing = current[key];
-        if (!existing) return current;
-        return { ...current, [key]: { ...existing, status: nextStatus, messages: checks, lastTouched: Date.now() } };
-      });
+    if (!selectedPath) return;
+    try {
+      const result = await checkFile(selectedType, selectedPath, yaml);
+      if (!result) return;
+      if (result.length === 0) showToast('No problems found.');
+      else setAsideTab('errors');
+    } catch (error) {
+      showToast(`The check failed: ${errorText(error)}`, 'error');
     }
-    setAsideTab('errors');
   };
+
+  /** @return the problems, or null if the file was edited in the meantime */
+  const checkFile = async (type: string, path: string, text: string) => {
+    const result = await api<ValidationResponse>(`/api/content/${type}/validate`, { method: 'POST', body: JSON.stringify({ path, yaml: text }) });
+    const key = bufferKey(type, path);
+    if (latest.current.buffers[key]?.yaml !== text) return null;
+    const checks = messagesForFile(scopedMessages([
+      ...(result.errors || []),
+      ...(result.warnings || []).map((warning) => ({ ...warning, severity: warning.severity ?? 'warning' as const }))
+    ], type, path), type, path);
+    const usedBy = (result.usedBy ?? []).filter((use, index, all) => use.source !== `${type}/${path}` && all.findIndex((other) => other.source === use.source) === index);
+    setBuffers((current) => current[key]?.yaml !== text ? current
+      : { ...current, [key]: { ...current[key], check: result.valid ? 'valid' : 'invalid', messages: checks, usedBy } });
+    if (latest.current.selectedType === type && latest.current.selectedPath === path) setMessages(checks);
+    return checks;
+  };
+
+  // Checks the open file shortly after every change.
+  const latest = useRef({ buffers, selectedType, selectedPath });
+  latest.current = { buffers, selectedType, selectedPath };
+  useEffect(() => {
+    if (view !== 'content' || !currentBuffer || currentBuffer.check || !COMPILED_TYPES.includes(selectedType)) return;
+    const timer = window.setTimeout(() => void checkFile(selectedType, selectedPath, currentBuffer.yaml).catch(() => undefined), 700);
+    return () => window.clearTimeout(timer);
+  }, [view, currentBuffer?.yaml, currentBuffer?.check, selectedType, selectedPath]);
 
   const openPublish = () => {
     if (isDaedalus) {
       void reloadDaedalusModels();
       return;
     }
-    if (changedBuffers.length === 0) {
-      setMessages([{ title: 'No changes to publish', message: 'Edit some files!', location: selectedPath }]);
-      setAsideTab('errors');
+    if (changedBuffers.length === 0 && drafts.length === 0) {
+      showToast('There are no changes to publish.');
       return;
     }
     setPublishOpen(true);
@@ -624,15 +676,12 @@ export default function App() {
       });
       if (result.success) {
         setMessages([{ title: 'Submitted for review', message: 'The team will look at it. You can follow it under Submissions.', location: selectedPath }]);
-        setStatus('staged');
         void api<ReviewQueue>('/api/review').then(setReviewQueue).catch(() => undefined);
       } else {
         setMessages(result.errors?.length ? result.errors : [{ title: 'Submission failed', message: 'Unknown error', location: selectedPath }]);
-        setStatus('invalid');
       }
     } catch (error) {
       setMessages([{ title: 'Submission failed', message: error instanceof Error ? error.message : String(error), location: selectedPath }]);
-      setStatus('invalid');
     }
     setAsideTab('errors');
   };
@@ -642,76 +691,75 @@ export default function App() {
         const result = await api<{ success: boolean; errors?: CheckMessage[] }>('/api/files/daedalusModels/reload', { method: 'POST', body: '' });
         const checks = result.errors?.length ? result.errors : [{ title: 'Reload complete', message: 'Daedalus models were reloaded.', location: 'Daedalus' }];
         setMessages(checks);
-        setStatus(result.success && (result.errors || []).length === 0 ? 'published' : 'invalid');
         await refreshItems(selectedType);
         await loadGitStatus();
       } catch (error) {
         setMessages([{ title: 'Reload failed', message: error instanceof Error ? error.message : String(error), location: 'Daedalus' }]);
-        setStatus('invalid');
       }
       return;
   };
 
-  const publishChangedBuffers = async () => {
-    const targets = changedBuffers;
-    if (targets.length === 0) {
-      setPublishOpen(false);
-      setMessages([{ title: 'No changes to publish', message: 'Edit some files!', location: selectedPath }]);
-      return;
-    }
+  const publishFiles = async (files: Array<{ type: string; path: string }>) => {
+    const targets: EditBuffer[] = [];
+    for (const file of files) targets.push(await loadSecondaryContent(file.type, file.path));
+    await publishBuffers(targets);
+  };
+
+  const publishBuffers = async (targets: EditBuffer[]) => {
     setPublishing(true);
-    const checks: CheckMessage[] = [];
     try {
       const result = await api<BatchPublishResult>('/api/content/batch/publish', {
         method: 'POST',
-        body: JSON.stringify({ items: targets.map((target) => ({ type: target.type, path: target.path, yaml: target.yaml })) })
+        body: JSON.stringify({ items: targets.map((target) => ({ type: target.type, path: target.path, yaml: target.yaml, ...versionsOf(target) })) })
       });
       const byKey = new Map((result.files || []).map((file) => [bufferKey(file.type, file.path), file]));
-      (result.files || []).forEach((file) => checks.push(...messagesForFile(
-        scopedMessages(file.errors || [], file.type, file.path),
-        file.type,
-        file.path
-      )));
+      const updated: Record<string, EditBuffer> = {};
+      let published = 0;
+      let refused: OpenConflict | null = null;
+      for (const target of targets) {
+        const key = bufferKey(target.type, target.path);
+        const file = byKey.get(key);
+        if (!file) continue;
+        const checks = messagesForFile(scopedMessages(file.errors || [], target.type, target.path), target.type, target.path);
+        if (file.success) {
+          published++;
+          // The server may normalize what it writes, so take its version.
+          const fresh = await readBuffer(target.type, target.path).catch(() => null);
+          updated[key] = { ...(fresh && !fresh.draft ? { ...fresh, justPublished: true } : publishedBuffer(target, target.yaml)), messages: checks };
+        } else if (file.conflict) {
+          refused ??= { buffer: target, conflict: file.conflict, action: 'publish' };
+        } else {
+          updated[key] = { ...target, check: 'invalid', messages: checks };
+        }
+      }
       setBuffers((current) => {
         const next = { ...current };
-        for (const target of targets) {
-          const key = bufferKey(target.type, target.path);
-          const existing = next[key] || target;
-          const file = byKey.get(key);
-          if (!file) continue;
-          const targetChecks = messagesForFile(
-            scopedMessages(file.errors || [], target.type, target.path),
-            target.type,
-            target.path
-          );
-          next[key] = {
-            ...existing,
-            baseYaml: file.success ? existing.yaml : existing.baseYaml,
-            dirty: file.success ? false : existing.dirty,
-            status: file.success ? 'published' : 'invalid',
-            messages: targetChecks,
-            lastTouched: Date.now()
-          };
+        for (const [key, buffer] of Object.entries(updated)) {
+          const target = targets.find((candidate) => bufferKey(candidate.type, candidate.path) === key)!;
+          const typed = current[key]?.yaml;
+          // Something typed while publishing stays an unsaved change.
+          next[key] = typed != null && typed !== target.yaml ? editBuffer(buffer, typed) : buffer;
         }
         return next;
       });
-      const selectedResult = selectedPath ? byKey.get(bufferKey(selectedType, selectedPath)) : undefined;
-      if (selectedResult) {
-        setStatus(selectedResult.success ? 'published' : 'invalid');
-        setMessages(messagesForFile(
-          scopedMessages(selectedResult.errors || [], selectedType, selectedPath),
-          selectedType,
-          selectedPath
-        ));
+      const selected = updated[bufferKey(selectedType, selectedPath)];
+      const reloadProblems = result.reloads?.flatMap((reload) => reload.errors || []) ?? [];
+      if (selected) setMessages(selected.messages);
+      if (published > 0) showToast(`${published} file${published === 1 ? '' : 's'} published.`);
+      const failed = targets.length - published - (refused ? 1 : 0);
+      if (failed > 0) {
+        const first = targets.find((target) => updated[bufferKey(target.type, target.path)]?.check === 'invalid');
+        showToast(`${failed} file${failed === 1 ? ' was' : 's were'} not published${first ? `: ${first.path} has errors` : ''}.`, 'error');
+        if (selected?.check === 'invalid') setAsideTab('errors');
       }
-      const selectedChecks = messagesForFile(checks, selectedType, selectedPath);
-      setMessages(selectedChecks.length > 0 ? selectedChecks : [{ title: 'Publish complete', message: `${targets.length} file${targets.length === 1 ? '' : 's'} published successfully.`, location: selectedPath }]);
+      if (reloadProblems.length > 0) showToast(`The server reported a problem while loading: ${reloadProblems[0].message || reloadProblems[0].title}`, 'error');
       setPublishOpen(false);
+      setConflict(refused);
+      void refreshDrafts();
       await loadGitStatus();
-      if (checks.length > 0 || !result.success) {
-        setAsideTab('errors');
-      }
       await refreshItems(selectedType);
+    } catch (error) {
+      showToast(`Publishing failed: ${errorText(error)}`, 'error');
     } finally {
       setPublishing(false);
     }
@@ -729,7 +777,6 @@ export default function App() {
       body: JSON.stringify({ path: moveTarget.path, nextPath: movePath.trim() })
     });
     setMessages(result.errors || []);
-    setStatus(result.success ? 'published' : 'invalid');
     if (!result.success) return;
     await loadGitStatus();
     const nextPath = result.path || movePath.trim();
@@ -741,7 +788,7 @@ export default function App() {
         if (!existing) return current;
         const next = { ...current };
         delete next[previousKey];
-        next[nextKey] = { ...existing, path: nextPath, type: selectedType, lastTouched: Date.now() };
+        next[nextKey] = { ...existing, path: nextPath, check: undefined };
         return next;
       });
     }
@@ -759,7 +806,6 @@ export default function App() {
       body: JSON.stringify({ path: removedPath })
     });
     setMessages(result.errors || []);
-    setStatus(result.success ? 'published' : 'invalid');
     if (!result.success) return;
     await loadGitStatus();
     setDeleteTarget(null);
@@ -777,37 +823,15 @@ export default function App() {
         await openItem(selectedType, nextPath, true);
       } else {
         setSelectedPath('');
-        setYaml('');
-        setStatus('clean');
         setSelection({ kind: 'root' });
         writeRouteToUrl(selectedType, '', true);
       }
     }
   };
 
-  const revertBuffer = (type: string, path: string) => {
-    const key = bufferKey(type, path);
-    const target = buffers[key];
-    if (!target) return;
-    const reverted: EditBuffer = {
-      ...target,
-      yaml: target.baseYaml,
-      status: 'clean',
-      dirty: false,
-      messages: [],
-      lastTouched: Date.now()
-    };
-    setBuffers((current) => ({ ...current, [key]: reverted }));
-    if (selectedType === type && selectedPath === path) {
-      setYaml(reverted.yaml);
-      setStatus('clean');
-      setMessages([]);
-      setSelection({ kind: 'root' });
-    }
-  };
-
-  const revertContent = (item: ContentItem) => {
-    revertBuffer(selectedType, item.path);
+  const askDiscard = async (file: { type: string; path: string }) => {
+    const buffer = await loadSecondaryContent(file.type, file.path);
+    if (isChanged(buffer) || buffer.draft) setDiscardTarget(buffer);
   };
 
   const uploadDaedalusModel = async (file: File | null) => {
@@ -823,7 +847,6 @@ export default function App() {
         ? result.errors
         : [{ title: 'Upload complete', message: `${result.path || targetPath} was uploaded and Daedalus was reloaded.`, location: result.path || targetPath }];
       setMessages(checks);
-      setStatus(result.success === false || result.valid === false || result.errors?.length ? 'invalid' : 'published');
       await loadGitStatus();
       const loaded = await refreshItems('daedalusModels');
       const nextPath = result.path || targetPath;
@@ -832,7 +855,6 @@ export default function App() {
       }
     } catch (error) {
       setMessages([{ title: 'Upload failed', message: error instanceof Error ? error.message : String(error), location: targetPath }]);
-      setStatus('invalid');
     } finally {
       if (daedalusUploadInput.current) {
         daedalusUploadInput.current.value = '';
@@ -862,8 +884,6 @@ export default function App() {
     setSelectedPath('');
     setSelectedType(type);
     setSelection({ kind: 'root' });
-    setYaml('');
-    setStatus('clean');
     writeRouteToUrl(type, '', false);
     // The picker catalog takes about a second, so it refreshes alongside. On failure the last one stays in use.
     void api<AssetCatalog>('/api/assets').then(setAssets).catch(() => undefined);
@@ -939,13 +959,13 @@ export default function App() {
             {view === 'content' && <Group gap={6} wrap="nowrap" className="headerActions">
               <Button size="xs" hiddenFrom="md" variant={mobilePane === 'files' ? 'light' : 'subtle'} onClick={() => setMobilePane(mobilePane === 'files' ? 'editor' : 'files')}>Files</Button>
               {!structuredContent && <Button size="xs" hiddenFrom="md" variant={mobilePane === 'inspector' ? 'light' : 'subtle'} onClick={() => setMobilePane(mobilePane === 'inspector' ? 'editor' : 'inspector')}>Inspector</Button>}
-              {doc.parseError ? <Badge color="red">YAML error</Badge> : status !== 'clean' && <Badge color={statusColor(status)}>{STATUS_LABELS[status]}</Badge>}
+              {doc.parseError ? <Badge color="red">YAML error</Badge> : currentBuffer && bufferState(currentBuffer) !== 'clean' && <Badge color={STATE_COLORS[bufferState(currentBuffer)]}>{STATE_LABELS[bufferState(currentBuffer)]}</Badge>}
               {showGitButton && <Button size="xs" variant="subtle" onClick={() => { setGitOpen(true); void loadGitStatus(); }}>Git{gitStatus?.dirtyFiles?.length ? ` (${gitStatus.dirtyFiles.length})` : ''}</Button>}
               {(canEdit || isAuthor) && <Button size="xs" variant="subtle" onClick={() => setReviewOpen(true)}>{canEdit ? `Review${pendingReviews ? ` (${pendingReviews})` : ''}` : 'Submissions'}</Button>}
               <Button size="xs" variant="subtle" onClick={validate}>Validate</Button>
-              <Button size="xs" variant="light" disabled={!canEdit} onClick={saveDraft}>{changedCount > 1 ? `Save ${changedCount} drafts` : 'Save draft'}</Button>
+              <Button size="xs" variant="light" disabled={!canEdit || isDaedalus || unsavedBuffers.length === 0} loading={saving} onClick={() => void saveDraft()}>{unsavedBuffers.length > 1 ? `Save ${unsavedBuffers.length} drafts` : 'Save draft'}</Button>
               {isAuthor ? <Button size="xs" disabled={!canAuthorType || !selectedPath} onClick={() => void submitForReview()}>Submit for review</Button> :
-              <Button size="xs" disabled={!canEdit} onClick={openPublish}>{isDaedalus ? 'Reload' : changedCount > 1 ? `Publish all (${changedCount})` : 'Publish'}</Button>}
+              <Button size="xs" disabled={!canEdit} onClick={openPublish}>{isDaedalus ? 'Reload' : changedCount > 0 ? `Publish (${changedCount})` : 'Publish'}</Button>}
               {me.role === 'ADMIN' && <Tooltip label={`Manage users as ${me.playerName || me.playerId}`}>
                 <ActionIcon variant="subtle" aria-label="Manage users" onClick={() => { setUsersOpen(true); void loadUsers(); }}><IconUsers size={18} /></ActionIcon>
               </Tooltip>}
@@ -965,10 +985,10 @@ export default function App() {
             items={filteredItems}
             selectedPath={selectedPath}
             canManageFiles={canManageFiles}
-            dirtyPaths={dirtyPaths}
+            marks={fileMarks}
             loading={contentLoading}
             onOpen={(item) => { setMobilePane('editor'); void openItem(selectedType, item.path); }}
-            onRevert={revertContent}
+            onRevert={(item) => void askDiscard({ type: selectedType, path: item.path })}
             onMove={beginMove}
             onDelete={setDeleteTarget}
           />
@@ -982,9 +1002,13 @@ export default function App() {
             : balanceOpen
             ? <BalanceWorkspace canEdit={canEdit} contentAccess={{ load: loadSecondaryContent, update: updateSecondaryContent }} overlays={changedBuffers.map(({ type, path, yaml, baseYaml }) => ({ type, path, yaml, baseYaml }))} />
             : dashboardOpen
-            ? <Dashboard types={types} onOpenType={openContentType} onOpenServer={openServer} />
+            ? <Dashboard types={types} onOpenType={openContentType} drafts={drafts} onOpenDraft={(draft) => { setDashboardOpen(false); setSelectedType(draft.type); setSelectedPath(draft.path); writeRouteToUrl(draft.type, draft.path, false); }} onOpenServer={openServer} />
             : <div className="contentStage" aria-busy={contentLoading}>
                 {contentLoading && <div className={`contentLoading ${yaml ? 'quick' : ''}`} role="status" aria-label="Loading content"><Loader size="sm" /></div>}
+                {teammateDraft && currentBuffer && <div className="draftNotice" role="status">
+                  <span>{teammateDraft.author || 'Somebody'} saved a draft of this file {timeAgo(teammateDraft.updatedAt)}.</span>
+                  <Button size="compact-xs" variant="light" onClick={() => void openTeammateDraft()}>{isUnsaved(currentBuffer) ? 'Compare with mine' : 'Open it'}</Button>
+                </div>}
                 {structuredContent && currentMessages.length > 0 && (
                   <Box p="md" pb={0}>
                     <Paper p="sm" withBorder>
@@ -1005,7 +1029,7 @@ export default function App() {
               {editableVisual && <Tabs.Tab value="inspect" leftSection={<IconSettings size={15} />}>Inspect</Tabs.Tab>}
               <Tabs.Tab value="catalog" leftSection={<IconPlus size={15} />}>Add</Tabs.Tab>
               <Tabs.Tab value="used" leftSection={<IconGitBranch size={15} />}>Used</Tabs.Tab>
-              <Tabs.Tab value="errors" leftSection={<IconAlertTriangle size={15} />}>Checks</Tabs.Tab>
+              <Tabs.Tab value="errors" leftSection={<IconAlertTriangle size={15} />}>Checks{currentMessages.length > 0 ? ` (${currentMessages.length})` : ''}</Tabs.Tab>
             </Tabs.List>
             {editableVisual && (
               <Tabs.Panel value="inspect" className="tabPanel">
@@ -1016,12 +1040,12 @@ export default function App() {
               <CatalogPanel doc={doc} selection={selection} catalog={catalog} onAdd={addFromCatalog} disabled={!canEdit} editableVisual={editableVisual} />
             </Tabs.Panel>
             <Tabs.Panel value="used" className="tabPanel">
-              <UsedFeaturesPanel doc={doc} catalog={catalog} disabled={!canEdit} />
+              <UsedFeaturesPanel doc={doc} catalog={catalog} usedBy={currentBuffer?.usedBy ?? []} onOpen={(type, path) => void openItem(type, path)} />
             </Tabs.Panel>
             <Tabs.Panel value="errors" className="tabPanel">
               <Stack p="sm" className="checkMessageList checkMessageListFill">
                 {doc.parseError && <Paper p="sm" withBorder><Text fw={600} c="red">YAML parse error</Text><Text size="sm">{doc.parseError}</Text></Paper>}
-                {currentMessages.length === 0 && !doc.parseError && <Text c="dimmed">No validation messages for this file.</Text>}
+                {currentMessages.length === 0 && !doc.parseError && <Text c="dimmed">{currentBuffer?.check ? 'No problems found in this file.' : 'This file was not checked yet.'}</Text>}
                 {currentMessages.map((message, index) => (
                   <CheckMessageCard key={index} message={message} onNavigate={message.path || message.line ? () => { void goToCheck(message); } : undefined} />
                 ))}
@@ -1039,38 +1063,31 @@ export default function App() {
           const contentPath = normalizeNewContentPath(selectedType, path);
           const nextYaml = generatedYaml ?? starterYaml(selectedType, contentPath, catalog);
           setNewOpen(false);
+          putBuffer(newBuffer(selectedType, contentPath, nextYaml));
           setSelectedPath(contentPath);
-          setYaml(nextYaml);
+          setMessages([]);
           setSelection({ kind: 'root' });
-          setStatus('staged');
-          setBuffers((current) => ({
-            ...current,
-            [bufferKey(selectedType, contentPath)]: {
-              type: selectedType,
-              path: contentPath,
-              yaml: nextYaml,
-              baseYaml: '',
-              dirty: true,
-              status: 'staged',
-              messages: [],
-              lastTouched: Date.now()
-            }
-          }));
           writeRouteToUrl(selectedType, contentPath, false);
         }} />
         <PublishModal
           opened={publishOpen}
           onClose={() => setPublishOpen(false)}
           buffers={changedBuffers}
+          drafts={drafts}
           types={types}
           publishing={publishing}
-          onOpen={(buffer) => {
+          onOpen={(file) => {
             setPublishOpen(false);
-            void openItem(buffer.type, buffer.path);
+            void openItem(file.type, file.path);
           }}
-          onRevert={(buffer) => revertBuffer(buffer.type, buffer.path)}
-          onPublish={publishChangedBuffers}
+          onDiscard={(file) => void askDiscard(file)}
+          onLoad={(file) => loadSecondaryContent(file.type, file.path)}
+          onPublish={publishFiles}
         />
+        <ConflictModal open={conflict} onClose={() => setConflict(null)} onKeepMine={() => void solveConflict(true)} onTakeTheirs={() => void solveConflict(false)} />
+        <DiscardModal buffer={discardTarget} onClose={() => setDiscardTarget(null)} onDiscard={(buffer) => void discardChanges(buffer)}
+          onBackToDraft={(buffer) => { putBuffer(editBuffer(buffer, buffer.draft!.yaml)); setDiscardTarget(null); setSelection({ kind: 'root' }); }} />
+        <Toasts toasts={toasts} onClose={closeToast} />
         <Modal opened={Boolean(moveTarget)} onClose={() => setMoveTarget(null)} title="Rename or move file">
           <Stack>
             <Text size="sm" c="dimmed">Use a new file name or folder path. Existing files are not overwritten.</Text>
@@ -1172,50 +1189,6 @@ function NewContentModal({ opened, onClose, selectedType, assets, existingEvents
           ? <TimedDefenseWizard assets={assets} path={normalizedPath} pathError={pathError}
               onCreate={(yaml) => onCreate(normalizedPath, yaml)} />
           : <Button onClick={() => onCreate(path)} disabled={!path.trim() || Boolean(pathError)}>Create draft</Button>}
-      </Stack>
-    </Modal>
-  );
-}
-
-function PublishModal({ opened, onClose, buffers, types, publishing, onOpen, onRevert, onPublish }: {
-  opened: boolean;
-  onClose: () => void;
-  buffers: EditBuffer[];
-  types: ContentType[];
-  publishing: boolean;
-  onOpen: (buffer: EditBuffer) => void;
-  onRevert: (buffer: EditBuffer) => void;
-  onPublish: () => Promise<void>;
-}) {
-  const typeLabels = useMemo(() => new Map(types.map((type) => [type.id, type.label])), [types]);
-  return (
-    <Modal opened={opened} onClose={onClose} title="Publish changes" size="xl">
-      <Stack>
-        <Text size="sm" c="dimmed">Review the files changed in this browser session.</Text>
-        <Stack gap="xs" mah={420} style={{ overflow: 'auto' }}>
-          {buffers.map((buffer) => (
-            <Paper key={bufferKey(buffer.type, buffer.path)} p="sm" withBorder>
-              <Group justify="space-between" wrap="nowrap" align="center">
-                <Box>
-                  <Group gap="xs">
-                    <Badge variant="light">{typeLabels.get(buffer.type) || buffer.type}</Badge>
-                    <Badge color={statusColor(buffer.status)}>{STATUS_LABELS[buffer.status]}</Badge>
-                  </Group>
-                  <Code>{buffer.path}</Code>
-                </Box>
-                <Group gap="xs" wrap="nowrap">
-                  <Button size="xs" variant="subtle" onClick={() => onOpen(buffer)}>Open</Button>
-                  <Button size="xs" variant="subtle" color="red" onClick={() => onRevert(buffer)}>Revert</Button>
-                </Group>
-              </Group>
-            </Paper>
-          ))}
-          {buffers.length === 0 && <Text c="dimmed" ta="center" py="xl">No edited files are pending publish.</Text>}
-        </Stack>
-        <Group justify="flex-end">
-          <Button variant="subtle" onClick={onClose}>Cancel</Button>
-          <Button leftSection={<IconUpload size={16} />} disabled={buffers.length === 0} loading={publishing} onClick={() => void onPublish()}>Publish {buffers.length} file{buffers.length === 1 ? '' : 's'}</Button>
-        </Group>
       </Stack>
     </Modal>
   );
@@ -1441,9 +1414,4 @@ function newContentPlaceholder(type: string) {
   return `${type}/example`;
 }
 
-function statusColor(status: string) {
-  if (status === 'published') return 'green';
-  if (status === 'invalid') return 'red';
-  if (status === 'staged') return 'orange';
-  return 'gray';
-}
+const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);

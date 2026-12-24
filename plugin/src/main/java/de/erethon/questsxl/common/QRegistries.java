@@ -47,6 +47,7 @@ import de.erethon.questsxl.component.condition.AttributeCondition;
 import de.erethon.questsxl.component.condition.CompletedQuestCondition;
 import de.erethon.questsxl.component.condition.EventRangeCondition;
 import de.erethon.questsxl.component.condition.EventStateCondition;
+import de.erethon.questsxl.component.condition.EventScoreCondition;
 import de.erethon.questsxl.component.condition.FireCondition;
 import de.erethon.questsxl.component.condition.FreezingCondition;
 import de.erethon.questsxl.component.condition.GlobalScoreCondition;
@@ -207,6 +208,7 @@ public class QRegistries {
         CONDITIONS.register("event_state", EventStateCondition::new);
         CONDITIONS.register("fire", FireCondition::new);
         CONDITIONS.register("freezing", FreezingCondition::new);
+        CONDITIONS.register("event_score", EventScoreCondition::new);
         CONDITIONS.register("global_score", GlobalScoreCondition::new);
         CONDITIONS.register("health", HealthCondition::new);
         CONDITIONS.register("idle", IdleCondition::new);

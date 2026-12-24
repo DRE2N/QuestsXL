@@ -712,7 +712,7 @@ onUpdate:
       event_score: score=threat; value=50  # spawn reinforcements if threat ≥ 50
 ```
 
-> **Note:** There is no built-in `event_score` condition currently — use `score` action combined with `global_score` condition, or gate via stage progression with `stage` action.
+> **Note:** For counters of a single event run, use the `score` action with `scope: event` and the `event_score` condition. They start at 0 in every run, while global scores keep their value when a run is interrupted.
 
 ---
 

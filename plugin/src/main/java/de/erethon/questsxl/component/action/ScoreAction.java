@@ -1,5 +1,7 @@
 package de.erethon.questsxl.component.action;
 
+import de.erethon.questsxl.common.Scorable;
+import de.erethon.questsxl.livingworld.QEvent;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.common.script.ExecutionContext;
 import de.erethon.questsxl.common.script.QConfig;
@@ -28,7 +30,7 @@ enum Operation {
                 Scores are a powerful tool to track player progress and can be used in conditions and actions.\
                 
                 For example, you could add 1 to a score called enemy_threat every time a player kills a mob during an event, and if the score reaches a certain value, you could spawn a boss.""",
-        shortExample = "score: score=enemy_threat; value=1; operation=add scope=event",
+        shortExample = "score: score=enemy_threat; value=1; operation=add; scope=event",
         longExample = {
                 "score:",
                 "  score: enemy_threat",
@@ -68,16 +70,21 @@ public class ScoreAction extends QBaseAction {
                 final int resolvedAmount = amount;
                 execute(quester, player -> modifyScore(player, resolvedAmount));
             }
+            case EVENT -> {
+                QEvent event = eventContext(quester);
+                if (event == null) throw new IllegalArgumentException("Only events have event scores (" + score + ").");
+                modifyScore(event, amount);
+            }
         }
         onFinish(quester);
     }
 
-    private void modifyScore(QPlayer player, int amount) {
+    private void modifyScore(Scorable holder, int amount) {
         switch (operation) {
-            case ADD -> player.addScore(score, amount);
-            case REMOVE -> player.removeScore(score, amount);
-            case SET -> player.setScore(score, amount);
-            case RESET -> player.setScore(score, 0);
+            case ADD -> holder.addScore(score, amount);
+            case REMOVE -> holder.removeScore(score, amount);
+            case SET -> holder.setScore(score, amount);
+            case RESET -> holder.setScore(score, 0);
         }
     }
 

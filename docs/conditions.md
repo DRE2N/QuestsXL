@@ -113,6 +113,21 @@ freezing:
 freezing:
 ```
 
+## event_score
+Checks a score of the event this condition is in. Event scores are changed by the `score` action with the scope `event` and start at 0 in every run.
+
+#### Parameters:
+
+| Parameter | Description | Default | Required |
+|-----------|-------------|---------|----------|
+| `score` | The name of the event score. |  | true |
+| `value` | The value to compare the score with. | 1 | false |
+| `mode` | One of `at_least`, `at_most`, `exactly` or `unset`. | at_least | false |
+
+```yaml
+event_score: score=villagers_lost; value=8
+```
+
 ## global_score
 Checks if a certain global score is larger or equal to a value. Global scores are server-wide.
 

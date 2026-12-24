@@ -14,6 +14,8 @@ import type { AssetCatalog, AssetOption, ComponentParam, EditorKind, VariableOpt
 import { variableToken } from '../../catalog/variables';
 import { htmlToMiniMessage, miniMessageToTiptapDoc } from '../../lib/minimessagePreview';
 
+const UNSET_PLACEHOLDER = 'Not set';
+
 export function ValueField({ label, value, description, error, kind, param, disabled, onChange, assets = emptyAssets(), variables = [] }: { label: string; value: unknown; description?: string; error?: string; kind?: EditorKind; param?: ComponentParam; disabled: boolean; onChange: (value: unknown) => void; assets?: AssetCatalog; variables?: VariableOption[] }) {
   const lower = label.toLowerCase();
   const currentValue = value ?? defaultDisplayValue(param);
@@ -31,7 +33,7 @@ export function ValueField({ label, value, description, error, kind, param, disa
   if (inferred === 'minimessage') return <MiniMessageField label={label} value={currentValue} description={description} error={error} disabled={disabled} compact={isCompactMiniMessageLabel(label)} variables={variables} onChange={onChange} />;
   if (inferred === 'json') return <JsonTextField label={label} value={currentValue} description={description} error={error} disabled={disabled} onChange={onChange} />;
   if (inferred === 'boolean') return param?.supportsVariables ? <BooleanExpressionField label={label} description={description} error={error} value={currentValue} disabled={disabled} variables={variables} onChange={onChange} /> : <Checkbox label={label} description={description} error={error} checked={Boolean(currentValue)} disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />;
-  if (inferred === 'number') return param?.supportsVariables ? <NumberExpressionField label={label} description={description} error={error} value={currentValue} disabled={disabled} variables={variables} onChange={onChange} /> : <NumberInput label={label} description={description} error={error} value={currentValue == null || currentValue === '' ? '' : Number(currentValue)} disabled={disabled} onChange={(next) => onChange(next === '' ? undefined : Number(next))} />;
+  if (inferred === 'number') return param?.supportsVariables ? <NumberExpressionField label={label} placeholder={UNSET_PLACEHOLDER} description={description} error={error} value={currentValue} disabled={disabled} variables={variables} onChange={onChange} /> : <NumberInput label={label} description={description} error={error} value={currentValue == null || currentValue === '' ? '' : Number(currentValue)} placeholder={UNSET_PLACEHOLDER} disabled={disabled} onChange={(next) => onChange(next === '' ? undefined : Number(next))} />;
   if (inferred === 'raw' || isPlainObject(currentValue) || Array.isArray(currentValue)) return <StructuredValueField label={label} value={currentValue} disabled={disabled} onChange={onChange} />;
   if (param?.supportsVariables) return <StringExpressionField label={label} description={description} error={error} value={currentValue} disabled={disabled} variables={variables} onChange={onChange} />;
   return <TextInput label={label} description={description} error={error} value={currentValue == null ? '' : String(currentValue)} disabled={disabled} onChange={(event) => onChange(parseScalar(event.currentTarget.value))} />;
@@ -100,17 +102,19 @@ function DurationField({ label, value, description, error, disabled, baseUnit, v
       </Stack>
     );
   }
+  const unset = value == null || value === '';
   const raw = Number(value ?? 0);
   const seconds = baseUnit === 'ticks' ? raw / 20 : raw;
   const display = unit === 'hours' ? seconds / 3600 : unit === 'minutes' ? seconds / 60 : unit === 'ticks' ? raw : seconds;
   const update = (next: number | string) => {
-    const numeric = Number(next || 0);
+    if (next === '') return onChange(undefined);
+    const numeric = Number(next);
     const asSeconds = unit === 'hours' ? numeric * 3600 : unit === 'minutes' ? numeric * 60 : unit === 'ticks' ? numeric / 20 : numeric;
     onChange(baseUnit === 'ticks' ? Math.round(asSeconds * 20) : asSeconds);
   };
   return (
     <Stack gap={4}>
-      <NumberInput label={label} description={description} error={error} value={display} disabled={disabled} onChange={update} />
+      <NumberInput label={label} description={description} error={error} value={unset ? '' : display} placeholder={UNSET_PLACEHOLDER} disabled={disabled} onChange={update} />
       <SegmentedControl size="xs" value={unit} disabled={disabled} onChange={(next) => setUnit(next as typeof unit)} data={baseUnit === 'ticks' ? ['ticks', 'seconds'] : ['seconds', 'minutes', 'hours']} />
       {variables.length > 0 && <Button size="compact-xs" variant="subtle" disabled={disabled} onClick={() => setExpressionMode(true)}>Use variable/expression</Button>}
     </Stack>
@@ -349,7 +353,7 @@ export function MiniMessageField({ label, value, description, error, disabled, c
   );
 }
 
-function NumberExpressionField({ label, value, description, error, disabled, variables, onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; variables: VariableOption[]; onChange: (value: unknown) => void }) {
+function NumberExpressionField({ label, value, description, error, placeholder, disabled, variables, onChange }: { label: string; value: unknown; description?: string; error?: string; placeholder?: string; disabled: boolean; variables: VariableOption[]; onChange: (value: unknown) => void }) {
   const variableValue = typeof value === 'string' && (value.includes('%') || Number.isNaN(Number(value)));
   const [expressionMode, setExpressionMode] = useState(variableValue);
   if (expressionMode) {
@@ -366,7 +370,7 @@ function NumberExpressionField({ label, value, description, error, disabled, var
   }
   return (
     <Stack gap={4}>
-      <NumberInput label={label} description={description} error={error} value={Number(value ?? 0)} disabled={disabled} onChange={(next) => onChange(next === '' ? 0 : Number(next))} />
+      <NumberInput label={label} description={description} error={error} value={value == null || value === '' ? '' : Number(value)} placeholder={placeholder} disabled={disabled} onChange={(next) => onChange(next === '' ? undefined : Number(next))} />
       {variables.length > 0 && <Button size="compact-xs" variant="subtle" disabled={disabled} onClick={() => setExpressionMode(true)}>Use variable/expression</Button>}
     </Stack>
   );

@@ -119,6 +119,7 @@ public final class ContentCompiler {
         }
         WorldContentChecks.validate(documents, diagnostics, references);
         validateStageLinks(documents, languageFailures, diagnostics);
+        LogicChecks.validate(documents.stream().filter(document -> !languageFailures.contains(document.source())).toList(), diagnostics);
         SymbolGraph graph = new SymbolGraph(symbols, references);
         ValidationContext context = new ValidationContext(graph);
 

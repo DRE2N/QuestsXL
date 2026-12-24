@@ -4,6 +4,8 @@ import { api } from '../../api/client';
 import { typeOptions } from '../../catalog/normalizeCatalog';
 import { IncidentPreview } from '../incidents/IncidentPreview';
 import { EventTelemetryPanel } from '../events/EventTelemetryPanel';
+import { OpenDrafts } from '../drafts/OpenDrafts';
+import type { DraftSummary } from '../../model/editBuffers';
 import type { ContentType } from '../../api/types';
 
 type ServerStatus = {
@@ -24,7 +26,7 @@ const GROUP_LABELS: Record<string, string> = { QXL: 'QuestsXL' };
 
 type MetricSample = { at: number; tps: number; mspt: number };
 
-export function Dashboard({ types, onOpenType, onOpenServer }: { types: ContentType[]; onOpenType: (type: string) => void | Promise<void>; onOpenServer: () => void }) {
+export function Dashboard({ types, drafts, onOpenDraft, onOpenType, onOpenServer }: { types: ContentType[]; drafts: DraftSummary[]; onOpenDraft: (draft: DraftSummary) => void; onOpenType: (type: string) => void | Promise<void>; onOpenServer: () => void }) {
   const [status, setStatus] = useState<ServerStatus | null>(null);
   const [samples, setSamples] = useState<MetricSample[]>([]);
 
@@ -62,6 +64,7 @@ export function Dashboard({ types, onOpenType, onOpenServer }: { types: ContentT
               <Title order={1}>Content</Title>
               <IncidentPreview />
             </Group>
+            <OpenDrafts drafts={drafts} types={types} onOpen={onOpenDraft} />
             <div className="categoryGroups">
               {groups.map((group) => (
                 <section key={group.group} className="categoryGroup">

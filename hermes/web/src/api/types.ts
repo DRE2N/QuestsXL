@@ -1,7 +1,8 @@
 export type WebUser = { playerId: string; playerName: string; role: 'NONE' | 'VIEWER' | 'AUTHOR' | 'EDITOR' | 'ADMIN' };
 /** `count` is missing while the server is still counting, and for types that are a single file. */
 export type ContentType = { id: string; label: string; directory: boolean; count?: number };
-export type ContentItem = { type: string; path: string; id: string; updatedAt?: string; size?: number };
+/** `isNew` marks files that exist only as a draft or in this browser. */
+export type ContentItem = { type: string; path: string; id: string; updatedAt?: string; size?: number; isNew?: boolean };
 export type EditorKind = 'string' | 'number' | 'boolean' | 'enum' | 'location' | 'actionList' | 'conditionList' | 'objectiveList' | 'raw' | 'item' | 'itemList' | 'blockList' | 'mob' | 'mobList' | 'quest' | 'event' | 'questOrEvent' | 'dialogue' | 'shop' | 'spell' | 'spellList' | 'trait' | 'traitList' | 'effect' | 'effectList' | 'hecateClass' | 'traitline' | 'traitlineList' | 'material' | 'world' | 'duration' | 'ticksDuration' | 'translatable' | 'minimessage' | 'json';
 export type EntryCategory = 'action' | 'condition' | 'objective';
 export type VariableOption = { id: string; token?: string; type?: string; source?: string; label?: string };
