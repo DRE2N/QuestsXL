@@ -345,6 +345,10 @@ public class HermesWebServer {
             });
             return;
         }
+        if (path.startsWith("/api/dungeons/")) {
+            handleDungeonApi(exchange, path.substring("/api/dungeons/".length()));
+            return;
+        }
         if (path.startsWith("/api/world/")) {
             handleWorldApi(exchange, path.substring("/api/world/".length()));
             return;
@@ -473,6 +477,25 @@ public class HermesWebServer {
                     })));
             case "dots" -> requireUser(exchange, HermesWebRole.EDITOR, user -> sendJson(exchange, 200, plugin.getInGameLink().dots(user, world,
                     wholeNumber(query, "x"), wholeNumber(query, "z"), Math.clamp(wholeNumber(query, "radius"), 1, 1024), query.getOrDefault("event", ""))));
+            default -> sendJson(exchange, 404, Map.of("error", "Not found"));
+        }
+    }
+
+    private void handleDungeonApi(HttpExchange exchange, String path) throws IOException {
+        switch (path) {
+            case "chambers" -> requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.VIEWER, user ->
+                    sendJson(exchange, 200, plugin.getInGameLink().onServer(HermesDungeons::chambers))));
+            case "example" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.VIEWER, user -> {
+                JsonObject body = readJson(exchange);
+                String yaml = requiredString(body, "yaml");
+                Integer seed = optionalInt(body, "seed"), players = optionalInt(body, "players");
+                sendJson(exchange, 200, plugin.getInGameLink().onServer(() -> HermesDungeons.example("example", yaml, seed == null ? 1 : seed, players == null ? 4 : players)));
+            }));
+            case "play" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
+                JsonObject body = readJson(exchange);
+                plugin.getInGameLink().playDungeon(user, requiredString(body, "id"), requiredString(body, "yaml"));
+                sendJson(exchange, 200, Map.of("success", true));
+            }));
             default -> sendJson(exchange, 404, Map.of("error", "Not found"));
         }
     }

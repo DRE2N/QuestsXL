@@ -1,0 +1,51 @@
+.roleTabs { display: flex; flex-wrap: wrap; gap: 4px; }
+.roleTabs button { display: flex; align-items: center; gap: 6px; padding: 5px 10px; border: 0; border-radius: 4px; background: none; color: var(--mantine-color-dark-1); font: inherit; font-size: 14px; cursor: pointer; }
+.roleTabs button:hover { background: var(--mantine-color-dark-7); }
+.roleTabs button[aria-selected='true'] { background: var(--mantine-color-dark-5); color: var(--mantine-color-gold-3); }
+.roleTabs small { color: var(--mantine-color-dark-2); }
+
+.mixBar { display: flex; height: 22px; gap: 2px; }
+.mixBar i { flex: 0 1 0; min-width: 6px; overflow: hidden; padding: 0 6px; border-radius: 3px; background: var(--mantine-color-dark-4); color: var(--mantine-color-dark-0); font-size: 12px; font-style: normal; line-height: 22px; white-space: nowrap; }
+.mixBar i[data-role='rusher'] { background: #6b4a2f; }
+.mixBar i[data-role='shooter'] { background: #3b5a45; }
+.mixBar i[data-role='bruiser'] { background: #6a3a3a; }
+.mixBar i[data-role='support'] { background: #5d5630; }
+.mixBar i[data-role='controller'] { background: #4a4170; }
+
+.blockRow { display: grid; grid-template-columns: 110px minmax(0, 1fr); gap: 10px; align-items: center; font-size: 14px; }
+.blockRow > div { display: flex; flex-wrap: wrap; gap: 6px; }
+.blockRow button { padding: 4px 9px; border: 0; border-radius: 4px; background: var(--mantine-color-dark-6); color: var(--mantine-color-dark-0); font: inherit; font-size: 13px; cursor: pointer; }
+.blockRow button:hover:not(:disabled) { background: var(--mantine-color-dark-5); }
+
+.powerRow { border-radius: 6px; background: var(--mantine-color-dark-7); }
+.powerRow > summary { display: flex; align-items: baseline; gap: 10px; padding: 9px 14px; font-size: 14px; cursor: pointer; }
+.powerRow > summary b { flex: 0 0 150px; }
+.powerRow > summary small { flex-shrink: 0; color: var(--mantine-color-gold-3); }
+.powerRow > summary span { color: var(--mantine-color-dark-1); }
+.powerRow > .editorCard { padding: 6px 14px 16px; }
+
+.dungeonExample { display: grid; gap: 16px; }
+.exampleTools { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; font-size: 14px; }
+.exampleBody { display: grid; grid-template-columns: 200px minmax(0, 512px) minmax(200px, 1fr); gap: 28px; align-items: start; }
+.exampleRoute { display: grid; gap: 2px; margin: 0; padding: 0; list-style: none; }
+.exampleRoute b { display: block; margin: 8px 0 4px; color: var(--mantine-color-dark-2); font-size: 13px; font-weight: 500; }
+.exampleRoute button { display: flex; width: 100%; align-items: center; justify-content: space-between; padding: 7px 10px; border: 0; border-left: 3px solid var(--mantine-color-dark-4); border-radius: 4px; background: none; color: var(--mantine-color-dark-0); font: inherit; font-size: 14px; cursor: pointer; }
+.exampleRoute button:hover { background: var(--mantine-color-dark-7); }
+.exampleRoute button[aria-current='true'] { background: var(--mantine-color-dark-6); }
+.exampleRoute button[data-kind='horde'], .exampleRoute button[data-kind='elite'] { border-left-color: #c9803a; }
+.exampleRoute button[data-kind='guardian'] { border-left-color: var(--mantine-color-red-5); }
+.exampleRoute button[data-kind='trial'] { border-left-color: #7f8ff0; }
+.exampleRoute button[data-kind='shrine'], .exampleRoute button[data-kind='secret'] { border-left-color: #a583d8; }
+.exampleRoute button[data-kind='rest'] { border-left-color: #6fbf73; }
+.exampleRoute small { color: var(--mantine-color-dark-2); }
+.exampleBody canvas { max-width: 100%; image-rendering: pixelated; }
+.exampleLegend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin: 8px 0 0; color: var(--mantine-color-dark-1); font-size: 13px; }
+.exampleLegend span { display: inline-flex; align-items: center; gap: 6px; }
+.exampleLegend i { width: 10px; height: 10px; border-radius: 2px; }
+.exampleFacts { font-size: 14px; }
+.exampleFacts h3, .exampleFacts h4 { margin: 0 0 8px; font-size: 17px; }
+.exampleFacts h4 { margin-top: 18px; font-size: 14px; }
+.exampleFacts ul { margin: 0; padding-left: 18px; }
+.exampleFacts .taken { color: var(--mantine-color-gold-3); }
+
+@media (max-width: 1100px) { .exampleBody { grid-template-columns: minmax(0, 1fr); } }

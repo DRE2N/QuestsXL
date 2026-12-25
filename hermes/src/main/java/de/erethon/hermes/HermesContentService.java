@@ -106,6 +106,7 @@ public class HermesContentService {
             issues.addAll(reloadAllHephaestusContent());
             issues.addAll(reloadHecate());
             issues.addAll(reloadSpellbookLibrary());
+            issues.addAll(reloadAriadne());
             issues.addAll(reloadFactionsBuildings());
             issues.addAll(reloadFactionsBuildingTags());
             issues.addAll(reloadFactionsPalettes());
@@ -419,6 +420,12 @@ public class HermesContentService {
                 return Map.of("valid", false, "errors", logisticsValidation.errors());
             }
         }
+        if (type == HermesContentType.ARIADNE_DUNGEONS || type == HermesContentType.ARIADNE_POWERS) {
+            ValidationResult dungeonValidation = validateDungeons(type, itemPath, yaml);
+            if (!dungeonValidation.valid()) {
+                return Map.of("valid", false, "errors", dungeonValidation.errors());
+            }
+        }
         return Map.of("valid", true, "errors", List.of(), "warnings", warnings);
     }
 
@@ -577,6 +584,12 @@ public class HermesContentService {
             ValidationResult logisticsValidation = validateFactionsWarConfig(type, itemPath, yaml);
             if (!logisticsValidation.valid()) {
                 return CompletableFuture.completedFuture(Map.of("success", false, "errors", logisticsValidation.errors()));
+            }
+        }
+        if (type == HermesContentType.ARIADNE_DUNGEONS || type == HermesContentType.ARIADNE_POWERS) {
+            ValidationResult dungeonValidation = validateDungeons(type, itemPath, yaml);
+            if (!dungeonValidation.valid()) {
+                return CompletableFuture.completedFuture(Map.of("success", false, "errors", dungeonValidation.errors()));
             }
         }
         if (type == HermesContentType.AETHER_MOBS || type == HermesContentType.BALANCE_PROFILES) {
@@ -1178,6 +1191,7 @@ public class HermesContentService {
             case SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> "Spellbook";
             case BALANCE_PROFILES -> "HermesBalance";
             case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS, FACTIONS_PALETTES, FACTIONS_WAR_UPGRADES, FACTIONS_LOGISTICS, FACTIONS_CAMPAIGN, FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME, FACTIONS_TITLES, FACTIONS_HUNGER -> "Factions";
+            case ARIADNE_DUNGEONS, ARIADNE_POWERS, ARIADNE_CHAMBERS -> "Ariadne";
             case TRANSLATIONS -> translationPluginName(itemPath);
             default -> type.label();
         };
@@ -1624,6 +1638,7 @@ public class HermesContentService {
                 case HECATE_TRIALS -> reloadHecateTrials();
                 case WORLD_POINTS -> reloadWorldPoints();
                 case HECATE_TRAVEL_LOOKS -> reloadHecateTravelLooks();
+                case ARIADNE_DUNGEONS, ARIADNE_POWERS, ARIADNE_CHAMBERS -> reloadAriadne();
                 case BALANCE_PROFILES -> List.of();
                 case FACTIONS_BUILDINGS -> reloadFactionsBuildings();
                 case FACTIONS_BUILDING_TAGS -> reloadFactionsBuildingTags();
@@ -1651,6 +1666,7 @@ public class HermesContentService {
             case "hecate" -> reloadHecate();
             case "spellbook" -> reloadSpellbookLibrary();
             case "factions" -> reloadFactionsBuildings();
+            case "ariadne" -> reloadAriadne();
             default -> List.of(error("Reload skipped", "Hermes does not know a safe reload path for " + pluginName + ".", pluginName));
         };
     }
@@ -1768,6 +1784,22 @@ public class HermesContentService {
             return List.of();
         } catch (Throwable e) {
             return List.of(exceptionError("Reload failed", e, "Factions war logistics"));
+        }
+    }
+
+    private ValidationResult validateDungeons(HermesContentType type, String itemPath, String yaml) {
+        List<Map<String, Object>> issues = HermesDungeons.problems(type, yaml).stream()
+                .map(problem -> error(type == HermesContentType.ARIADNE_POWERS ? "Invalid powers" : "Invalid dungeon", problem, displayPath(type, itemPath))).toList();
+        return new ValidationResult(issues.isEmpty(), issues);
+    }
+
+    private List<Map<String, Object>> reloadAriadne() {
+        // Servers without dungeons have nothing to reload.
+        if (!Bukkit.getPluginManager().isPluginEnabled("Ariadne")) return List.of();
+        try {
+            return HermesDungeons.reload().stream().map(problem -> error("Dungeons have problems", problem, "Ariadne")).toList();
+        } catch (Throwable e) {
+            return List.of(exceptionError("Reload failed", e, "Ariadne"));
         }
     }
 

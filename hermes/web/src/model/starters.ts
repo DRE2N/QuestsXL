@@ -84,6 +84,25 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
       }
     });
   }
+  if (type === 'ariadneDungeons') {
+    const id = idFromEditorPath(path);
+    return stringify({
+      name: { en: id, de: id }, level: 10, itemLevel: 10, maxPlayers: 4, floors: 1, chambersPerFloor: 6,
+      hordes: { atOnce: [25, 45, 70], boonEvery: 1, soloShare: 0.5 },
+      creatures: {
+        swarm: [{ id: 'Halls_Restless', health: 0.5, damage: 0.35 }], rusher: [{ id: 'Halls_Hound', health: 0.35, damage: 0.4 }],
+        shooter: [{ id: 'Halls_Archer', health: 0.4, damage: 0.5 }], bruiser: [{ id: 'Halls_Bulwark', health: 1, damage: 0.8, size: 1.3, patterns: ['slam'] }],
+        elite: [{ id: 'Halls_Executioner', health: 2.5, damage: 0.8, size: 1.5, patterns: ['slam', 'charge', 'cross'] }],
+        guardian: [{ id: 'Halls_Warden', health: 4, damage: 0.8, size: 1.4, patterns: ['slam', 'cross', 'rings', 'rain', 'charge'] }]
+      },
+      mixes: [{ swarm: 8, rusher: 3 }, { swarm: 7, shooter: 3, bruiser: 1 }],
+      blocks: {
+        floor: ['deepslate_tiles'], accent: ['polished_deepslate'], wall: ['deepslate_bricks'], ceiling: ['deepslate'], pillar: ['polished_blackstone_bricks'],
+        cover: ['cobbled_deepslate'], light: ['ochre_froglight'], door: ['crying_obsidian']
+      },
+      handmade: { share: 0.5, chambers: [] }
+    });
+  }
   if (type === 'worldPoints') {
     return stringify({
       titles: [{ from: 0, name: { en: 'Newcomer', de: 'Neuankömmling' } }, { from: 5, name: { en: 'Wanderer', de: 'Wanderer' } }],

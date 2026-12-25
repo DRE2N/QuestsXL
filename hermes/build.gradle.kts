@@ -21,6 +21,7 @@ dependencies {
     compileOnly("de.erethon.hephaestus:Hephaestus:26.4.1-SNAPSHOT")
     compileOnly("de.erethon.factions:Factions:1.0-SNAPSHOT")
     compileOnly("de.erethon:Daedalus:1.4-SNAPSHOT")
+    compileOnly("de.erethon.ariadne:Ariadne:1.0-SNAPSHOT") { isTransitive = false }
     compileOnly("com.fastasyncworldedit:FastAsyncWorldEdit-Core:2.3.0") { isTransitive = false }
     compileOnly("com.fastasyncworldedit:FastAsyncWorldEdit-Bukkit:2.3.0") { isTransitive = false }
     compileOnly("com.github.MilkBowl:VaultAPI:1.7") { isTransitive = false }
@@ -145,7 +146,7 @@ tasks {
         name = "Hermes"
         authors = listOf("Malfrador", "Fyreum")
         depend = listOf("Hecate", "QuestsXL")
-        softDepend = listOf("Aether", "Hephaestus", "Spellbook", "Factions", "Daedalus")
+        softDepend = listOf("Aether", "Hephaestus", "Spellbook", "Factions", "Daedalus", "Ariadne")
         commands {
             register("hermes") {
                 description = "Edits content files on the server through Hermes"

@@ -62,6 +62,9 @@ public enum HermesContentType {
     FACTIONS_HOME("factionsHome", "Hearth & Residents", false, () -> pluginDataFolder("Factions", "home/home.yml")),
     FACTIONS_TITLES("factionsTitles", "Faction Titles", false, () -> pluginDataFolder("Factions", "titles.yml")),
     FACTIONS_HUNGER("factionsHunger", "Hunger", false, () -> pluginDataFolder("Factions", "hunger.yml")),
+    ARIADNE_DUNGEONS("ariadneDungeons", "Dungeons", true, () -> pluginDataFolder("Ariadne", "dungeons")),
+    ARIADNE_POWERS("ariadnePowers", "Powers", false, () -> pluginDataFolder("Ariadne", "powers.yml")),
+    ARIADNE_CHAMBERS("ariadneChambers", "Dungeon Chambers", true, () -> pluginDataFolder("Ariadne", "chambers")),
     DAEDALUS_MODELS("daedalusModels", "Models", true, () -> pluginDataFolder("Daedalus", "models")),
     TRANSLATIONS("translations", "Translations", false, () -> new File("plugins"));
 
@@ -91,7 +94,9 @@ public enum HermesContentType {
 
     public boolean visibleInWebEditor() {
         return switch (this) {
-            case ANIMATIONS, BLOCKS, REGIONS, RESPAWNS, EXPLORATION_SETS, LOCATIONS, FACTIONS_BUILDING_TAGS -> false;
+            // Chambers are built in the game.
+            case ANIMATIONS, BLOCKS, REGIONS, RESPAWNS, EXPLORATION_SETS, LOCATIONS, FACTIONS_BUILDING_TAGS, ARIADNE_CHAMBERS -> false;
+            case ARIADNE_DUNGEONS, ARIADNE_POWERS -> Bukkit.getPluginManager().isPluginEnabled("Ariadne");
             default -> true;
         };
     }
@@ -111,6 +116,7 @@ public enum HermesContentType {
             case HECATE_CLASSES, HECATE_TRAITLINES, HECATE_COMBAT, HECATE_MASTERIES, HECATE_TRIALS, HECATE_TRAVEL_LOOKS -> "Hecate";
             case SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> "Spellbook";
             case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS, FACTIONS_PALETTES, FACTIONS_WAR_UPGRADES, FACTIONS_LOGISTICS, FACTIONS_CAMPAIGN, FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME, FACTIONS_TITLES, FACTIONS_HUNGER -> "Factions";
+            case ARIADNE_DUNGEONS, ARIADNE_POWERS, ARIADNE_CHAMBERS -> "Ariadne";
             case DAEDALUS_MODELS -> "Daedalus";
             case BALANCE_PROFILES, TRANSLATIONS -> "";
         };
@@ -168,6 +174,9 @@ public enum HermesContentType {
             case FACTIONS_HUNGER -> "hunger.yml";
             case FACTIONS_EDICTS -> "war/edicts.yml";
             case FACTIONS_POPULATION -> "war/population.yml";
+            case ARIADNE_DUNGEONS -> "dungeons/" + normalized;
+            case ARIADNE_POWERS -> "powers.yml";
+            case ARIADNE_CHAMBERS -> "chambers/" + normalized;
             case DAEDALUS_MODELS -> "models/" + normalized;
             case TRANSLATIONS -> normalized;
             case ANIMATIONS -> "animations/" + normalized;

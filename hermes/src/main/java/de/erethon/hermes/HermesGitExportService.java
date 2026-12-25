@@ -254,6 +254,10 @@ public class HermesGitExportService {
             if (!source.startsWith(clone)) {
                 throw new IllegalArgumentException("Invalid managed git path for " + type.id());
             }
+            if (type.gitRootName().equals("Ariadne") && !Files.exists(source, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                // Without this, the first pull would delete the dungeons of a server that never exported them.
+                continue;
+            }
             if (type == HermesContentType.HEPHAESTUS_COSMETICS || type == HermesContentType.HEPHAESTUS_SILK_DROPS
                     || type == HermesContentType.FACTIONS_WAR_UPGRADES || type == HermesContentType.FACTIONS_LOGISTICS || type == HermesContentType.FACTIONS_CAMPAIGN
                     || type == HermesContentType.FACTIONS_SCORING || type == HermesContentType.FACTIONS_EDICTS || type == HermesContentType.FACTIONS_POPULATION

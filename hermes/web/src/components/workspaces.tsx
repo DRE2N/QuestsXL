@@ -2,6 +2,8 @@ import type { ComponentType } from 'react';
 import type { AssetCatalog, Catalog } from '../api/types';
 import { AetherCurvesWorkspace } from './aether/AetherCurvesWorkspace';
 import { AetherMobWorkspace } from './aether/AetherMobWorkspace';
+import { DungeonWorkspace } from './ariadne/DungeonWorkspace';
+import { PowersWorkspace } from './ariadne/PowersWorkspace';
 import { DialogueWorkspace } from './dialogue/DialogueWorkspace';
 import { ExplorablesWorkspace } from './exploration/ExplorablesWorkspace';
 import { WorldPointsWorkspace } from './exploration/WorldPointsWorkspace';
@@ -58,6 +60,8 @@ export const GRAPH_TYPES = ['quests', 'events', 'interactions', 'macros', 'perio
 export const WORKSPACES: Record<string, ComponentType<WorkspaceProps>> = {
   aetherCurves: AetherCurvesWorkspace,
   aetherMobs: AetherMobWorkspace,
+  ariadneDungeons: DungeonWorkspace,
+  ariadnePowers: PowersWorkspace,
   dialogues: DialogueWorkspace,
   explorables: ExplorablesWorkspace,
   factionsBuildings: FactionsBuildingWorkspace,
