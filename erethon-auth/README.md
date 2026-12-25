@@ -6,14 +6,7 @@ Logins last 30 days, are separate per host and are stored in the database, so re
 
 ## Using it for another page
 
-Add one of the middlewares from player-auth.yaml to the ingress of the page:
-
-- `erethon-player-required@kubernetescrd`: only for logged in players. Browsers are sent to the login and back, other requests get status 401.
-- `erethon-player-known@kubernetescrd`: for everybody, but the page learns who is logged in. It stays up when the database does not.
-
-The page finds the player in the headers `X-Erethon-Player` (UUID) and `X-Erethon-Name`. They can only be trusted behind these middlewares, so the service must not be reachable any other way. It has to check itself what a player may see, and that changes come from its own pages.
-
-Pages without a server of their own can fetch `/_auth/me`, which answers `{"player":{"id":...,"name":...}}` or `{"player":null}`. Link to `/_auth/login?next=/your/page` to log in, and send a POST form to `/_auth/logout` to log out.
+Add one of the middlewares from player-auth.yaml to the ingress of the page and read the player from the request headers. See [API.md](API.md).
 
 ## Docs
 
