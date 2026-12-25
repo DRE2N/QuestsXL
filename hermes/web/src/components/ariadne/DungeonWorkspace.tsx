@@ -151,7 +151,7 @@ function Chambers({ data, disabled, update }: SectionProps) {
   const broken = built.filter(({ name, problems }) => chosen.includes(name) && problems.length > 0);
   return (
     <Card title="Chambers built by hand">
-      <EmptyNote>Chambers are generated. You can also build your own in the game: write /ariadne build and a name, mark the entrance and the exits, and save. Then choose them here.</EmptyNote>
+      <EmptyNote>Chambers are generated. You can also build your own in the game: write /dungeon build and a name, mark the entrance and the exits, and save. Then choose them here.</EmptyNote>
       <MultiSelect label="Use these" placeholder={chosen.length === 0 ? 'Only generated chambers' : undefined} searchable disabled={disabled} value={chosen}
         data={withCurrent(built.map(({ name, kind }) => ({ value: name, label: `${name} (${KINDS[kind] ?? kind})` })), chosen)} onChange={(value) => update('handmade.chambers', value)} />
       {broken.map(({ name, problems }) => <p key={name} className="fieldError">{name}: {problems.join(' ')}</p>)}

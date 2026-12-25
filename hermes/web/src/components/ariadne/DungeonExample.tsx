@@ -30,7 +30,7 @@ export function DungeonExample({ id, yaml }: { id: string; yaml: string }) {
   const play = async () => {
     try {
       await api('/api/dungeons/play', { method: 'POST', body: JSON.stringify({ id, yaml }) });
-      setMessage('Your run starts in the game. Write /ariadne leave to stop.');
+      setMessage('Your run starts in the game. Write /dungeon leave to stop.');
     } catch (exception) {
       setMessage(exception instanceof Error ? exception.message : String(exception));
     }

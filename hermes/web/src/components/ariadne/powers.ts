@@ -25,7 +25,7 @@ export const valueLabel = (key: string) => LABELS[key] ?? humanize(key);
 
 /** Values that the texts show as a percentage are edited as one, too. */
 export function isShare(key: string, power: Record<string, any>): boolean {
-  return Object.values(power.text ?? {}).some((text) => String(text).includes(`{${key}%}`));
+  return [power.text, power.short].flatMap((texts) => Object.values(texts ?? {})).some((text) => String(text).includes(`{${key}%}`));
 }
 
 export function fillText(text: string, values: Record<string, unknown>): string {
@@ -43,6 +43,11 @@ export function powerProblems(power: Record<string, any>): string[] {
     const text = String(power.text?.[language] ?? '');
     if (!text.trim()) problems.push(`the ${label} description is missing.`);
     for (const [, key] of text.matchAll(/\{(\w+)%?}/g)) if (typeof power.values?.[key] !== 'number') problems.push(`the ${label} description uses {${key}}, which has no number.`);
+    // The player list shows the name of a power without a short effect.
+    const short = String(power.short?.[language] ?? '');
+    if (power.short && !short.trim()) problems.push(`the ${label} short effect is missing.`);
+    if (short.length > 60) problems.push(`the ${label} short effect is too long for the player list.`);
+    for (const [, key] of short.matchAll(/\{(\w+)%?}/g)) if (typeof power.values?.[key] !== 'number') problems.push(`the ${label} short effect uses {${key}}, which has no number.`);
   }
   return problems;
 }

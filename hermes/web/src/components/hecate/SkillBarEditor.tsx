@@ -5,6 +5,8 @@ import { asRecord } from '../../lib/values';
 import { AssetMultiSelect, AssetSelect, assetChoices } from '../fields/AssetSelect';
 
 const SLOTS = 4;
+/** The hotbar has eight places for skills, one is for the ultimate. */
+const MOST_SLOTS = 7;
 const KEYS = [{ id: 'RIGHT_CLICK', label: 'Right click' }, { id: 'LEFT_CLICK', label: 'Left click' }, { id: 'Q', label: 'Q' }];
 
 /** The skills of a traitline by the key they are on. The unlock levels follow from the order. */
@@ -16,7 +18,7 @@ export function SkillBarEditor({ data, assets, disabled, onChange }: { data: Rec
   const onKeys = KEYS.map(({ id }) => String(asRecord(actions[id]).spell ?? '')).filter(Boolean);
   const placed = new Set([...slots, ultimate, ...onKeys]);
   const others = list(data.spells).filter((spell) => !placed.has(spell));
-  const rows = Array.from({ length: Math.max(SLOTS, slots.length) }, (_, index) => slots[index] ?? '');
+  const rows = Array.from({ length: Math.max(SLOTS, Math.min(slots.length + 1, MOST_SLOTS), slots.length) }, (_, index) => slots[index] ?? '');
   const spellsWith = (removed: string, added: string) => [...list(data.spells).filter((spell) => spell !== removed), ...(added && !list(data.spells).includes(added) ? [added] : [])];
   const save = (nextSlots: string[], nextUltimate: string, spells: string[]) => {
     // Hotbar slots cannot have a gap.
@@ -38,7 +40,7 @@ export function SkillBarEditor({ data, assets, disabled, onChange }: { data: Rec
         {rows.map((spell, index) => (
           <div key={index}>
             <span>Slot {index + 1}</span>
-            <AssetSelect hideLabel label={`Skill in slot ${index + 1}`} placeholder="Choose a skill" choices={choices} value={spell} disabled={disabled} onChange={(next) => setSlot(index, next)} />
+            <AssetSelect hideLabel label={`Skill in slot ${index + 1}`} placeholder={index < SLOTS ? 'Choose a skill' : 'Add another skill'} choices={choices} value={spell} disabled={disabled} onChange={(next) => setSlot(index, next)} />
             <span style={{ display: 'flex' }}>
               <ActionIcon variant="subtle" aria-label={`Move slot ${index + 1} up`} disabled={disabled || !spell || index === 0} onClick={() => move(index, -1)}><IconArrowUp size={16} /></ActionIcon>
               <ActionIcon variant="subtle" aria-label={`Move slot ${index + 1} down`} disabled={disabled || !spell || !rows[index + 1]} onClick={() => move(index, 1)}><IconArrowDown size={16} /></ActionIcon>

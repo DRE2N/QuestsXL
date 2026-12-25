@@ -132,7 +132,8 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
   if (type === 'hecateCombat') {
     return stringify({
       dodge: { enabled: true, key: 'SNEAK', doubleTapMillis: 300, endurance: { max: 100, regenPerSecond: 6 }, cost: 50, evadeTicks: 12, cooldownTicks: 8, strength: 1, lift: 0.2 },
-      ultimate: { windupTicks: 10, cooldownSeconds: 60, telegraphRadius: 32, interruptOnHardCC: true }
+      ultimate: { windupTicks: 10, cooldownSeconds: 60, telegraphRadius: 32, interruptOnHardCC: true },
+      flow: { inputBufferMillis: 250, swingCancel: true, swingCancelGapTicks: 40, swingCancelWindowTicks: 20 }
     });
   }
   if (type === 'factionsEconomy') {

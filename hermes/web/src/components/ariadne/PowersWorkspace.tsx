@@ -30,6 +30,7 @@ function PowerRow({ id, power, disabled, update }: { id: string; power: Record<s
       <div className="editorCard">
         <PlainTranslationField label="Name" value={power.name} disabled={disabled} onChange={(language, text) => update(`${id}.name.${language}`, text)} />
         <PlainTranslationField label="Description" hint="{damage} shows a number and {damage%} shows it as a percentage." long value={power.text} disabled={disabled} onChange={(language, text) => update(`${id}.text.${language}`, text)} />
+        <PlainTranslationField label="Short effect" hint={boon ? 'For the player list (Tab). Numbers show the sum of all stacks. Boons with the same short effect become one entry, and a comma separates two effects.' : 'For the player list (Tab).'} value={power.short} disabled={disabled} onChange={(language, text) => update(`${id}.short.${language}`, text)} />
         {(Object.keys(values).length > 0 || power.kind === 'threshold') && <div className="fieldRow">
           {Object.entries(values).map(([key, value]) => {
             const share = isShare(key, power);

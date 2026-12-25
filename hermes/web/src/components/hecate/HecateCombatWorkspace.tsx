@@ -4,7 +4,7 @@ import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 
 type Data = Record<string, any>;
-type Field = { path: string[]; label: string; help: string; min: number; max: number; decimal?: boolean; step?: number };
+type Field = { path: string[]; label: string; help: string; min: number; max: number; decimal?: boolean; step?: number; fallback?: number };
 
 const SECTIONS: Array<{ title: string; help: string; fields: Field[] }> = [
   {
@@ -41,12 +41,21 @@ const SECTIONS: Array<{ title: string; help: string; fields: Field[] }> = [
       { path: ['dodge', 'strength'], label: 'Speed', help: 'Horizontal speed of the roll.', min: 0, max: 3, decimal: true, step: 0.05 },
       { path: ['dodge', 'lift'], label: 'Lift', help: 'Upward speed when dodging from the ground.', min: 0, max: 1, decimal: true, step: 0.05 }
     ]
+  },
+  {
+    title: 'Combat flow',
+    help: 'How forgiving and fluid fighting feels. A readied hit counts as fully charged.',
+    fields: [
+      { path: ['flow', 'inputBufferMillis'], label: 'Early press window (ms)', help: 'A skill pressed this long before its cooldown ends is cast as soon as it is ready. 0 turns it off.', min: 0, max: 500, step: 10, fallback: 250 },
+      { path: ['flow', 'swingCancelGapTicks'], label: 'Gap between readied hits (ticks)', help: 'How often a dodge or dash can ready the weapon. 20 ticks = 1 second.', min: 0, max: 200, fallback: 40 },
+      { path: ['flow', 'swingCancelWindowTicks'], label: 'Time to use it (ticks)', help: 'How long the readied hit stays available.', min: 5, max: 60, fallback: 20 }
+    ]
   }
 ];
 const FIELDS = SECTIONS.flatMap((section) => section.fields);
 
 /**
- * Editor for plugins/Hecate/combat.yml: dodge, endurance and ultimates. Mirrors CombatConfig.validate.
+ * Editor for plugins/Hecate/combat.yml: dodge, endurance, ultimates and combat flow. Mirrors CombatConfig.validate.
  */
 export function HecateCombatWorkspace({ selectedPath, yaml, disabled, onYamlChange }: { selectedPath: string; yaml: string; disabled: boolean; onYamlChange: (yaml: string) => void }) {
   const parsed = useMemo(() => parseYaml(yaml), [yaml]);
@@ -67,7 +76,7 @@ export function HecateCombatWorkspace({ selectedPath, yaml, disabled, onYamlChan
         <Group justify="space-between" mb="md">
           <Box>
             <Title order={2}>{selectedPath || 'combat.yml'}</Title>
-            <Text c="dimmed" size="sm">Dodge, endurance and ultimates in combat mode</Text>
+            <Text c="dimmed" size="sm">Dodge, endurance, ultimates and combat flow</Text>
           </Box>
           <Group gap="xs">
             <Badge variant="outline">Hecate</Badge>
@@ -93,6 +102,7 @@ export function HecateCombatWorkspace({ selectedPath, yaml, disabled, onYamlChan
                       onChange={(value) => setIn(['dodge', 'key'], value)} />
                     <Text size="xs" c="dimmed">{key === 'STRAFE' ? 'Double-tap left or right to dodge sideways, even while moving forward or backward. W and S never trigger a dodge.' : 'Use hold mode for the selected key. A or D dodges sideways even while holding W.'}</Text>
                     <Switch label="Stun or fear interrupts an ultimate windup" checked={data.ultimate?.interruptOnHardCC !== false} disabled={disabled} onChange={(event) => setIn(['ultimate', 'interruptOnHardCC'], event.currentTarget.checked)} />
+                    <Switch label="A dodge or dash skill readies the next weapon hit" checked={data.flow?.swingCancel !== false} disabled={disabled} onChange={(event) => setIn(['flow', 'swingCancel'], event.currentTarget.checked)} />
                   </Stack>
                 </Paper>
                 {SECTIONS.map((section) => (
@@ -102,7 +112,7 @@ export function HecateCombatWorkspace({ selectedPath, yaml, disabled, onYamlChan
                       <Text size="sm" c="dimmed">{section.help}</Text>
                       <SimpleGrid cols={{ base: 1, md: 3 }}>
                         {section.fields.map((field) => (
-                          <NumberInput key={field.path.join('.')} label={field.label} description={field.help} value={Number(get(data, field.path) ?? 0)}
+                          <NumberInput key={field.path.join('.')} label={field.label} description={field.help} value={Number(get(data, field.path) ?? field.fallback ?? 0)}
                             min={field.min} max={field.max} step={field.step ?? 1} decimalScale={field.decimal ? 2 : 0} allowDecimal={!!field.decimal} disabled={disabled}
                             onChange={(value) => {
                               const number = Number(value || 0);
@@ -136,9 +146,13 @@ function validate(data: Data): string[] {
   else if (!['STRAFE', 'SNEAK', 'SPRINT'].includes(String(dodge.key).toUpperCase())) hints.push('dodge.key must be STRAFE, SNEAK or SPRINT.');
   const interrupt = data.ultimate?.interruptOnHardCC;
   if (interrupt !== undefined && typeof interrupt !== 'boolean') hints.push('ultimate.interruptOnHardCC must be true or false.');
+  if (data.flow !== undefined && (!data.flow || typeof data.flow !== 'object' || Array.isArray(data.flow))) hints.push("'flow' must be a section.");
+  const swingCancel = data.flow?.swingCancel;
+  if (swingCancel !== undefined && typeof swingCancel !== 'boolean') hints.push('flow.swingCancel must be true or false.');
   for (const field of FIELDS) {
     const path = field.path.join('.');
     const raw = get(data, field.path);
+    if (raw === undefined && field.fallback !== undefined) continue;
     if (raw === undefined) { hints.push(`Missing '${path}'.`); continue; }
     const value = Number(raw);
     if (typeof raw !== 'number' || !Number.isFinite(value) || (!field.decimal && !Number.isInteger(value))) { hints.push(`${path} must be ${field.decimal ? 'a number' : 'a whole number'}.`); continue; }

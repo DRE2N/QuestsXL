@@ -125,7 +125,7 @@ const BREAKBAR_FIELDS: { key: string; label: string; fallback: number; min: numb
   { key: 'intervalTicks', label: 'Interval (ticks)', fallback: 280, min: 40, max: 12000, whole: true, description: 'Time between automatic windows. Must be at least window + 20.' },
   { key: 'brokenTicks', label: 'Broken (ticks)', fallback: 120, min: 20, max: 600, whole: true, description: 'How long the boss stays stunned and exposed after breaking.' },
   { key: 'damageMultiplier', label: 'Exposed damage multiplier', fallback: 1.5, min: 1, max: 5, whole: false, description: 'Damage taken while broken.' },
-  { key: 'viewRadius', label: 'View radius', fallback: 32, min: 8, max: 128, whole: false, description: 'Players within this range see the bar.' },
+  { key: 'viewRadius', label: 'View radius', fallback: 32, min: 8, max: 128, whole: false, description: 'The breakbar only opens while a player is within this range.' },
   { key: 'ccPressurePerSecond', label: 'CC pressure per second', fallback: 20, min: 0, max: 1000, whole: false, description: 'Stuns and fears the boss ignores add this much pressure per second of duration; slows, silences and blinds count half. 0 disables.' }
 ];
 
@@ -139,7 +139,6 @@ function BossSection({ data, disabled, update }: SectionProps) {
             <ValueField label="Has a breakbar" value={breakbar.enabled ?? false} kind="boolean" disabled={disabled} onChange={(value) => update('boss.breakbar.enabled', value)} />
             <ValueField label="Opens by itself" value={breakbar.autoWindow ?? true} kind="boolean" disabled={disabled} onChange={(value) => update('boss.breakbar.autoWindow', value)} />
           </Group>
-          <TextInput label="Bar name" value={String(breakbar.name ?? 'Defiance')} disabled={disabled} onChange={(event) => update('boss.breakbar.name', event.currentTarget.value)} />
           {BREAKBAR_FIELDS.map((field) => (
             <NumberInput key={field.key} label={field.label} description={field.description} value={Number(breakbar[field.key] ?? field.fallback)} min={field.min} max={field.max} step={field.whole ? 1 : 0.1} allowDecimal={!field.whole} disabled={disabled} onChange={(value) => update(`boss.breakbar.${field.key}`, typeof value === 'number' ? value : field.fallback)} />
           ))}
