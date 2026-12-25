@@ -259,7 +259,7 @@ public class PlayerListener extends AbstractListener {
         return region.hasPublicFlag(flag);
     }
 
-    @EventHandler
+    @EventHandler(ignoreCancelled = true)
     public void onDeath(PlayerDeathEvent event) {
         QPlayer qPlayer = databaseManager.getCurrentPlayer(event.getPlayer());
         if (qPlayer == null) {

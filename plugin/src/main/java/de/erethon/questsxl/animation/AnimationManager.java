@@ -133,7 +133,7 @@ public class AnimationManager implements Listener {
         stop(event.getPlayer());
     }
 
-    @EventHandler
+    @EventHandler(ignoreCancelled = true)
     public void onDeath(PlayerDeathEvent event) {
         editor.close(event.getEntity(), false);
         stop(event.getEntity());

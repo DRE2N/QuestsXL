@@ -6,6 +6,7 @@ import de.erethon.questsxl.component.objective.QObjective;
 import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.Bukkit;
 import org.bukkit.event.Event;
+import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.HandlerList;
 import org.bukkit.event.Listener;
 import org.bukkit.plugin.EventExecutor;
@@ -48,7 +49,7 @@ public class ObjectiveEventManager {
                     org.bukkit.event.EventPriority.NORMAL,
                     newCentralListener,
                     plugin,
-                    false
+                    key == PlayerDeathEvent.class // A death that was prevented is none
             );
             return newCentralListener;
         });

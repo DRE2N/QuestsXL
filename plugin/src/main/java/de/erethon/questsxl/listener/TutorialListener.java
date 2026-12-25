@@ -235,7 +235,7 @@ public class TutorialListener implements Listener {
         return source instanceof Player attacker && attacker != victim;
     }
 
-    @EventHandler(priority = EventPriority.HIGH)
+    @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onDeath(PlayerDeathEvent event) {
         if (!isInside(event.getPlayer().getLocation())) return;
         event.setKeepInventory(true);
