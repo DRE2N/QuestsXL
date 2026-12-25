@@ -15,6 +15,7 @@ public class DodgeObjective extends QBaseObjective<PlayerDodgeEvent> {
 
     @Override
     public void check(ActiveObjective active, PlayerDodgeEvent event) {
+        if (event.isSkill()) return;
         var player = getRelevantPlayer(active, event.getPlayer());
         if (player != null && conditions(active.getHolder(), player)) checkCompletion(active, this, player);
     }
