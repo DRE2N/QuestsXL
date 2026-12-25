@@ -101,7 +101,7 @@ export function FactionsLogisticsWorkspace({ selectedPath, yaml, disabled, onYam
             <Tabs.Panel value="editor" pt="md">
               <Stack gap="md">
                 {hints.length > 0 && <Alert color="red" variant="light" title="Problems">{hints.map((hint) => <Text key={hint} size="sm">{hint}</Text>)}</Alert>}
-                <Alert variant="light" title="Caravan routes">Caravans start at a capital region of the alliance and need a caravan route from there to each front. Create those routes in game; without one a front cannot be supplied.</Alert>
+                <Alert variant="light" title="Caravan routes">Caravans find their own way along the roads, just like the navigation on the map. There is nothing to set up. They start in the capital of the alliance, which is its largest city.</Alert>
                 {SECTIONS.map((section) => (
                   <Paper key={section.title} p="md" withBorder className="slotBox">
                     <Stack gap="sm">
