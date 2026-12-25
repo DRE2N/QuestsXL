@@ -1,6 +1,6 @@
 /** Resources offered in the editors. Mirrors Resource.active() in Factions. */
 export const RESOURCES = ['GRAIN', 'FRUIT', 'VEGETABLES', 'FISH', 'BREAD', 'MEAT', 'CHEESE', 'BEER', 'WINE', 'IRON', 'COPPER', 'WAX', 'BARRELS',
-  'COAL', 'STONE', 'WOOD', 'LEATHER', 'SALT', 'BRICKS', 'GLASS', 'CANDLES', 'MITHRIL', 'HORSES', 'SIEGE_EQUIPMENT', 'WEAPONS', 'ARMOR'];
+  'COAL', 'STONE', 'WOOD', 'LEATHER', 'SALT', 'SAND', 'QUARTZ', 'CALCITE', 'GRAVEL', 'CLAY', 'BRICKS', 'GLASS', 'CANDLES', 'MITHRIL', 'HORSES', 'SIEGE_EQUIPMENT', 'WEAPONS', 'ARMOR'];
 
 /** No longer part of the economy. The server still accepts them, but nothing produces or uses them. */
 const RETIRED_RESOURCES = ['COWS', 'PIGS', 'SHEEP', 'CHICKENS', 'GOLD', 'TOOLS', 'CLOTH', 'SILK', 'SPICES', 'JEWELRY', 'FURNITURE', 'BOOKS',
