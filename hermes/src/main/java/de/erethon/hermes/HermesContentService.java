@@ -105,7 +105,6 @@ public class HermesContentService {
             issues.addAll(reloadAether());
             issues.addAll(reloadAllHephaestusContent());
             issues.addAll(reloadHecate());
-            issues.addAll(reloadSpellbookLibrary());
             issues.addAll(reloadAriadne());
             issues.addAll(reloadFactionsBuildings());
             issues.addAll(reloadFactionsBuildingTags());
@@ -1206,8 +1205,7 @@ public class HermesContentService {
             case "questsxl" -> reloadAllQxlContent();
             case "aether" -> reloadAether();
             case "hephaestus" -> reloadAllHephaestusContent();
-            case "hecate" -> reloadHecate();
-            case "spellbook" -> reloadSpellbookLibrary();
+            case "hecate", "spellbook" -> reloadHecate();
             case "hermesbalance" -> List.of();
             case "factions" -> reloadFactionsBuildings();
             default -> reloadPluginByName(group);
@@ -1635,10 +1633,9 @@ public class HermesContentService {
                 case HEPHAESTUS_SHOPS -> reloadHephaestusShops();
                 case HEPHAESTUS_COSMETICS -> reloadHephaestusCosmetics();
                 case HEPHAESTUS_SILK_DROPS -> reloadHephaestusSilkDrops();
-                case HECATE_CLASSES, HECATE_TRAITLINES -> reloadHecate();
+                case HECATE_CLASSES, HECATE_TRAITLINES, SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> reloadHecate();
                 case HECATE_COMBAT -> reloadHecateCombat();
                 case HECATE_MASTERIES -> reloadHecateMasteries();
-                case SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> reloadSpellbookLibrary();
                 case HECATE_TRIALS -> reloadHecateTrials();
                 case WORLD_POINTS -> reloadWorldPoints();
                 case HECATE_TRAVEL_LOOKS -> reloadHecateTravelLooks();
@@ -1667,8 +1664,7 @@ public class HermesContentService {
             case "questsxl" -> reloadAllQxlContent();
             case "aether" -> reloadAether();
             case "hephaestus" -> reloadAllHephaestusContent();
-            case "hecate" -> reloadHecate();
-            case "spellbook" -> reloadSpellbookLibrary();
+            case "hecate", "spellbook" -> reloadHecate();
             case "factions" -> reloadFactionsBuildings();
             case "ariadne" -> reloadAriadne();
             default -> List.of(error("Reload skipped", "Hermes does not know a safe reload path for " + pluginName + ".", pluginName));
@@ -2003,6 +1999,7 @@ public class HermesContentService {
         }
     }
 
+    /** Also reloads the Spellbook library. Reloading only that would leave skills and traits without descriptions. */
     private List<Map<String, Object>> reloadHecate() {
         Hecate hecate = Hecate.getInstance();
         if (hecate == null || !hecate.isEnabled()) {
@@ -2013,17 +2010,6 @@ public class HermesContentService {
             return List.of();
         } catch (Throwable e) {
             return List.of(exceptionError("Reload failed", e, "Hecate"));
-        }
-    }
-
-    private List<Map<String, Object>> reloadSpellbookLibrary() {
-        try {
-            Object api = Bukkit.getServer().getClass().getMethod("getSpellbookAPI").invoke(Bukkit.getServer());
-            Object library = api.getClass().getMethod("getLibrary").invoke(api);
-            library.getClass().getMethod("reload").invoke(library);
-            return List.of();
-        } catch (Throwable e) {
-            return List.of(exceptionError("Reload failed", e, "Spellbook"));
         }
     }
 
