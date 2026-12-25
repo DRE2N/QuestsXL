@@ -421,7 +421,7 @@ public class HermesContentService {
             }
         }
         if (type == HermesContentType.ARIADNE_DUNGEONS || type == HermesContentType.ARIADNE_POWERS) {
-            ValidationResult dungeonValidation = validateDungeons(type, itemPath, yaml);
+            ValidationResult dungeonValidation = validateDungeons(type, itemPath, yaml, false);
             if (!dungeonValidation.valid()) {
                 return Map.of("valid", false, "errors", dungeonValidation.errors());
             }
@@ -587,7 +587,7 @@ public class HermesContentService {
             }
         }
         if (type == HermesContentType.ARIADNE_DUNGEONS || type == HermesContentType.ARIADNE_POWERS) {
-            ValidationResult dungeonValidation = validateDungeons(type, itemPath, yaml);
+            ValidationResult dungeonValidation = validateDungeons(type, itemPath, yaml, true);
             if (!dungeonValidation.valid()) {
                 return CompletableFuture.completedFuture(Map.of("success", false, "errors", dungeonValidation.errors()));
             }
@@ -978,6 +978,10 @@ public class HermesContentService {
             if (!hephaestusValidation.valid()) {
                 return hephaestusValidation.errors();
             }
+        }
+        if (type == HermesContentType.ARIADNE_DUNGEONS || type == HermesContentType.ARIADNE_POWERS) {
+            List<String> problems = HermesDungeons.problemsInBatch(type, yaml);
+            if (!problems.isEmpty()) return problems.stream().map(problem -> error("Invalid dungeon", problem, displayPath(type, itemPath))).toList();
         }
         if (type == HermesContentType.FACTIONS_BUILDINGS) {
             ValidationResult buildingValidation = validateFactionsBuilding(itemPath, yaml);
@@ -1787,8 +1791,8 @@ public class HermesContentService {
         }
     }
 
-    private ValidationResult validateDungeons(HermesContentType type, String itemPath, String yaml) {
-        List<Map<String, Object>> issues = HermesDungeons.problems(type, yaml).stream()
+    private ValidationResult validateDungeons(HermesContentType type, String itemPath, String yaml, boolean publishing) {
+        List<Map<String, Object>> issues = (publishing ? HermesDungeons.problemsBeforePublishing(type, yaml) : HermesDungeons.problems(type, yaml)).stream()
                 .map(problem -> error(type == HermesContentType.ARIADNE_POWERS ? "Invalid powers" : "Invalid dungeon", problem, displayPath(type, itemPath))).toList();
         return new ValidationResult(issues.isEmpty(), issues);
     }

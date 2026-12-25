@@ -1,5 +1,6 @@
 package de.erethon.hermes;
 
+import org.bukkit.Bukkit;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.livingworld.QEvent;
 import net.kyori.adventure.text.Component;
@@ -31,7 +32,7 @@ import java.util.stream.Stream;
 final class HermesCommand implements TabExecutor {
 
     private static final List<HermesContentType> EDITABLE = List.of(HermesContentType.EVENTS, HermesContentType.QUESTS,
-            HermesContentType.DIALOGUES, HermesContentType.INTERACTIONS, HermesContentType.AETHER_MOBS, HermesContentType.HEPHAESTUS_ITEMS);
+            HermesContentType.DIALOGUES, HermesContentType.INTERACTIONS, HermesContentType.AETHER_MOBS, HermesContentType.HEPHAESTUS_ITEMS, HermesContentType.ARIADNE_DUNGEONS);
 
     private final Hermes plugin;
     private final HermesCheckout checkout;
@@ -73,9 +74,20 @@ final class HermesCommand implements TabExecutor {
     }
 
     /** Links to the content with this id, or to the event the player stands in. */
-    private void edit(CommandSender sender, String id) throws IOException {
+    private void edit(CommandSender sender, String id) {
         String wanted = id.isBlank() && sender instanceof Player player ? nearestEvent(player.getLocation()) : id;
         if (wanted == null || wanted.isBlank()) throw new IllegalArgumentException("There is no event here. Name what you want to edit.");
+        // This reads every content file, which takes far too long for the main thread.
+        Bukkit.getScheduler().runTaskAsynchronously(plugin, () -> {
+            try {
+                links(wanted).forEach(sender::sendMessage);
+            } catch (IOException | RuntimeException e) {
+                sender.sendMessage("Error: " + e.getMessage());
+            }
+        });
+    }
+
+    private List<Component> links(String wanted) throws IOException {
         List<Component> links = new ArrayList<>();
         for (HermesContentType type : EDITABLE) {
             for (Map<String, Object> item : content.listItems(type)) {
@@ -86,7 +98,7 @@ final class HermesCommand implements TabExecutor {
             }
         }
         if (links.isEmpty()) throw new IllegalArgumentException("Nothing with the id " + wanted + " was found.");
-        links.forEach(sender::sendMessage);
+        return links;
     }
 
     private static String nearestEvent(Location location) {

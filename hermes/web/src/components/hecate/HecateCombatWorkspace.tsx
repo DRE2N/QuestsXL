@@ -100,7 +100,8 @@ export function HecateCombatWorkspace({ selectedPath, yaml, disabled, onYamlChan
                     <Text size="sm" fw={500}>Dodge key</Text>
                     <SegmentedControl value={key} disabled={disabled} data={[{ value: 'STRAFE', label: 'Double-tap A or D' }, { value: 'SNEAK', label: 'Double-tap sneak' }, { value: 'SPRINT', label: 'Double-tap sprint' }]}
                       onChange={(value) => setIn(['dodge', 'key'], value)} />
-                    <Text size="xs" c="dimmed">{key === 'STRAFE' ? 'Double-tap left or right to dodge sideways, even while moving forward or backward. W and S never trigger a dodge.' : 'Use hold mode for the selected key. A or D dodges sideways even while holding W.'}</Text>
+                    <Text size="xs" c="dimmed">{key === 'STRAFE' ? 'Double-tap left or right to dodge sideways, even while moving forward or backward. W never triggers a dodge.' : 'Use hold mode for the selected key. A or D dodges sideways even while holding W.'}</Text>
+                    {key === 'STRAFE' && <Switch label="Double-tap S dodges backwards" checked={data.dodge?.back !== false} disabled={disabled} onChange={(event) => setIn(['dodge', 'back'], event.currentTarget.checked)} />}
                     <Switch label="Stun or fear interrupts an ultimate windup" checked={data.ultimate?.interruptOnHardCC !== false} disabled={disabled} onChange={(event) => setIn(['ultimate', 'interruptOnHardCC'], event.currentTarget.checked)} />
                     <Switch label="A dodge or dash skill readies the next weapon hit" checked={data.flow?.swingCancel !== false} disabled={disabled} onChange={(event) => setIn(['flow', 'swingCancel'], event.currentTarget.checked)} />
                   </Stack>
@@ -142,6 +143,7 @@ function validate(data: Data): string[] {
   }
   const dodge = data.dodge || {};
   if (dodge.enabled !== undefined && typeof dodge.enabled !== 'boolean') hints.push('dodge.enabled must be true or false.');
+  if (dodge.back !== undefined && typeof dodge.back !== 'boolean') hints.push('dodge.back must be true or false.');
   if (dodge.key === undefined) hints.push("Missing 'dodge.key'.");
   else if (!['STRAFE', 'SNEAK', 'SPRINT'].includes(String(dodge.key).toUpperCase())) hints.push('dodge.key must be STRAFE, SNEAK or SPRINT.');
   const interrupt = data.ultimate?.interruptOnHardCC;

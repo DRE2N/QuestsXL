@@ -163,9 +163,10 @@ final class InGameLink implements Listener {
     }
 
     /** Starts a run through a dungeon as it is in the editor, for the player alone. */
-    void playDungeon(HermesWebUser user, String id, String yaml) {
+    void playDungeon(HermesWebUser user, String id, String yaml, long seed, int level, int chamber) {
+        var run = HermesDungeons.run(id, yaml, seed, level, chamber);
         onServer(() -> {
-            HermesDungeons.play(player(user), id, yaml);
+            run.accept(player(user));
             return null;
         });
     }

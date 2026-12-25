@@ -1,11 +1,20 @@
 package de.erethon.hermes;
 
+import java.util.stream.Collectors;
+import java.util.Objects;
+import de.erethon.spellbook.api.SpellbookAPI;
+import de.erethon.ariadne.dungeon.Attack;
+import java.util.function.Consumer;
+import de.erethon.ariadne.run.RunOptions;
 import de.erethon.aether.Aether;
 import de.erethon.ariadne.Ariadne;
+import de.erethon.ariadne.dungeon.Difficulty;
 import de.erethon.ariadne.dungeon.Dungeon;
 import de.erethon.ariadne.dungeon.DungeonPreview;
+import de.erethon.ariadne.dungeon.Extras;
 import de.erethon.ariadne.generate.BuiltChamber;
 import de.erethon.ariadne.power.PowerBook;
+import de.erethon.hephaestus.Hephaestus;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -14,16 +23,22 @@ import org.bukkit.event.EventHandler;
 import org.bukkit.event.Listener;
 import org.bukkit.plugin.Plugin;
 
+import java.io.File;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.TreeSet;
+import java.util.stream.Stream;
 
 /** Dungeons of the Ariadne plugin. Only use this if the plugin is there. */
 final class HermesDungeons {
 
     private static final int MAX_PLAYERS = 4;
+    private static final int TRIED_RUNS = 1000;
+    /** The server must not stand still for the check. */
+    private static final int TRIED_RUNS_ON_MAIN_THREAD = 50;
 
     private HermesDungeons() {}
 
@@ -35,6 +50,14 @@ final class HermesDungeons {
 
     /** @return what is wrong with a file of dungeons or powers, in plain words */
     static List<String> problems(HermesContentType type, String yaml) {
+        List<String> problems = new ArrayList<>(problemsInFile(type, yaml));
+        if (!problems.isEmpty() || type != HermesContentType.ARIADNE_DUNGEONS) return problems;
+        problems.addAll(missingContent(load("check", yaml)));
+        return problems;
+    }
+
+    /** Mistakes in the file itself, without looking for its mobs and items. */
+    private static List<String> problemsInFile(HermesContentType type, String yaml) {
         if (!Bukkit.getPluginManager().isPluginEnabled("Ariadne")) return List.of("Ariadne is not running on this server.");
         YamlConfiguration config = new YamlConfiguration();
         try {
@@ -43,20 +66,53 @@ final class HermesDungeons {
             return List.of(e.getMessage());
         }
         if (type == HermesContentType.ARIADNE_POWERS) return PowerBook.validate(config);
-        List<String> problems = new ArrayList<>(Dungeon.validate(config));
-        if (!problems.isEmpty()) return problems;
-        Dungeon dungeon = Dungeon.load("check", config);
-        problems.addAll(DungeonPreview.check(dungeon, ariadne().chambers().all()));
+        List<String> problems = Dungeon.validate(config);
+        return problems.isEmpty() ? DungeonPreview.check(Dungeon.load("check", config), ariadne().chambers().all()) : problems;
+    }
+
+    private static List<String> missingContent(Dungeon dungeon) {
+        List<String> problems = new ArrayList<>();
         for (String creature : creatures(dungeon)) {
             if (Aether.getInstance().getCreatureManager().getByID(creature) == null) problems.add("There is no mob called " + creature + ".");
+        }
+        everyCreature(dungeon).flatMap(creature -> creature.attacks().stream()).map(Attack::spell).filter(Objects::nonNull).distinct()
+                .filter(spell -> SpellbookAPI.getInstance().getLibrary().getSpellByID(spell) == null).forEach(spell -> problems.add("There is no spell called " + spell + "."));
+        Extras.Payout payout = dungeon.extras().payout();
+        Stream.concat(payout.chamber().stream(), payout.win().stream()).map(Extras.Item::id).distinct()
+                .filter(item -> Hephaestus.getItem(item) == null).forEach(item -> problems.add("There is no item called " + item + "."));
+        if (!payout.looks().isEmpty()) {
+            Plugin hephaestus = Bukkit.getPluginManager().getPlugin("Hephaestus");
+            Set<String> looks = hephaestus == null ? Set.of() : YamlConfiguration.loadConfiguration(new File(hephaestus.getDataFolder(), "cosmetics.yml")).getKeys(false);
+            payout.looks().stream().filter(look -> !looks.contains(look)).forEach(look -> problems.add("There is no cosmetic called " + look + "."));
         }
         return problems;
     }
 
+    /** Also plays many runs without players, to find what only goes wrong now and then. */
+    static List<String> problemsBeforePublishing(HermesContentType type, String yaml) {
+        List<String> problems = problems(type, yaml);
+        return problems.isEmpty() ? problemsInRuns(type, yaml) : problems;
+    }
+
+    /** Like {@link #problemsBeforePublishing}, but new mobs and items may be published together with the dungeon. */
+    static List<String> problemsInBatch(HermesContentType type, String yaml) {
+        List<String> problems = problemsInFile(type, yaml);
+        return problems.isEmpty() ? problemsInRuns(type, yaml) : problems;
+    }
+
+    private static List<String> problemsInRuns(HermesContentType type, String yaml) {
+        if (type != HermesContentType.ARIADNE_DUNGEONS) return List.of();
+        Ariadne ariadne = ariadne();
+        return DungeonPreview.simulate(load("check", yaml), ariadne.powers(), ariadne.chambers().all(), Bukkit.isPrimaryThread() ? TRIED_RUNS_ON_MAIN_THREAD : TRIED_RUNS);
+    }
+
     private static TreeSet<String> creatures(Dungeon dungeon) {
-        TreeSet<String> creatures = new TreeSet<>();
-        dungeon.creatures().values().forEach(list -> list.forEach(creature -> creatures.add(creature.id())));
-        return creatures;
+        return everyCreature(dungeon).map(Dungeon.Creature::id).collect(Collectors.toCollection(TreeSet::new));
+    }
+
+    private static Stream<Dungeon.Creature> everyCreature(Dungeon dungeon) {
+        return Stream.concat(Stream.of(dungeon.creatures()), dungeon.extras().floors().stream().map(Extras.Floor::creatures))
+                .flatMap(roles -> roles.values().stream()).flatMap(List::stream);
     }
 
     /** @return what could not be loaded */
@@ -72,6 +128,10 @@ final class HermesDungeons {
     private static Dungeon read(String id, String yaml) {
         List<String> problems = problems(HermesContentType.ARIADNE_DUNGEONS, yaml);
         if (!problems.isEmpty()) throw new IllegalArgumentException(String.join(" ", problems));
+        return load(id, yaml);
+    }
+
+    private static Dungeon load(String id, String yaml) {
         YamlConfiguration config = new YamlConfiguration();
         try {
             config.loadFromString(yaml);
@@ -82,15 +142,30 @@ final class HermesDungeons {
     }
 
     /** One possible run through a dungeon, which does not have to be published. */
-    static List<DungeonPreview.Chamber> example(String id, String yaml, long seed, int players) {
+    static List<DungeonPreview.Chamber> example(String id, String yaml, long seed, int players, int level) {
         Ariadne ariadne = ariadne();
-        return DungeonPreview.example(read(id, yaml), ariadne.powers(), ariadne.chambers().all(), seed, Math.clamp(players, 1, MAX_PLAYERS));
+        Dungeon dungeon = read(id, yaml);
+        int group = Math.clamp(players, 1, MAX_PLAYERS);
+        return DungeonPreview.example(dungeon, ariadne.powers(), ariadne.chambers().all(), seed, group, Difficulty.of(dungeon, level, List.of(), group));
     }
 
-    /** Sends a player into a dungeon to try it out. */
-    static void play(Player player, String id, String yaml) {
-        String problem = ariadne().runs().start(read(id, yaml), List.of(player), java.util.concurrent.ThreadLocalRandom.current().nextLong());
-        if (problem != null) throw new IllegalArgumentException(problem);
+    /**
+     * Prepares a run to try a dungeon out, which can take a moment and does not need the main thread.
+     *
+     * @param chamber the one of the example with this seed to begin with, counted from 0
+     * @return sends a player into it, on the main thread
+     */
+    static Consumer<Player> run(String id, String yaml, long seed, int level, int chamber) {
+        Dungeon dungeon = read(id, yaml);
+        Ariadne ariadne = ariadne();
+        List<DungeonPreview.Chamber> example = DungeonPreview.example(dungeon, ariadne.powers(), ariadne.chambers().all(), seed, 1, Difficulty.of(dungeon, level, List.of(), 1));
+        int first = Math.clamp(chamber, 0, example.size() - 1);
+        BuiltChamber built = ariadne.chambers().all().get(example.get(first).name());
+        RunOptions.Begin begin = first == 0 ? null : new RunOptions.Begin(first, DungeonPreview.doorTo(example, first));
+        return player -> {
+            String problem = ariadne.runs().start(dungeon, List.of(player), seed, level, built, begin);
+            if (problem != null) throw new IllegalArgumentException(problem);
+        };
     }
 
     /** The chambers that were built in the game. */
@@ -106,7 +181,7 @@ final class HermesDungeons {
         return result;
     }
 
-    /** Puts chambers into the content repository when they are saved in the game. */
+    /** Passes chambers on to the content repository when they are saved or deleted in the game. */
     static final class ChamberListener implements Listener {
         private final Hermes plugin;
 
@@ -116,7 +191,7 @@ final class HermesDungeons {
 
         @EventHandler
         public void onSaved(de.erethon.ariadne.build.ChamberSavedEvent event) {
-            event.files().forEach(file -> plugin.getGitExportService().markDirty(HermesContentType.ARIADNE_CHAMBERS, file.getFileName().toString(), file, false)
+            event.files().forEach(file -> plugin.getGitExportService().markDirty(HermesContentType.ARIADNE_CHAMBERS, file.getFileName().toString(), file, event.isDeleted())
                     .forEach(error -> plugin.getLogger().warning("Could not queue " + file.getFileName() + " for Git: " + error.get("message"))));
         }
     }

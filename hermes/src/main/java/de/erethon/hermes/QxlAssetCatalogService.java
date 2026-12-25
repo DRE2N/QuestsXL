@@ -52,6 +52,7 @@ public class QxlAssetCatalogService {
         result.put("hephaestusVanillaRecipes", safeAssets("hephaestus.vanillaRecipes", this::hephaestusVanillaRecipes, catalogWarnings));
         result.put("hephaestusJobRecipes", safeAssets("hephaestus.jobRecipes", this::hephaestusJobRecipes, catalogWarnings));
         result.put("hephaestusShops", safeAssets("hephaestus.shops", this::hephaestusShops, catalogWarnings));
+        result.put("hephaestusCosmetics", safeAssets("hephaestus.cosmetics", this::hephaestusCosmetics, catalogWarnings));
         result.put("hephaestusRarities", safeAssets("hephaestus.rarities", this::hephaestusRarities, catalogWarnings));
         result.put("hephaestusUpgradeTypes", safeAssets("hephaestus.upgradeTypes", this::hephaestusUpgradeTypes, catalogWarnings));
         result.put("mobs", safeAssets("aether.mobs", this::mobs, catalogWarnings));
@@ -231,6 +232,11 @@ public class QxlAssetCatalogService {
         }
         result.sort(Comparator.comparing(row -> String.valueOf(row.getOrDefault("label", row.get("id")))));
         return result;
+    }
+
+    private List<Map<String, Object>> hephaestusCosmetics() {
+        YamlConfiguration config = YamlConfiguration.loadConfiguration(hephaestusRoot().resolve("cosmetics.yml").toFile());
+        return config.getKeys(false).stream().sorted().map(id -> Map.<String, Object>of("id", id, "label", config.getString(id + ".name.en", id))).toList();
     }
 
     public List<Map<String, Object>> hephaestusShops() {

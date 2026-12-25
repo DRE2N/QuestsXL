@@ -98,8 +98,9 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
       mixes: [{ swarm: 8, rusher: 3 }, { swarm: 7, shooter: 3, bruiser: 1 }],
       blocks: {
         floor: ['deepslate_tiles'], accent: ['polished_deepslate'], wall: ['deepslate_bricks'], ceiling: ['deepslate'], pillar: ['polished_blackstone_bricks'],
-        cover: ['cobbled_deepslate'], light: ['ochre_froglight'], door: ['crying_obsidian']
+        cover: ['cobbled_deepslate'], light: ['ochre_froglight'], door: ['black_concrete']
       },
+      minLevel: 5, difficulty: { levels: 5 }, hazards: { chance: 0.5 },
       handmade: { share: 0.5, chambers: [] }
     });
   }

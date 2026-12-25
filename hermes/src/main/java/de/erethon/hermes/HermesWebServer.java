@@ -484,16 +484,17 @@ public class HermesWebServer {
     private void handleDungeonApi(HttpExchange exchange, String path) throws IOException {
         switch (path) {
             case "chambers" -> requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.VIEWER, user ->
-                    sendJson(exchange, 200, plugin.getInGameLink().onServer(HermesDungeons::chambers))));
+                    sendJson(exchange, 200, HermesDungeons.chambers())));
             case "example" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.VIEWER, user -> {
                 JsonObject body = readJson(exchange);
                 String yaml = requiredString(body, "yaml");
-                Integer seed = optionalInt(body, "seed"), players = optionalInt(body, "players");
-                sendJson(exchange, 200, plugin.getInGameLink().onServer(() -> HermesDungeons.example("example", yaml, seed == null ? 1 : seed, players == null ? 4 : players)));
+                Integer seed = optionalInt(body, "seed"), players = optionalInt(body, "players"), level = optionalInt(body, "level");
+                sendJson(exchange, 200, HermesDungeons.example("example", yaml, seed == null ? 1 : seed, players == null ? 4 : players, level == null ? 0 : level));
             }));
             case "play" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
                 JsonObject body = readJson(exchange);
-                plugin.getInGameLink().playDungeon(user, requiredString(body, "id"), requiredString(body, "yaml"));
+                Integer level = optionalInt(body, "level"), seed = optionalInt(body, "seed"), chamber = optionalInt(body, "chamber");
+                plugin.getInGameLink().playDungeon(user, requiredString(body, "id"), requiredString(body, "yaml"), seed == null ? 1 : seed, level == null ? 0 : level, chamber == null ? 0 : chamber);
                 sendJson(exchange, 200, Map.of("success", true));
             }));
             default -> sendJson(exchange, 404, Map.of("error", "Not found"));

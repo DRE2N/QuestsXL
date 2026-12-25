@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { parse } from 'yaml';
-import { dungeonProblems, mixShares } from '../src/components/ariadne/dungeon';
+import { attacksOf, doorsToFights, withAttacks, dungeonProblems, mixShares } from '../src/components/ariadne/dungeon';
 import { fillText, groupOf, isShare, powerProblems } from '../src/components/ariadne/powers';
 import { starterYaml } from '../src/model/starters';
 
@@ -15,6 +15,35 @@ describe('dungeons', () => {
     const broken = { ...dungeon(), level: 0, mixes: [{}], creatures: { swarm: [{ id: '' }] } };
     const problems = dungeonProblems(broken);
     expect([problems.about.length, problems.enemies.length, problems.fights.length, problems.look.length]).toEqual([1, 1, 1, 0]);
+  });
+
+  test('mistakes on single floors and in rewards show too', () => {
+    const problems = dungeonProblems({ ...dungeon(), floorStyles: { '2': { creatures: { guardian: [{ id: '' }] } } }, rewards: { win: [{ item: '' }] }, shop: { power: 0 }, difficulty: { levels: 9 } });
+    expect(problems.enemies).toEqual(['Floor 2, Guardians: choose a mob.']);
+    expect([problems.rewards.length, problems.finds.length, problems.difficulty.length]).toEqual([1, 1, 1]);
+  });
+
+  test('attacks keep their short form', () => {
+    const old = { id: 'a', patterns: ['SLAM', 'rings'] };
+    expect(withAttacks(old, attacksOf(old))).toEqual({ id: 'a', attacks: ['slam', 'rings'] });
+    const mixed = { id: 'a', attacks: ['slam', { spell: 'HolySmite', from: 2 }, { pattern: 'rain', often: 4 }] };
+    expect(withAttacks(mixed, attacksOf(mixed))).toEqual(mixed);
+    expect(withAttacks(mixed, [])).toEqual({ id: 'a' });
+  });
+
+  test('chambers can only be on floors that exist', () => {
+    const on = (floors: number[]) => dungeonProblems({ ...dungeon(), floors: 2, handmade: { chambers: ['crypt'], floors: { crypt: floors } } }).chambers;
+    expect([on([1, 2]).length, on([3]).length]).toEqual([0, 1]);
+  });
+
+  test('special doors leave room for fights', () => {
+    expect(doorsToFights({})).toBe(52);
+    expect(dungeonProblems({ ...dungeon(), doors: { trials: 90 } }).fights).toHaveLength(1);
+  });
+
+  test('trials need something to do', () => {
+    expect(dungeonProblems({ ...dungeon(), trials: [] }).fights).toHaveLength(1);
+    expect(dungeonProblems({ ...dungeon(), trials: [], doors: { trials: 0 } }).fights).toHaveLength(0);
   });
 
   test('shows how a group is split', () => {
