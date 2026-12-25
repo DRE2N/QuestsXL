@@ -162,6 +162,13 @@ function Fights({ data, disabled, update }: SectionProps) {
   const mixes: Array<Record<string, number>> = Array.isArray(data.mixes) ? data.mixes : [];
   const saveMix = (index: number, mix: Record<string, number>) => update('mixes', mixes.map((old, other) => other === index ? mix : old));
   return <>
+    <Card title="How strong">
+      <NumberInput label="Strength of all enemies" description="Their health and damage, special attacks included. 200 % is twice as strong." maw={420} suffix=" %" min={10} max={1000} step={10} value={Math.round(Number(hordes.strength ?? 1) * 100)} disabled={disabled} onChange={(value) => value !== '' && update('hordes.strength', Number(value) / 100)} />
+      <div>
+        <FieldLabel label="Strength for a single player" hint="Groups of two and three are in between, four get the full strength." />
+        <Slider mt={6} mb={18} maw={420} min={10} max={100} step={5} label={(value) => `${value} %`} marks={[{ value: 10, label: '10 %' }, { value: 50, label: 'half' }, { value: 100, label: 'all' }]} value={Math.round(Number(hordes.soloStrength ?? 1) * 100)} disabled={disabled} onChange={(value) => update('hordes.soloStrength', value / 100)} />
+      </div>
+    </Card>
     <Card title="How many" hint="For four players. The more enemies, the wilder it gets.">
       <div className="fieldRow">
         {Array.from({ length: floors }, (_, floor) => <Whole key={floor} label={floors === 1 ? 'Enemies at once' : `Enemies at once, floor ${floor + 1}`} min={1} max={150} value={amount(floor)} disabled={disabled}
@@ -284,11 +291,17 @@ function Rewards({ data, assets, disabled, update }: SectionProps) {
   const rewards = asRecord(data.rewards);
   const list = (name: string): Array<Record<string, any>> => Array.isArray(rewards[name]) ? rewards[name] : [];
   return <>
+    <Card title="Experience" hint="For the character of every player. At the highest level it counts towards masteries.">
+      <div className="fieldRow">
+        <Whole label="XP for each cleared chamber" hint="Also if the run fails." min={0} max={10000} value={asRecord(rewards.xp).chamber ?? 0} disabled={disabled} onChange={(value) => update('rewards.xp.chamber', value)} />
+        <Whole label="XP for winning" hint="On top of the chambers." min={0} max={100000} value={asRecord(rewards.xp).win ?? 0} disabled={disabled} onChange={(value) => update('rewards.xp.win', value)} />
+      </div>
+    </Card>
     <Card title="Items" hint="Every player gets their own.">
       <RewardItems label="For each cleared chamber" hint="Also if the run fails." items={list('chamber')} assets={assets} disabled={disabled} onChange={(items) => update('rewards.chamber', items)} />
       <RewardItems label="For winning" hint="On top of the items for the chambers." items={list('win')} assets={assets} disabled={disabled} onChange={(items) => update('rewards.win', items)} />
       <div className="fieldRow">
-        <NumberInput label="More on each challenge level" prefix="+" suffix=" %" min={0} max={200} step={5} value={Math.round(Number(rewards.perLevel ?? 0.15) * 100)} disabled={disabled} onChange={(value) => value !== '' && update('rewards.perLevel', Number(value) / 100)} />
+        <NumberInput label="More on each challenge level" description="Items and XP." prefix="+" suffix=" %" min={0} max={200} step={5} value={Math.round(Number(rewards.perLevel ?? 0.15) * 100)} disabled={disabled} onChange={(value) => value !== '' && update('rewards.perLevel', Number(value) / 100)} />
         <Whole label="Wins that pay in a week" hint="After that, only the chambers pay." min={0} max={1000} value={rewards.weeklyWins ?? 7} disabled={disabled} onChange={(value) => update('rewards.weeklyWins', value)} />
         <Whole label="War supplies" hint="For the player's alliance, for winning." min={0} max={10000} value={rewards.supplies ?? 0} disabled={disabled} onChange={(value) => update('rewards.supplies', value)} />
       </div>

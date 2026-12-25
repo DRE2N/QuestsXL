@@ -17,6 +17,13 @@ describe('dungeons', () => {
     expect([problems.about.length, problems.enemies.length, problems.fights.length, problems.look.length]).toEqual([1, 1, 1, 0]);
   });
 
+  test('the strength of the enemies has limits', () => {
+    const fights = (strength: number) => dungeonProblems({ ...dungeon(), hordes: { ...dungeon().hordes, strength } }).fights.length;
+    expect([fights(1.5), fights(2), fights(0), fights(11)]).toEqual([0, 0, 1, 1]);
+    const solo = (soloStrength: number) => dungeonProblems({ ...dungeon(), hordes: { ...dungeon().hordes, soloStrength } }).fights.length;
+    expect([solo(0.6), solo(1), solo(0), solo(1.5)]).toEqual([0, 0, 1, 1]);
+  });
+
   test('mistakes on single floors and in rewards show too', () => {
     const problems = dungeonProblems({ ...dungeon(), floorStyles: { '2': { creatures: { guardian: [{ id: '' }] } } }, rewards: { win: [{ item: '' }] }, shop: { power: 0 }, difficulty: { levels: 9 } });
     expect(problems.enemies).toEqual(['Floor 2, Guardians: choose a mob.']);

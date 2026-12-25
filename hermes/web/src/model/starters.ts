@@ -88,7 +88,7 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
     const id = idFromEditorPath(path);
     return stringify({
       name: { en: id, de: id }, level: 10, itemLevel: 10, maxPlayers: 4, floors: 1, chambersPerFloor: 6,
-      hordes: { atOnce: [25, 45, 70], boonEvery: 1, soloShare: 0.5 },
+      hordes: { atOnce: [25, 45, 70], boonEvery: 1, soloShare: 0.5, soloStrength: 0.6 },
       creatures: {
         swarm: [{ id: 'Halls_Restless', health: 0.5, damage: 0.35 }], rusher: [{ id: 'Halls_Hound', health: 0.35, damage: 0.4 }],
         shooter: [{ id: 'Halls_Archer', health: 0.4, damage: 0.5 }], bruiser: [{ id: 'Halls_Bulwark', health: 1, damage: 0.8, size: 1.3, patterns: ['slam'] }],
