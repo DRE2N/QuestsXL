@@ -20,7 +20,7 @@ const SECTIONS: Array<{ title: string; help: string; fields: Field[] }> = [
     title: 'Input',
     help: 'Dodging only works in combat mode, and not while stunned or feared.',
     fields: [
-      { path: ['dodge', 'doubleTapMillis'], label: 'Double-tap window (ms)', help: 'Maximum time between the two taps.', min: 100, max: 600, step: 10 }
+      { path: ['dodge', 'doubleTapMillis'], label: 'Default double-tap window (ms)', help: 'Maximum time between the two taps, unless the player chose their own.', min: 100, max: 600, step: 10 }
     ]
   },
   {
@@ -97,11 +97,12 @@ export function HecateCombatWorkspace({ selectedPath, yaml, disabled, onYamlChan
                 <Paper p="md" withBorder className="slotBox">
                   <Stack gap="sm">
                     <Switch label="Dodge enabled" checked={data.dodge?.enabled !== false} disabled={disabled} onChange={(event) => setIn(['dodge', 'enabled'], event.currentTarget.checked)} />
-                    <Text size="sm" fw={500}>Dodge key</Text>
+                    <Text size="sm" fw={500}>Default dodge key</Text>
+                    <Text size="xs" c="dimmed">The key, dodging backwards and the double-tap window are defaults. Players can choose their own with /settings.</Text>
                     <SegmentedControl value={key} disabled={disabled} data={[{ value: 'STRAFE', label: 'Double-tap A or D' }, { value: 'SNEAK', label: 'Double-tap sneak' }, { value: 'SPRINT', label: 'Double-tap sprint' }]}
                       onChange={(value) => setIn(['dodge', 'key'], value)} />
                     <Text size="xs" c="dimmed">{key === 'STRAFE' ? 'Double-tap left or right to dodge sideways, even while moving forward or backward. W never triggers a dodge.' : 'Use hold mode for the selected key. A or D dodges sideways even while holding W.'}</Text>
-                    {key === 'STRAFE' && <Switch label="Double-tap S dodges backwards" checked={data.dodge?.back !== false} disabled={disabled} onChange={(event) => setIn(['dodge', 'back'], event.currentTarget.checked)} />}
+                    {key === 'STRAFE' && <Switch label="Double-tap S dodges backwards by default" checked={data.dodge?.back !== false} disabled={disabled} onChange={(event) => setIn(['dodge', 'back'], event.currentTarget.checked)} />}
                     <Switch label="Stun or fear interrupts an ultimate windup" checked={data.ultimate?.interruptOnHardCC !== false} disabled={disabled} onChange={(event) => setIn(['ultimate', 'interruptOnHardCC'], event.currentTarget.checked)} />
                     <Switch label="A dodge or dash skill readies the next weapon hit" checked={data.flow?.swingCancel !== false} disabled={disabled} onChange={(event) => setIn(['flow', 'swingCancel'], event.currentTarget.checked)} />
                   </Stack>
