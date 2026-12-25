@@ -220,7 +220,7 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
   if (type === 'factionsLogistics') {
     return stringify({
       muster: { dispatchIntervalMinutes: 30, minCargoPerCaravan: 10, maxCargoPerCaravan: 200, shareOptions: [0, 10, 25, 50] },
-      caravan: { health: 400, strongerCaravansHealthBonus: 0.5 },
+      caravan: { blocksPerMinute: 120, health: 400, strongerCaravansHealthBonus: 0.5 },
       raid: { lootShare: 0.3, warScore: 5 },
       escort: { radius: 24, warScore: 2 },
       warChest: { capacity: 3000, dailyPlayerCap: 200, disbandedTownShare: 1 }

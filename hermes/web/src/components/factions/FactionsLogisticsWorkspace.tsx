@@ -5,7 +5,7 @@ import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 
 type Data = Record<string, any>;
-type Field = { path: string[]; label: string; help: string; min: number; max: number; decimal?: boolean; step?: number };
+type Field = { path: string[]; label: string; help: string; min: number; max: number; decimal?: boolean; step?: number; fallback?: number };
 
 const MAX_SHARE_OPTIONS = 4;
 const SECTIONS: Array<{ title: string; help: string; fields: Field[] }> = [
@@ -22,6 +22,7 @@ const SECTIONS: Array<{ title: string; help: string; fields: Field[] }> = [
     title: 'Caravans',
     help: 'The carrier players escort and raid while it travels.',
     fields: [
+      { path: ['caravan', 'blocksPerMinute'], label: 'Blocks per minute', help: 'Speed while no player is near. Where players are, it walks.', min: 10, max: 1000, step: 10, fallback: 120 },
       { path: ['caravan', 'health'], label: 'Health', help: 'Minecraft caps health at 1024.', min: 1, max: 1024 },
       { path: ['caravan', 'strongerCaravansHealthBonus'], label: '"Stronger caravans" bonus', help: '0.5 = +50% health for alliances with the policy.', min: 0, max: 10, decimal: true, step: 0.05 }
     ]
@@ -109,7 +110,7 @@ export function FactionsLogisticsWorkspace({ selectedPath, yaml, disabled, onYam
                       <Text size="sm" c="dimmed">{section.help}</Text>
                       <SimpleGrid cols={{ base: 1, md: 3 }}>
                         {section.fields.map((field) => (
-                          <NumberInput key={field.path.join('.')} label={field.label} description={field.help} value={Number(get(data, field.path) ?? 0)}
+                          <NumberInput key={field.path.join('.')} label={field.label} description={field.help} value={Number(get(data, field.path) ?? field.fallback ?? 0)}
                             min={field.min} max={field.max} step={field.step ?? 1} decimalScale={field.decimal ? 2 : 0} allowDecimal={!!field.decimal} disabled={disabled}
                             onChange={(value) => {
                               const number = Number(value || 0);
@@ -156,6 +157,7 @@ function validate(data: Data): string[] {
   for (const field of FIELDS) {
     const path = field.path.join('.');
     const raw = get(data, field.path);
+    if (raw === undefined && field.fallback !== undefined) continue;
     if (raw === undefined) { hints.push(`Missing '${path}'.`); continue; }
     const value = Number(raw);
     if (typeof raw !== 'number' || !Number.isFinite(value) || (!field.decimal && !Number.isInteger(value))) { hints.push(`${path} must be ${field.decimal ? 'a number' : 'a whole number'}.`); continue; }
