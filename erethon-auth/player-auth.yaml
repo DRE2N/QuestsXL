@@ -1,0 +1,24 @@
+# For any page on erethon.de or erethon.net, in the annotation
+# traefik.ingress.kubernetes.io/router.middlewares of its ingress:
+#   erethon-player-required@kubernetescrd   only for logged in players, everybody else has to log in first
+#   erethon-player-known@kubernetescrd      for everybody, but the page learns who is logged in
+# The page finds the player in the headers X-Erethon-Player (UUID) and X-Erethon-Name.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: player-required, namespace: erethon}
+spec:
+  forwardAuth:
+    address: http://erethon-auth.erethon.svc.cluster.local/check?need=player
+    trustForwardHeader: false
+    authRequestHeaders: [Cookie, Accept]
+    authResponseHeaders: [X-Erethon-Player, X-Erethon-Name]
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: player-known, namespace: erethon}
+spec:
+  forwardAuth:
+    address: http://erethon-auth.erethon.svc.cluster.local/check?need=nobody
+    trustForwardHeader: false
+    authRequestHeaders: [Cookie, Accept]
+    authResponseHeaders: [X-Erethon-Player, X-Erethon-Name]
