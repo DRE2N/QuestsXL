@@ -1,4 +1,5 @@
 import { verifyHecatePassword, constantTimeEquals } from './password';
+import { hasRole, normalizeWebRole } from './roles';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, normalize } from 'node:path';
@@ -202,7 +203,7 @@ async function handleWebAuth(request: Request, url: URL) {
   }
   if (url.pathname === '/api/me') {
     const user = await authenticateHecateRequest(request);
-    if (user) return json(user);
+    if (user && hasRole(user.role, 'VIEWER')) return json(user);
     return proxyToPlugin(request, url);
   }
   return json({ error: 'Not found' }, 404);
@@ -271,7 +272,7 @@ async function loginWithHecateDatabase(playerName: string, password: string, req
   }
   const role = normalizeWebRole(row.web_role);
   if (!hasRole(role, requiredRole)) {
-    return { success: false, message: `Hermes ${requiredRole} role required.` };
+    return { success: false, message: requiredRole === 'VIEWER' ? 'Hermes is only for the team. An admin can give your account a role.' : `Hermes ${requiredRole} role required.` };
   }
   return { success: true, message: 'Logged in.', playerId: String(row.player_id), playerName: String(row.last_known_name || playerName), role, sessionVersion: Number(row.web_session_version || 0) };
 }
@@ -333,16 +334,6 @@ function sanitizeConsoleCommand(command: string) {
 
 function isAllowedConsoleChar(char: string) {
   return /^[A-Za-zÄÖÜäöüß0-9 _./:;,@#%+*=\-()[\]{}"'!?<>|&$~]$/.test(char);
-}
-
-function hasRole(actual: string, required: 'VIEWER' | 'EDITOR' | 'ADMIN') {
-  const order = ['NONE', 'VIEWER', 'EDITOR', 'ADMIN'];
-  return order.indexOf(actual || 'NONE') >= order.indexOf(required);
-}
-
-function normalizeWebRole(value: unknown) {
-  const role = String(value || '').trim().toUpperCase();
-  return ['NONE', 'VIEWER', 'EDITOR', 'ADMIN'].includes(role) ? role : 'EDITOR';
 }
 
 async function createHecateSessionToken(playerId: string, sessionVersion: number, expiresAt: number) {

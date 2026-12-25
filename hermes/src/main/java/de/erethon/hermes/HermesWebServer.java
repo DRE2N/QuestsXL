@@ -899,7 +899,8 @@ public class HermesWebServer {
         }
         HermesWebUser user = effectiveUser(plugin.getRoleService().getWebUser(playerId.get()).join());
         if (!hasRole(user.role(), requiredRole)) {
-            sendJson(exchange, 403, Map.of("error", "Missing Hermes web role"));
+            sendJson(exchange, 403, Map.of("error", user.role() == HermesWebRole.NONE
+                    ? "Hermes is only for the team. An admin can give your account a role." : "Your Hermes role does not allow this."));
             return;
         }
         handler.handle(user);

@@ -24,14 +24,15 @@ public enum HermesWebRole {
         return this == ADMIN;
     }
 
+    /** Every player can have a web account, so one without a role must not get in. */
     public static HermesWebRole fromDatabase(String value) {
         if (value == null || value.isBlank()) {
-            return EDITOR;
+            return NONE;
         }
         try {
             return HermesWebRole.valueOf(value.trim().toUpperCase());
         } catch (IllegalArgumentException ignored) {
-            return EDITOR;
+            return NONE;
         }
     }
 }
