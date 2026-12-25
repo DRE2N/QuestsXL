@@ -10,6 +10,7 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import de.erethon.hecate.Hecate;
 import de.erethon.hecate.web.WebAccountService;
+import de.erethon.papyrus.telemetry.Telemetry;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.livingworld.incident.IncidentManager;
 import de.erethon.questsxl.location.NamedLocation;
@@ -379,7 +380,11 @@ public class HermesWebServer {
         if (path.equals("/api/content/batch/publish")) {
             requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
                 JsonObject body = readJson(exchange);
-                sendJson(exchange, 200, contentService.publishBatch(batchItems(body)).join());
+                List<Map<String, String>> items = batchItems(body);
+                Map<String, Object> result = contentService.publishBatch(items).join();
+                // Some files of a batch can go live although others fail.
+                announce(user, items.stream().map(item -> item.get("path")).toList());
+                sendJson(exchange, 200, result);
             }));
             return;
         }
@@ -800,18 +805,33 @@ public class HermesWebServer {
             }));
             case "publish" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
                 JsonObject body = readJson(exchange);
-                sendJson(exchange, 200, contentService.publish(type, requiredString(body, "path"), stringValue(body, "yaml")).join());
+                String itemPath = requiredString(body, "path");
+                Map<String, Object> result = contentService.publish(type, itemPath, stringValue(body, "yaml")).join();
+                announce(user, List.of(itemPath));
+                sendJson(exchange, 200, result);
             }));
             case "delete" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
                 JsonObject body = readJson(exchange);
-                sendJson(exchange, 200, contentService.delete(type, requiredString(body, "path")).join());
+                String itemPath = requiredString(body, "path");
+                Map<String, Object> result = contentService.delete(type, itemPath).join();
+                announce(user, List.of(itemPath));
+                sendJson(exchange, 200, result);
             }));
             case "move" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
                 JsonObject body = readJson(exchange);
-                sendJson(exchange, 200, contentService.move(type, requiredString(body, "path"), requiredString(body, "nextPath")).join());
+                String itemPath = requiredString(body, "path");
+                String nextPath = requiredString(body, "nextPath");
+                Map<String, Object> result = contentService.move(type, itemPath, nextPath).join();
+                announce(user, List.of(itemPath, nextPath));
+                sendJson(exchange, 200, result);
             }));
             default -> sendJson(exchange, 404, Map.of("error", "Not found"));
         }
+    }
+
+    /** Lets the collection of balancing data know that content may have changed. It compares the files itself. */
+    private static void announce(HermesWebUser user, List<String> paths) {
+        Telemetry.contentPublished(user.playerName() == null ? "Hermes" : user.playerName(), paths);
     }
 
     private void handleReviewApi(HttpExchange exchange, String relative) throws IOException {
@@ -825,7 +845,10 @@ public class HermesWebServer {
             }));
             case "/approve" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
                 JsonObject body = readJson(exchange);
-                sendJson(exchange, 200, reviewService.approve(user, requiredString(body, "id")).join());
+                String id = requiredString(body, "id");
+                Map<String, Object> result = reviewService.approve(user, id).join();
+                announce(user, List.of(id));
+                sendJson(exchange, 200, result);
             }));
             case "/reject" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
                 JsonObject body = readJson(exchange);

@@ -1,6 +1,7 @@
 package de.erethon.hermes;
 
 import org.bukkit.Bukkit;
+import de.erethon.papyrus.telemetry.Telemetry;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.livingworld.QEvent;
 import net.kyori.adventure.text.Component;
@@ -165,17 +166,20 @@ final class HermesCommand implements TabExecutor {
             return;
         }
         sender.sendMessage("Publishing " + files.size() + " file(s), results follow in the server log");
-        content.publishFiles(files).thenAccept(outcomes -> outcomes.forEach((file, outcome) -> {
-            String path = paths.get(file);
-            report(sender, (outcome.published() ? "Published " : "Failed ") + path);
-            outcome.errors().forEach(error -> report(sender, "  " + error.get("title") + ": " + error.get("message")));
-            if (!outcome.published()) return;
-            try {
-                checkout.discard(path);
-            } catch (IOException e) {
-                report(sender, "  Could not remove the copy: " + e.getMessage());
-            }
-        }));
+        content.publishFiles(files).thenAccept(outcomes -> {
+            Telemetry.contentPublished(sender.getName(), List.copyOf(paths.values()));
+            outcomes.forEach((file, outcome) -> {
+                String path = paths.get(file);
+                report(sender, (outcome.published() ? "Published " : "Failed ") + path);
+                outcome.errors().forEach(error -> report(sender, "  " + error.get("title") + ": " + error.get("message")));
+                if (!outcome.published()) return;
+                try {
+                    checkout.discard(path);
+                } catch (IOException e) {
+                    report(sender, "  Could not remove the copy: " + e.getMessage());
+                }
+            });
+        });
     }
 
     /** A remote console is gone by the time the files are published, so the log gets everything as well. */

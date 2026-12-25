@@ -33,6 +33,22 @@ class HermesBalanceServiceTest {
     }
 
     @Test
+    void countsTheCooldownOfSkillsInSeconds() throws Exception {
+        List<Map<String, Object>> rows = service.extractForTest(schema("Spellbook", "spell", "spellbook"),
+                "spellbookSpells", "warrior/Test.yml", """
+                        cooldown: 4
+                        coefficients:
+                          players:
+                            damage:
+                              minecraft:advantage_physical: 1.5
+                        """);
+
+        Map<String, Object> damage = rows.stream().filter(row -> derived(row).containsKey("perSecond")).findFirst().orElseThrow();
+        assertEquals(((Number) derived(damage).get("output")).doubleValue() / 4, ((Number) derived(damage).get("perSecond")).doubleValue(), 1e-9);
+        assertEquals("seconds", rows.stream().filter(row -> "cooldown".equals(row.get("field"))).findFirst().orElseThrow().get("unit"));
+    }
+
+    @Test
     void extractsStaticLeveledAndEncodedAetherValues() throws Exception {
         List<Map<String, Object>> rows = service.extractForTest(schema("Aether", "mob", "aether"),
                 "aetherMobs", "bandits/Test.yml", """

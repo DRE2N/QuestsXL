@@ -413,8 +413,9 @@ public final class HermesBalanceService {
         Map<String, Double> cooldowns = new HashMap<>();
         for (Map<String, Object> row : rows) {
             if (String.valueOf(row.get("field")).toLowerCase(Locale.ROOT).endsWith("cooldown")) {
+                double cooldown = number(row.get("value"), 0);
                 cooldowns.put(key(String.valueOf(row.get("type")), String.valueOf(row.get("path"))),
-                        number(row.get("value"), 0));
+                        "seconds".equals(row.get("unit")) ? cooldown : cooldown / 20.0);
             }
         }
         for (Map<String, Object> row : rows) {
@@ -432,7 +433,7 @@ public final class HermesBalanceService {
                 double cooldown = cooldowns.getOrDefault(key(String.valueOf(row.get("type")),
                         String.valueOf(row.get("path"))), 0.0);
                 if (cooldown > 0 && (metric.contains("damage") || metric.contains("heal"))) {
-                    derived.put("perSecond", output / (cooldown / 20.0));
+                    derived.put("perSecond", output / cooldown);
                 }
             } else if (attribute.contains("max_health") || String.valueOf(row.get("field")).contains("max_health")) {
                 derived.put("durability", value);
@@ -585,7 +586,8 @@ public final class HermesBalanceService {
         result.put("field", field);
         result.put("label", label);
         result.put("category", category);
-        result.put("unit", unit);
+        // Skills count their cooldown in seconds, everything else in ticks.
+        result.put("unit", kind.equals("spell") && field.equals("cooldown") ? "seconds" : unit);
         result.put("value", value);
         result.put("editable", editable);
         if (editable) {

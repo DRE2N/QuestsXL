@@ -9,7 +9,7 @@
       "extractors": ["spellbook"],
       "dimensions": ["players", "entities"],
       "parameters": {
-        "cooldown": {"label": "Cooldown", "category": "cadence", "unit": "ticks", "precision": 0, "min": 0},
+        "cooldown": {"label": "Cooldown", "category": "cadence", "unit": "seconds", "precision": 0, "min": 0},
         "duration": {"label": "Duration", "category": "duration", "unit": "ticks", "precision": 0, "min": 0},
         "range": {"label": "Range", "category": "range", "unit": "blocks", "precision": 1, "min": 0},
         "energy": {"label": "Energy", "category": "resource", "unit": "points", "precision": 0, "min": 0},
@@ -19,7 +19,7 @@
       },
       "formulas": [
         {"id": "coefficientOutput", "expression": "casterAttribute * coefficient", "requires": ["casterAttribute", "coefficient"]},
-        {"id": "cooldownOutput", "expression": "coefficientOutput / (cooldownTicks / 20)", "requires": ["coefficientOutput", "cooldownTicks"]}
+        {"id": "cooldownOutput", "expression": "coefficientOutput / cooldownSeconds", "requires": ["coefficientOutput", "cooldownSeconds"]}
       ]
     },
     {

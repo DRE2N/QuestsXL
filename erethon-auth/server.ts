@@ -7,7 +7,8 @@ const sql = new SQL({adapter:'postgres', hostname:db.hostname, port:Number(db.po
 const hosts = (process.env.AUTH_HOSTS || 'erethon.de,erethon.net').split(',')
 const cookie = '__Host-erethon'
 const sessionDays = 30
-// The docs are internal, so they want a login from today.
+// Pages for the team want a login from today.
+const internal = ['/docs', '/argus']
 const docsMillis = 12 * 3600 * 1000
 
 type Session = {id:string, name:string, docs:boolean, created:Date}
@@ -40,7 +41,7 @@ async function readSession(req:Request): Promise<Session | null> {
 }
 
 const isFresh = (session:Session) => session.created.getTime() > Date.now() - docsMillis
-const isDocs = (path:string) => path === '/docs' || path.startsWith('/docs/')
+const isInternal = (path:string) => internal.some(page => path === page || path.startsWith(page + '/'))
 
 /** Only pages of this site, everything else could lead anywhere. */
 function destination(value:string|null) {
@@ -67,7 +68,7 @@ const texts = {
     here:(name:string) => `You are logged in as ${name}`, go:'Continue', logout:'Log out',
     badCode:'This code is wrong or no longer valid. Type /web again to get a new one.',
     badPassword:'Wrong name or password, or this account is not on the team.',
-    wait:'Too many attempts. Please try again in a minute.', docs:'Your account has no access to the internal docs.'
+    wait:'Too many attempts. Please try again in a minute.', docs:'Your account has no access to this page. It is only for the team.'
   },
   de: {
     title:'Anmelden', how:'Geh auf den Minecraft-Server und gib <code>/web</code> ein. Klick auf den Link im Chat oder gib den Code hier ein.',
@@ -77,7 +78,7 @@ const texts = {
     here:(name:string) => `Du bist als ${name} angemeldet`, go:'Weiter', logout:'Abmelden',
     badCode:'Dieser Code ist falsch oder nicht mehr gültig. Gib noch einmal /web ein, um einen neuen zu bekommen.',
     badPassword:'Name oder Passwort ist falsch, oder dieser Account gehört nicht zum Team.',
-    wait:'Zu viele Versuche. Bitte versuch es in einer Minute noch einmal.', docs:'Dein Account hat keinen Zugriff auf die internen Docs.'
+    wait:'Zu viele Versuche. Bitte versuch es in einer Minute noch einmal.', docs:'Dein Account hat keinen Zugriff auf diese Seite. Sie ist nur für das Team.'
   }
 }
 type Texts = typeof texts.en
@@ -191,8 +192,8 @@ export const server = Bun.serve({
       if (url.pathname === '/_auth/login' || url.pathname === '/_auth/logout') {
         const session = await readSession(req)
         if (!session) return loginPage(req, t, next)
-        if (isDocs(next) && !session.docs) return accountPage(req, t, session, next, t.docs, 403)
-        if (isDocs(next) && !isFresh(session)) return loginPage(req, t, next)
+        if (isInternal(next) && !session.docs) return accountPage(req, t, session, next, t.docs, 403)
+        if (isInternal(next) && !isFresh(session)) return loginPage(req, t, next)
         return accountPage(req, t, session, next)
       }
       return new Response(null, {status:404})

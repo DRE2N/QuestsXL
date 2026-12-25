@@ -10,7 +10,7 @@ Add one of the middlewares from player-auth.yaml to the ingress of the page and 
 
 ## Docs
 
-The middleware docs-auth protects /docs. It wants one of the roles VIEWER, AUTHOR, EDITOR or ADMIN and a login from the last 12 hours.
+The middleware docs-auth protects /docs and /argus, the pages listed as internal in server.ts. It wants one of the roles VIEWER, AUTHOR, EDITOR or ADMIN and a login from the last 12 hours.
 
 ## Setup
 
