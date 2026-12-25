@@ -95,7 +95,7 @@ function JobForm({ data, disabled, assets, onFieldChange }: FormProps) {
         {text('description', 'Description')}
         <div className="fieldRow">
           <NumberInput label="Highest level" min={1} value={Number(data.maxLevel || 100)} disabled={disabled} onChange={(value) => onFieldChange('maxLevel', Number(value || 1))} />
-          <AssetSelect label="Workbench" hint="The block players use to craft. Without one they craft at the places set up for this job." placeholder="No special block" choices={assetChoices(assets.materials)} value={data.block === 'minecraft:bedrock' ? '' : data.block} disabled={disabled} onChange={(value) => onFieldChange('block', value || undefined)} />
+          <AssetSelect label="Workbench" hint="Players of this job right-click this block to craft. Without one they craft anywhere with /craft." placeholder="No special block" choices={assetChoices(assets.materials)} value={data.block === 'minecraft:bedrock' ? '' : data.block} disabled={disabled} onChange={(value) => onFieldChange('block', value || undefined)} />
         </div>
       </Card>
       <Advanced>

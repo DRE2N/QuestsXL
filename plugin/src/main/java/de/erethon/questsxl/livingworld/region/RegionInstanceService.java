@@ -114,7 +114,12 @@ public class RegionInstanceService implements Listener {
             String currentTemplate = currentRegionInstance.get(player.getUniqueId());
 
             // Player entering region or proximity
-            if (!wasInRegion && !wasNearRegion && (isInRegion || isNearRegion)) {
+            if (!wasInRegion && isInRegion || !wasInRegion && !wasNearRegion && isNearRegion) {
+                // Never pull a player out of another instance, for example their apartment next door.
+                if (instanceManager.isInInstance(qPlayer)
+                        && (!isInRegion || instanceManager.getOccupiedInstance(qPlayer) != null)) {
+                    continue;
+                }
                 enterRegionInstance(qPlayer, region);
             }
             // Player leaving region and proximity

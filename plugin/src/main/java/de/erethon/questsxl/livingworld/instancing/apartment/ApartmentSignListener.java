@@ -96,10 +96,18 @@ public class ApartmentSignListener implements Listener {
 
         event.line(0, mm.deserialize("<green>[Apartment]"));
         event.line(1, mm.deserialize("<yellow>" + templateId));
-        event.line(2, mm.deserialize(" "));
-        event.line(3, mm.deserialize("<gold>" + price));
+        event.line(2, mm.deserialize("<gray>" + formatDuration(durationMinutes)));
+        event.line(3, mm.deserialize("<gold>" + (long) price));
 
         MessageUtil.sendMessage(event.getPlayer(), "&aCreated apartment sign for '&e" + templateId + "&a' ($" + price + " for " + durationMinutes + " minutes)");
+    }
+
+    /** The rent time in its largest full unit, short enough for a line on a sign. */
+    static String formatDuration(long minutes) {
+        if (minutes % 1440 == 0) {
+            return minutes / 1440 == 1 ? "1 Tag" : minutes / 1440 + " Tage";
+        }
+        return minutes % 60 == 0 ? minutes / 60 + " Std." : minutes + " Min.";
     }
 
     @EventHandler(ignoreCancelled = true)
