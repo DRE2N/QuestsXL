@@ -29,7 +29,7 @@ export function RespawnPointsWorkspace({ selectedPath, yaml, assets, disabled, o
   const errors = validateRespawns(rows);
   const update = (nextRows: RespawnRow[]) => onYamlChange(serializeRespawns(nextRows));
   return (
-    <ScrollArea h="calc(100vh - 54px)">
+    <ScrollArea h="calc(100dvh - var(--app-shell-header-height, 54px))">
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>

@@ -7,6 +7,7 @@ import { patchYaml } from '../../model/yamlPatch';
 import { Hint } from '../fields/FieldLabel';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 import { StructuredValueField } from '../fields/StructuredValueField';
+import { InsightsSummary } from '../insights/InsightsLink';
 import './editor.css';
 
 export type FieldChange = (field: string, value: unknown) => void;
@@ -22,7 +23,7 @@ export function EditorFrame({ title, path, yaml, disabled, error, sections, tabs
   const single = sections.length === 1;
   return (
     <div className="editorFrame">
-      <header><Title order={2}>{title}</Title>{path && path !== title && <small>{path}</small>}</header>
+      <header><Title order={2}>{title}</Title>{path && path !== title && <small>{path}</small>}<InsightsSummary /></header>
       <Tabs defaultValue="editor" keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="editor">Editor</Tabs.Tab>

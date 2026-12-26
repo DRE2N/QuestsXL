@@ -1,0 +1,237 @@
+package de.erethon.hermes;
+
+import java.util.Map;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * What the Insights pages ask the database of Argus. The values are $1 days, $2 version, $3 place, $4 whether the team
+ * counts and $5 the name of a single thing. For {@link #CHANGE} they are $1 the time of the change, $2 the days on each side,
+ * $3 place, $4 team, $5 the server and $6 the periods of what has changed itself.
+ */
+final class InsightQueries {
+
+    private static final Pattern PART = Pattern.compile("\\{(\\w+)(?::(\\w+))?(?::([^}]*))?}");
+
+    private static final Map<String, String> PARTS = Map.of(
+            "dealtBySkill", """
+                from insights.hits h where {where:h} and {skill:h} and h.attacker = 'player' and h.target_character is distinct from h.attacker_character""",
+            "counts", """
+                h.result in ('HIT', 'KILL')""",
+            "runs", """
+                runs as (select quest, character, started, stages from insights.quests where {where} and step = 'STARTED'),
+                steps as (select s.quest, s.character, s.started, s.time, s.step, s.stage, lead(s.time) over run as until, lead(s.step) over run as next
+                from insights.quests s join runs using (quest, character, started) window run as (partition by s.quest, s.character, s.started order by s.time, s.stage, s.step in ('COMPLETED', 'DROPPED')))""",
+            "paid", """
+                insights.payments where {where} and currency = 'herone'""",
+            "created", """
+                coalesce(sum(amount) filter (where amount > 0 and not transfer), 0)::float as created, coalesce(-sum(amount) filter (where amount < 0 and not transfer), 0)::float as removed""",
+            "own", """
+                own as (select * from jsonb_to_recordset($6::text::jsonb) as own(name text, since timestamptz, until timestamptz))""");
+
+    static final Map<String, String> LISTS = Map.ofEntries(
+            Map.entry("summary", sql("""
+                select
+                (select count(*) from insights.fights where {where})::int as fights,
+                (select count(distinct character) from insights.positions where {where})::int as characters,
+                (select coalesce(sum(seconds), 0) / 3600 from insights.positions where {where} and activity <> 'IDLE')::float as hours,
+                (select count(*) from insights.deaths where {where})::int as deaths,
+                (select count(distinct character) from insights.positions where time > now() - $1 * interval '1 day' and ($2::int is null or version = $2)
+                and ($3::text is null or context = $3) and tag is not null)::int as marked_characters""")),
+            Map.entry("skills", sql("""
+                with used as (
+                select spell, count(*) filter (where outcome = 'CAST') as casts, count(*) filter (where outcome not in ('CAST', 'RECAST')) as failed,
+                mode() within group (order by outcome) filter (where outcome not in ('CAST', 'RECAST')) as reason, count(distinct character) as characters
+                from insights.casts where {where} group by spell),
+                dealt as (
+                select coalesce(spell, source) as spell, sum(applied) as damage, count(*) as hits, count(distinct cast_id) as landed,
+                count(*) filter (where result = 'KILL') as kills, count(*) filter (where critical) as criticals
+                from insights.hits where {where} and attacker = 'player' and result in ('HIT', 'KILL')
+                and target_character is distinct from attacker_character group by 1),
+                healed as (select coalesce(spell, source) as spell, sum(applied) as healing from insights.heals
+                where {where} and healer_character is not null group by 1)
+                select spell, coalesce(casts, 0)::int as casts, coalesce(failed, 0)::int as failed, reason, coalesce(characters, 0)::int as characters,
+                coalesce(damage, 0)::float as damage, coalesce(hits, 0)::int as hits, coalesce(landed, 0)::int as landed, coalesce(kills, 0)::int as kills,
+                coalesce(criticals, 0)::int as criticals, coalesce(healing, 0)::float as healing
+                from used full join dealt using (spell) full join healed using (spell) order by damage desc nulls last limit 300""")),
+            Map.entry("disciplines", sql("""
+                with each as (
+                select b.discipline, f.character, count(*) as fights, sum(f.seconds) as seconds, sum(damage_dealt) as dealt, sum(damage_taken) as taken,
+                sum(healing_done) as healed, count(*) filter (where outcome in ('DIED', 'DOWNED')) as falls
+                from insights.fights f join insights.builds b on b.id = f.build
+                where {where:f} group by 1, 2 having sum(f.seconds) > 0)
+                select discipline, count(*)::int as characters, sum(fights)::int as fights, avg(dealt / seconds)::float as dealt, avg(taken / seconds)::float as taken,
+                avg(healed / seconds)::float as healed, (sum(falls) / sum(fights))::float as falls
+                from each group by 1 order by dealt desc""")),
+            Map.entry("enemies", sql("""
+                with fought as (
+                select target as name, count(*) filter (where result = 'KILL') as kills, 0 as deaths, 0::float as damage
+                from insights.hits where {where} and attacker = 'player' and target <> 'player' group by 1
+                union all select attacker, 0, 0, sum(applied) from insights.hits where {where} and target = 'player' and attacker <> 'player' group by 1
+                union all select killer, 0, count(*), 0 from insights.deaths where {where} and killer <> 'player' group by 1)
+                select name, sum(kills)::int as kills, sum(deaths)::int as deaths, coalesce(sum(damage), 0)::float as damage
+                from fought group by 1 order by deaths desc, damage desc limit 100""")),
+            Map.entry("presence", sql("""
+                select (floor(x / 16) * 16)::int as x, (floor(z / 16) * 16)::int as z, sum(seconds)::float as value
+                from insights.positions where {where} and context <> 'DUNGEON' and activity <> 'IDLE' group by 1, 2 order by value desc limit 20000""")),
+            Map.entry("deaths", sql("""
+                select (floor(x / 16) * 16)::int as x, (floor(z / 16) * 16)::int as z, count(*)::float as value
+                from insights.deaths where {where} and context <> 'DUNGEON' group by 1, 2 limit 20000""")),
+            Map.entry("duels", sql("""
+                with killed as (
+                select k.discipline as attacker, v.discipline as target, count(*) as kills from insights.deaths d
+                join insights.builds k on k.id = d.killer_build join insights.builds v on v.id = d.build
+                where {where:d} and d.killer_character <> d.character group by 1, 2),
+                dealt as (
+                select a.discipline as attacker, t.discipline as target, sum(h.applied) as damage, count(distinct (h.attacker_character, h.target_character)) as pairs
+                from insights.hits h join insights.builds a on a.id = h.attacker_build join insights.builds t on t.id = h.target_build
+                where {where:h} and {counts} and h.attacker_character <> h.target_character group by 1, 2)
+                select attacker, target, coalesce(kills, 0)::int as kills, coalesce(damage, 0)::float as damage, coalesce(pairs, 0)::int as pairs
+                from killed full join dealt using (attacker, target)""")),
+            Map.entry("hunts", sql("""
+                with met as (
+                select b.discipline, o.key as enemy, count(*) as fights, sum((o.value->>'dealt')::float) as dealt, sum((o.value->>'taken')::float) as taken, sum((o.value->>'kills')::int) as kills
+                from insights.fights f join insights.builds b on b.id = f.build cross join lateral jsonb_each(f.opponents) o
+                where {where:f} and o.key not like 'player:%' group by 1, 2),
+                lost as (
+                select b.discipline, d.killer as enemy, count(*) as deaths from insights.deaths d join insights.builds b on b.id = d.build
+                where {where:d} and d.killer <> 'player' group by 1, 2)
+                select discipline, enemy, fights::int, dealt, taken, kills::int, coalesce(deaths, 0)::int as deaths from met left join lost using (discipline, enemy)
+                order by fights desc limit 400""")),
+            Map.entry("quests", sql("""
+                with {runs}, ended as (
+                select quest, character, started, bool_or(step = 'COMPLETED') as completed, bool_or(step = 'DROPPED') as dropped, max(stage) as stage,
+                extract(epoch from max(time) filter (where step = 'COMPLETED') - started) as seconds
+                from steps group by 1, 2, 3)
+                select quest, count(*)::int as runs, count(distinct character)::int as characters, count(*) filter (where completed)::int as completed,
+                count(*) filter (where dropped)::int as dropped, (mode() within group (order by stage) filter (where not completed))::int as stage,
+                (percentile_cont(0.5) within group (order by seconds) filter (where completed))::float as seconds, (select max(stages) from runs where runs.quest = ended.quest)::int as stages
+                from ended group by 1 order by 2 desc limit 300""")),
+            Map.entry("events", sql("""
+                select event, count(*)::int as runs, count(*) filter (where outcome = 'COMPLETED')::int as completed, count(*) filter (where outcome = 'FAILED')::int as failed,
+                count(*) filter (where participants = 0)::int as ignored, avg(present)::float as present, avg(participants)::float as participants,
+                (percentile_cont(0.5) within group (order by seconds) filter (where outcome = 'COMPLETED'))::float as seconds,
+                (mode() within group (order by stage) filter (where outcome <> 'COMPLETED'))::int as stage, max(stages)::int as stages
+                from insights.events where {where} group by 1 order by 2 desc limit 300""")),
+            Map.entry("money", sql("""
+                select source, {created}, coalesce(sum(amount) filter (where amount > 0 and transfer), 0)::float as moved,
+                count(*) filter (where not transfer or amount > 0)::int as payments, count(distinct character)::int as characters from {paid} group by 1 order by created desc""")),
+            Map.entry("moneydays", sql("""
+                select to_char(time at time zone 'UTC', 'YYYY-MM-DD') as day, {created} from {paid} group by 1 order by 1""")),
+            Map.entry("moneylevels", sql("""
+                with earned as (select level / 5 * 5 as level, {created} from {paid} and character is not null group by 1),
+                played as (select level / 5 * 5 as level, sum(seconds) / 3600 as hours, count(distinct character) as characters from insights.positions where {where} and activity <> 'IDLE' group by 1)
+                select level, coalesce(created, 0) as created, coalesce(removed, 0) as removed, hours::float, characters::int from played left join earned using (level) where level is not null and hours > 0 order by 1""")),
+            Map.entry("traded", sql("""
+                select item, source, count(*)::int as trades, abs(sum(amount))::float as money, count(distinct character)::int as characters from {paid} and item is not null group by 1, 2 order by money desc limit 300""")));
+
+    static final Map<String, String> QUEST = Map.ofEntries(
+            Map.entry("stages", sql("""
+                with {runs}, visits as (select row_number() over () as id, * from steps where quest = $5 and step in ('STARTED', 'STAGE')),
+                played as (select v.id, sum(p.seconds) as seconds from visits v join insights.positions p on p.character = v.character and p.time >= v.time and p.time < coalesce(v.until, now())
+                where p.time > now() - $1 * interval '1 day' and p.activity <> 'IDLE' group by 1),
+                died as (select v.id, count(*) as deaths from visits v join insights.deaths d on d.character = v.character and d.time >= v.time and d.time < coalesce(v.until, now()) group by 1)
+                select stage::int, count(distinct (character, started))::int as reached, count(distinct (character, started)) filter (where next in ('STAGE', 'COMPLETED'))::int as passed,
+                count(*) filter (where next = 'DROPPED')::int as dropped, count(*) filter (where next is null and seconds >= {stuck})::int as stuck,
+                (percentile_cont(0.5) within group (order by coalesce(seconds, 0)) filter (where next in ('STAGE', 'COMPLETED')))::float as seconds, coalesce(sum(deaths), 0)::int as deaths
+                from visits left join played using (id) left join died using (id) group by 1 order by 1""")));
+
+    static final Map<String, String> SKILL = Map.ofEntries(
+            Map.entry("uses", sql("""
+                select c.outcome, count(*)::int as amount from insights.casts c where {where:c} and c.spell = $5 group by 1 order by 2 desc""")),
+            Map.entry("results", sql("""
+                select h.result, count(*)::int as amount {dealtBySkill} group by 1 order by 2 desc""")),
+            Map.entry("spread", sql("""
+                with each as (select sum(h.applied) as damage {dealtBySkill} and {counts} group by coalesce(h.cast_id::text, h.ctid::text || h.tableoid::text)),
+                ends as (select min(damage) as low, max(damage) as high from each)
+                select width_bucket(damage, low, high + 0.001, 16) as bar, count(*)::int as amount, min(low)::float as low, max(high)::float as high,
+                (select percentile_cont(0.5) within group (order by damage) from each)::float as middle
+                from each, ends where high > low group by 1 order by 1""")),
+            Map.entry("disciplines", sql("""
+                with used as (select b.discipline as name, count(*) as uses, count(distinct c.character) as characters from insights.casts c join insights.builds b on b.id = c.build
+                where {where:c} and c.spell = $5 and c.outcome = 'CAST' group by 1),
+                dealt as (select b.discipline as name, sum(h.applied) as damage, count(*) as hits, count(distinct h.cast_id) as landed
+                from insights.hits h join insights.builds b on b.id = h.attacker_build where {where:h} and {skill:h} and {counts}
+                and h.target_character is distinct from h.attacker_character group by 1)
+                select name, coalesce(uses, 0)::int as uses, coalesce(characters, 0)::int as characters, coalesce(damage, 0)::float as damage, coalesce(hits, 0)::int as hits, coalesce(landed, 0)::int as landed
+                from used full join dealt using (name)""")),
+            Map.entry("levels", sql("""
+                with used as (select c.level / 5 * 5 as level, count(*) as uses from insights.casts c where {where:c} and c.spell = $5 and c.outcome = 'CAST' group by 1),
+                dealt as (select h.attacker_level / 5 * 5 as level, sum(h.applied) as damage, count(*) as hits, count(distinct h.cast_id) as landed {dealtBySkill} and {counts} group by 1)
+                select level, coalesce(uses, 0)::int as uses, coalesce(damage, 0)::float as damage, coalesce(hits, 0)::int as hits, coalesce(landed, 0)::int as landed
+                from used full join dealt using (level)""")),
+            Map.entry("versions", sql("""
+                with used as (select c.version, count(*) as uses from insights.casts c where {where:c} and c.spell = $5 and c.outcome = 'CAST' group by 1),
+                dealt as (select h.version, sum(h.applied) as damage, count(*) as hits, count(distinct h.cast_id) as landed {dealtBySkill} and {counts} group by 1)
+                select version, coalesce(uses, 0)::int as uses, coalesce(damage, 0)::float as damage, coalesce(hits, 0)::int as hits, coalesce(landed, 0)::int as landed
+                from used full join dealt using (version)""")),
+            Map.entry("targets", sql("""
+                select coalesce(b.discipline, h.target) as name, h.target = 'player' as player, coalesce(sum(h.applied) filter (where {counts}), 0)::float as damage,
+                count(*) filter (where {counts})::int as hits, count(*) filter (where not {counts})::int as stopped, count(*) filter (where h.result = 'KILL')::int as kills
+                from insights.hits h left join insights.builds b on b.id = h.target_build where {where:h} and {skill:h} and h.attacker = 'player'
+                and h.target_character is distinct from h.attacker_character group by 1, 2 order by hits desc limit 100""")),
+            Map.entry("heals", sql("""
+                select h.target = 'player' as player, h.target_character is not distinct from h.healer_character as self, count(*)::int as amount, coalesce(sum(h.applied), 0)::float as healing,
+                coalesce(sum(h.amount - h.applied), 0)::float as wasted from insights.heals h where {where:h} and {skill:h} and h.healer_character is not null group by 1, 2""")),
+            Map.entry("effects", sql("""
+                select e.effect, count(*)::int as amount, avg(e.seconds)::float as seconds, mode() within group (order by e.ended) as ended
+                from insights.effects e where {where:e} and e.spell = $5 group by 1 order by 2 desc limit 30""")));
+
+    static final Map<String, String> CHANGE = Map.ofEntries(
+            Map.entry("skills", sql("""
+                with {own}, used as (select c.spell as name, {after:c}, count(*) as uses from insights.casts c {period:c:c.spell} and c.outcome = 'CAST' group by 1, 2),
+                dealt as (select coalesce(h.spell, h.source) as name, {after:h}, sum(h.applied) as damage, count(*) as hits, count(distinct h.cast_id) as landed
+                from insights.hits h {period:h:coalesce(h.spell, h.source)} and h.attacker = 'player' and {counts} and h.target_character is distinct from h.attacker_character group by 1, 2),
+                healed as (select coalesce(e.spell, e.source) as name, {after:e}, sum(e.applied) as healing from insights.heals e {period:e:coalesce(e.spell, e.source)} and e.healer_character is not null group by 1, 2)
+                select name, after, coalesce(uses, 0)::int as uses, coalesce(damage, 0)::float as damage, coalesce(hits, 0)::int as hits, coalesce(landed, 0)::int as landed, coalesce(healing, 0)::float as healing
+                from used full join dealt using (name, after) full join healed using (name, after)""")),
+            Map.entry("disciplines", sql("""
+                with {own}, each as (select b.discipline as name, {after:f}, f.character, count(*) as fights, sum(f.seconds) as seconds, sum(f.damage_dealt) as dealt,
+                count(*) filter (where f.outcome in ('DIED', 'DOWNED')) as falls
+                from insights.fights f join insights.builds b on b.id = f.build {period:f:b.discipline} group by 1, 2, 3 having sum(f.seconds) > 0)
+                select name, after, sum(fights)::int as fights, count(*)::int as characters, avg(dealt / seconds)::float as dealt, (sum(falls) / sum(fights))::float as falls from each group by 1, 2""")),
+            Map.entry("enemies", sql("""
+                with {own}, met as (select o.key as name, {after:f}, count(*) as fights, sum((o.value->>'taken')::float) as taken
+                from insights.fights f cross join lateral jsonb_each(f.opponents) o {period:f:o.key} and o.key not like 'player:%' group by 1, 2),
+                lost as (select d.killer as name, {after:d}, count(*) as deaths from insights.deaths d {period:d:d.killer} and d.killer <> 'player' group by 1, 2)
+                select name, after, fights::int, taken, coalesce(deaths, 0)::int as deaths from met left join lost using (name, after)""")),
+            Map.entry("quests", sql("""
+                with {own}, started as (select q.quest as name, {after:q}, q.character, q.started from insights.quests q {period:q:q.quest} and q.step = 'STARTED')
+                select name, after, count(*)::int as runs, count(*) filter (where exists (select from insights.quests done where done.step = 'COMPLETED'
+                and (done.quest, done.character, done.started) = (started.name, started.character, started.started)))::int as completed from started group by 1, 2""")),
+            Map.entry("events", sql("""
+                with {own} select e.event as name, {after:e}, count(*)::int as runs, count(*) filter (where e.outcome = 'COMPLETED')::int as completed, sum(e.present)::int as present, sum(e.participants)::int as participants
+                from insights.events e {period:e:e.event or starts_with(e.event, own.name || '_')} group by 1, 2""")),
+            Map.entry("money", sql("""
+                with {own} select p.source as name, {after:p}, coalesce(sum(p.amount) filter (where p.amount > 0), 0)::float as created, coalesce(-sum(p.amount) filter (where p.amount < 0), 0)::float as removed
+                from insights.payments p {period:p:null} and p.currency = 'herone' and not p.transfer group by 1, 2""")));
+
+    private InsightQueries() {
+    }
+
+    /** Fills in the parts that several queries share. */
+    private static String sql(String text) {
+        String filled = PART.matcher(text).replaceAll(match -> Matcher.quoteReplacement(part(match.group(1), match.group(2), match.group(3))));
+        return filled.equals(text) ? text : sql(filled);
+    }
+
+    private static String part(String name, String table, String value) {
+        String of = table == null ? "" : table + ".";
+        return switch (name) {
+            case "where" -> "TIME > now() - $1 * interval '1 day' and ($2::int is null or VERSION = $2) and ($3::text is null or CONTEXT = $3) and ($4 or TAG is null)"
+                    .replace("TIME", of + "time").replace("VERSION", of + "version").replace("CONTEXT", of + "context").replace("TAG", of + "tag");
+            // Attacks without a skill of their own only have a source.
+            case "skill" -> "(" + of + "spell = $5 or " + of + "spell is null and " + of + "source = $5)";
+            case "after" -> of + "time >= $1::timestamptz as after";
+            case "period" -> "left join own on own.name = " + value + " where " + of + "time >= coalesce(own.since, $1::timestamptz - $2 * interval '1 day') and " + of
+                    + "time < coalesce(own.until, $1::timestamptz + $2 * interval '1 day') and ($3::text is null or " + of + "context = $3) and ($4 or " + of
+                    + "tag is null) and " + of + "server = $5";
+            case "stuck" -> "1200";
+            default -> {
+                String part = PARTS.get(name);
+                if (part == null) throw new IllegalStateException("Unknown part " + name);
+                yield part;
+            }
+        };
+    }
+}

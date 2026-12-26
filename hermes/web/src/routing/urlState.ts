@@ -8,7 +8,7 @@ export function readRouteFromUrl() {
   };
 }
 
-export function writeRouteToUrl(type: string, path: string, replace = false, view = '') {
+export function writeRouteToUrl(type: string, path: string, replace = false, view = '', hash = '') {
   if (typeof window === 'undefined') return;
   const url = new URL(window.location.href);
   if (view) url.searchParams.set('view', view);
@@ -17,6 +17,7 @@ export function writeRouteToUrl(type: string, path: string, replace = false, vie
   else url.searchParams.delete('type');
   if (path) url.searchParams.set('path', path);
   else url.searchParams.delete('path');
+  url.hash = hash;
   const next = `${url.pathname}${url.search}${url.hash}`;
   const current = `${window.location.pathname}${window.location.search}${window.location.hash}`;
   if (next === current) return;

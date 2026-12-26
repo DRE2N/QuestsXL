@@ -1,4 +1,4 @@
-.mapUpdateLayout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; height: calc(100vh - 54px); }
+.mapUpdateLayout { display: grid; grid-template-columns: minmax(0, 1fr) 340px; height: calc(100dvh - var(--app-shell-header-height, 54px)); }
 .mapUpdatePanel { display: flex; flex-direction: column; min-height: 0; border-left: 1px solid var(--mantine-color-dark-5); background: var(--mantine-color-dark-7); }
 .mapUpdateScroll { flex: 1; min-height: 0; padding: 16px 20px 24px; overflow-y: auto; }
 .mapUpdatePanel > footer { padding: 14px 20px; border-top: 1px solid var(--mantine-color-dark-5); }
@@ -21,7 +21,7 @@
 .regionName.selected { font-weight: 600; color: #fff; }
 .regionChosen { margin-top: 10px; }
 
-.mapUpdateWaiting { display: grid; place-content: center; justify-items: center; gap: 12px; min-height: calc(100vh - 54px); padding: 24px; text-align: center; }
+.mapUpdateWaiting { display: grid; place-content: center; justify-items: center; gap: 12px; min-height: calc(100dvh - var(--app-shell-header-height, 54px)); padding: 24px; text-align: center; }
 .mapUpdateWaiting span { color: var(--mantine-color-dark-2); font-size: 14px; }
 .mapUpdateWaiting pre { max-width: 70ch; margin: 0; color: var(--mantine-color-dark-1); font-size: 13px; text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; }
 .mapNoteText { color: var(--mantine-color-dark-1); overflow-wrap: anywhere; }

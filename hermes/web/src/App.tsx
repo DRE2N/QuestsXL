@@ -56,6 +56,8 @@ import { GRAPH_TYPES } from './components/workspaces';
 import { MapUpdatesPage } from './components/mapUpdates/MapUpdatesPage';
 import { ServerControlPage } from './components/server/ServerControlPage';
 import { NamedLocationsWorkspace } from './components/locations/NamedLocationsWorkspace';
+import { InsightsPage } from './components/insights/InsightsPage';
+import { InsightsContext } from './components/insights/InsightsLink';
 import { BalanceWorkspace } from './components/balance/BalanceWorkspace';
 import { ReviewQueueModal, type ReviewQueue } from './components/review/ReviewQueueModal';
 import { VisualWorkspace } from './components/qxl/VisualWorkspace';
@@ -130,11 +132,11 @@ const scopedMessages = (messages: CheckMessage[], type: string, path: string) =>
   location: message.location && message.location !== 'draft' ? message.location : path
 }));
 
-type View = 'dashboard' | 'content' | 'locations' | 'balance' | 'maps' | 'server';
-const PAGES: Array<[View, string]> = [['dashboard', 'Overview'], ['content', 'Content'], ['locations', 'Locations'], ['balance', 'Balance'], ['maps', 'Map updates'], ['server', 'Server']];
+type View = 'dashboard' | 'content' | 'locations' | 'balance' | 'insights' | 'maps' | 'server';
+const PAGES: Array<[View, string]> = [['dashboard', 'Overview'], ['content', 'Content'], ['locations', 'Locations'], ['balance', 'Balance'], ['insights', 'Insights'], ['maps', 'Map updates'], ['server', 'Server']];
 
 function viewOf({ view, type, path }: { view: string; type: string; path: string }): View {
-  if (view === 'server' || view === 'locations' || view === 'balance' || view === 'maps') return view;
+  if (view === 'server' || view === 'locations' || view === 'balance' || view === 'insights' || view === 'maps') return view;
   return type || path ? 'content' : 'dashboard';
 }
 
@@ -182,6 +184,12 @@ export default function App() {
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
   const assets = useMemo(() => withNames(loadedAssets, index), [loadedAssets, index]);
   const contentNavigation = useRef(0);
+  const topNav = useRef<HTMLElement>(null);
+  // On a phone the pages do not fit next to each other.
+  useEffect(() => {
+    const nav = topNav.current, here = nav?.querySelector<HTMLElement>('[aria-current]');
+    if (nav && here) nav.scrollLeft = here.offsetLeft - nav.offsetLeft - (nav.clientWidth - here.offsetWidth) / 2;
+  }, [view, Boolean(me)]);
   const daedalusUploadInput = useRef<HTMLInputElement | null>(null);
   const canEdit = me?.role === 'EDITOR' || me?.role === 'ADMIN';
   const isAuthor = me?.role === 'AUTHOR';
@@ -920,6 +928,7 @@ export default function App() {
     setContentLoading(true);
     setItems([]);
     setView('content');
+    setMobilePane('files');
     setSelectedPath('');
     setSelectedType(type);
     setSelection({ kind: 'root' });
@@ -938,8 +947,16 @@ export default function App() {
     writeRouteToUrl('', '', false, page === 'dashboard' ? '' : page);
   };
 
+  const openInsights = (hash: string) => {
+    setView('insights');
+    setSelectedPath('');
+    setSelection({ kind: 'root' });
+    writeRouteToUrl('', '', false, 'insights', hash);
+  };
+
   /** Opens a file from any page. */
   const openFile = async (type: string, path: string) => {
+    setMobilePane('editor');
     try {
       if (view === 'content') {
         await openItem(type, path);
@@ -998,6 +1015,7 @@ export default function App() {
   return (
     <MantineProvider theme={theme} forceColorScheme="dark">
       <InGameProvider active={canEdit || isAuthor} canTeleport={canEdit} origin={view === 'content' && editableVisual ? doc.metadata.startLocation : undefined} notify={showToast}>
+      <InsightsContext.Provider value={{ type: selectedType, path: selectedPath, open: openInsights }}>
       <AppShell
         header={{ height: { base: view === 'content' ? 100 : 54, md: 54 } }}
         navbar={view === 'content' ? { width: 280, breakpoint: 'md', collapsed: { mobile: mobilePane !== 'files' } } : undefined}
@@ -1005,22 +1023,24 @@ export default function App() {
         padding={0}
       >
         <AppShell.Header className="topbar">
-          <Group h="100%" px="md" gap={0} justify="space-between">
-            <Group gap="md" h={53} wrap="nowrap">
+          <Group h="100%" px="md" gap={0} justify="space-between" className="headerBar">
+            <Group gap="md" h={53} wrap="nowrap" className="headerNav">
               <button type="button" className="brandButton" aria-label="Erethon overview" onClick={() => openPage('dashboard')}>
                 <img src="https://erethon.de/favicon_32.png" alt="" className="brandIcon" />
                 <span>Erethon</span>
               </button>
-              <nav className="topNav" aria-label="Main">
+              <nav className="topNav" aria-label="Main" ref={topNav}>
                 {PAGES.map(([id, label]) => (
                   <button key={id} type="button" className="topNavLink" aria-current={view === id ? 'page' : undefined} onClick={() => { if (view === id) return; if (id === 'content') void openContentType(selectedType); else openPage(id); }}>{label}</button>
                 ))}
               </nav>
             </Group>
-            <Button className="searchButton" size="xs" variant="default" leftSection={<IconSearch size={14} />} rightSection={<Kbd size="xs">Ctrl K</Kbd>} onClick={() => setQuickOpen(true)}>Search</Button>
+            <Button className="searchButton" size="xs" variant="default" leftSection={<IconSearch size={14} />} rightSection={<Kbd size="xs">Ctrl K</Kbd>} visibleFrom="xl" onClick={() => setQuickOpen(true)}>Search</Button>
+            <ActionIcon className="searchButton" size="lg" variant="default" hiddenFrom="xl" aria-label="Search" title="Search (Ctrl+K)" onClick={() => setQuickOpen(true)}><IconSearch size={16} /></ActionIcon>
             {view === 'content' && <Group gap={6} wrap="nowrap" className="headerActions">
-              <Button size="xs" hiddenFrom="md" variant={mobilePane === 'files' ? 'light' : 'subtle'} onClick={() => setMobilePane(mobilePane === 'files' ? 'editor' : 'files')}>Files</Button>
-              {!structuredContent && <Button size="xs" hiddenFrom="md" variant={mobilePane === 'inspector' ? 'light' : 'subtle'} onClick={() => setMobilePane(mobilePane === 'inspector' ? 'editor' : 'inspector')}>Edit</Button>}
+              <Button size="xs" hiddenFrom="md" variant={mobilePane === 'files' ? 'light' : 'subtle'} onClick={() => setMobilePane('files')}>Files</Button>
+              <Button size="xs" hiddenFrom="md" variant={mobilePane === 'editor' ? 'light' : 'subtle'} onClick={() => setMobilePane('editor')}>Editor</Button>
+              {!structuredContent && <Button size="xs" hiddenFrom="md" variant={mobilePane === 'inspector' ? 'light' : 'subtle'} onClick={() => setMobilePane('inspector')}>Details</Button>}
               {doc.parseError ? <Badge color="red">YAML error</Badge> : currentBuffer && bufferState(currentBuffer) !== 'clean' && <Badge color={STATE_COLORS[bufferState(currentBuffer)]}>{STATE_LABELS[bufferState(currentBuffer)]}</Badge>}
               {showGitButton && <Button size="xs" variant="subtle" onClick={() => { setGitOpen(true); void loadGitStatus(); }}>Git{gitStatus?.dirtyFiles?.length ? ` (${gitStatus.dirtyFiles.length})` : ''}</Button>}
               {(canEdit || isAuthor) && <Button size="xs" variant="subtle" onClick={() => setReviewOpen(true)}>{canEdit ? `Review${pendingReviews ? ` (${pendingReviews})` : ''}` : 'Submissions'}</Button>}
@@ -1028,7 +1048,7 @@ export default function App() {
                 <Tooltip label="Undo (Ctrl+Z)"><ActionIcon variant="subtle" size="lg" aria-label="Undo" disabled={!history.canUndo(historyKey)} onClick={() => travel('undo')}><IconArrowBackUp size={18} /></ActionIcon></Tooltip>
                 <Tooltip label="Redo (Ctrl+Shift+Z)"><ActionIcon variant="subtle" size="lg" aria-label="Redo" disabled={!history.canRedo(historyKey)} onClick={() => travel('redo')}><IconArrowForwardUp size={18} /></ActionIcon></Tooltip>
               </>}
-              <Tooltip label="Keyboard shortcuts (?)"><ActionIcon variant="subtle" size="lg" aria-label="Keyboard shortcuts" onClick={() => setShortcutsOpen(true)}><IconKeyboard size={18} /></ActionIcon></Tooltip>
+              <Tooltip label="Keyboard shortcuts (?)"><ActionIcon variant="subtle" size="lg" aria-label="Keyboard shortcuts" visibleFrom="xl" onClick={() => setShortcutsOpen(true)}><IconKeyboard size={18} /></ActionIcon></Tooltip>
               <Button size="xs" variant="subtle" onClick={validate}>Validate</Button>
               <Button size="xs" variant="light" disabled={!canEdit || isDaedalus || unsavedBuffers.length === 0} loading={saving} onClick={() => void saveDraft()}>{unsavedBuffers.length > 1 ? `Save ${unsavedBuffers.length} drafts` : 'Save draft'}</Button>
               {isAuthor ? <Button size="xs" disabled={!canAuthorType || !selectedPath} onClick={() => void submitForReview()}>Submit for review</Button> :
@@ -1072,6 +1092,8 @@ export default function App() {
             ? <MapUpdatesPage role={me.role} onOpenServer={() => openPage('server')} notify={showToast} />
             : view === 'locations'
             ? <NamedLocationsWorkspace canEdit={canEdit} worlds={assets.worlds} />
+            : view === 'insights'
+            ? <InsightsPage index={index} onOpenFile={(type, path) => void openFile(type, path)} />
             : view === 'balance'
             ? <BalanceWorkspace canEdit={canEdit} contentAccess={{ load: loadSecondaryContent, update: updateSecondaryContent }} overlays={changedBuffers.map(({ type, path, yaml, baseYaml }) => ({ type, path, yaml, baseYaml }))} />
             : view === 'dashboard'
@@ -1092,7 +1114,7 @@ export default function App() {
                   </Box>
                 )}
                 <VisualWorkspace selectedType={selectedType} selectedPath={selectedPath} selectedItem={selectedItem} yaml={yaml} baseYaml={baseYaml} catalog={catalog} assets={assets} disabled={!canEdit}
-                  graph={{ doc, contentId, selection, issues, sourceJump, onSelect: (next) => { setSelection(next); setAsideTab('edit'); }, onMutate: mutateDoc, notify: showToast,
+                  graph={{ doc, contentId, selection, issues, sourceJump, onSelect: (next) => { setSelection(next); setAsideTab('edit'); if (next.kind !== 'root') setMobilePane('inspector'); }, onMutate: mutateDoc, notify: showToast,
                     changed: Boolean(currentBuffer && (isChanged(currentBuffer) || currentBuffer.isNew)), onPublish: async () => Boolean(currentBuffer) && publishBuffers([currentBuffer!]) }}
                   contentAccess={{ load: loadSecondaryContent, update: updateSecondaryContent, create: canEdit ? (type, path, content) => putBuffer(newBuffer(type, path, content)) : undefined }} files={listedItems} onYamlChange={updateCurrentYaml} onRefreshItems={() => refreshItems(selectedType)} onOpenPath={(path) => openItem(selectedType, path)}
                   onChecks={(checks) => { setMessages(checks.length > 0 ? checks : [{ title: 'Operation completed', message: 'No validation messages were reported.', location: selectedPath, severity: 'info' }]); if (checks.length > 0) setAsideTab('problems'); }} />
@@ -1198,6 +1220,7 @@ export default function App() {
           />
         )}
       </AppShell>
+      </InsightsContext.Provider>
       </InGameProvider>
     </MantineProvider>
   );

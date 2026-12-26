@@ -11,6 +11,7 @@ import {
   Paper,
   ScrollArea,
   Select,
+  SimpleGrid,
   Stack,
   Table,
   Text, Title,
@@ -19,6 +20,7 @@ import {
 import { IconCalculator, IconRefresh, IconScale, IconTransform } from '@tabler/icons-react';
 import { parseDocument } from 'yaml';
 import { api } from '../../api/client';
+import { InsightsLink } from '../insights/InsightsLink';
 import type { BalanceCatalog, BalanceEdit, BalanceRow, BalanceSnapshot } from '../../api/types';
 
 type ContentAccess = {
@@ -209,7 +211,7 @@ export function BalanceWorkspace({ canEdit, contentAccess, overlays }: {
       ))}
 
       <Paper p="md" withBorder mb="md">
-        <Group align="end" grow>
+        <SimpleGrid cols={{ base: 2, md: 4, xl: 7 }} spacing="md">
           <Select label="Profile" value={profile} data={(catalog?.profiles || []).map((item) => ({ value: item.id, label: item.label }))}
                   onChange={(value) => setProfile(value || '')} />
           <TextInput label="Search" placeholder="File or content ID…" value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
@@ -218,7 +220,7 @@ export function BalanceWorkspace({ canEdit, contentAccess, overlays }: {
           <Select label="Target" clearable value={side} data={[{ value: 'players', label: 'PvP / players' }, { value: 'entities', label: 'PvE / mobs' }]} onChange={(value) => setSide(value || '')} />
           <Select label="Level" clearable value={level} data={levels} onChange={(value) => setLevel(value || '')} />
           <Select label="Model" clearable value={modeled} data={[{ value: 'modeled', label: 'Modeled' }, { value: 'unmodeled', label: 'Unmodeled' }]} onChange={(value) => setModeled(value || '')} />
-        </Group>
+        </SimpleGrid>
       </Paper>
 
       <Paper p="sm" withBorder mb="md">
@@ -235,8 +237,8 @@ export function BalanceWorkspace({ canEdit, contentAccess, overlays }: {
       </Paper>
 
       <Paper withBorder>
-        <ScrollArea h="calc(100vh - 325px)">
-          <Table striped highlightOnHover stickyHeader>
+        <ScrollArea h="calc(100dvh - var(--app-shell-header-height, 54px) - 271px)">
+          <Table striped highlightOnHover stickyHeader miw={900}>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>
@@ -266,7 +268,7 @@ export function BalanceWorkspace({ canEdit, contentAccess, overlays }: {
                     }} /></Table.Td>
                     <Table.Td>
                       <Text size="sm" fw={600}>{row.path}</Text>
-                      <Group gap={4}><Badge size="xs" variant="outline">{row.plugin}</Badge><Badge size="xs" variant="light">{row.kind}</Badge><Text size="xs" c="dimmed">{row.group}</Text></Group>
+                      <Group gap={4}><Badge size="xs" variant="outline">{row.plugin}</Badge><Badge size="xs" variant="light">{row.kind}</Badge><Text size="xs" c="dimmed">{row.group}</Text><InsightsLink type={row.type} path={row.path} /></Group>
                     </Table.Td>
                     <Table.Td>
                       <Text size="sm">{row.label}</Text>

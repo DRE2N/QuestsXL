@@ -1,4 +1,4 @@
-.mapView { display: flex; flex-direction: column; gap: 10px; height: calc(100vh - 165px); padding-bottom: 14px; }
+.mapView { display: flex; flex-direction: column; gap: 10px; height: calc(100dvh - var(--app-shell-header-height, 54px) - 111px); padding-bottom: 14px; }
 .mapTools { display: flex; align-items: center; gap: 14px; min-height: 30px; }
 .mapSpace { flex: 1; }
 .mapEmpty { max-width: 460px; padding: 60px 0; color: var(--mantine-color-dark-1); }

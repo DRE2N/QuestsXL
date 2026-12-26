@@ -27,7 +27,7 @@ export function SidePanel({ tab, onTab, edit, problems, checked, connections }: 
 }
 
 function Scroll({ children }: { children: ReactNode }) {
-  return <ScrollArea h="calc(100vh - 98px)" type="auto">{children}</ScrollArea>;
+  return <ScrollArea h="calc(100dvh - var(--app-shell-header-height, 54px) - 44px)" type="auto">{children}</ScrollArea>;
 }
 
 const SEVERITY_ORDER = { error: 0, warning: 1, info: 2 };

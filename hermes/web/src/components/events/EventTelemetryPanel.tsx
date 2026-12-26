@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Badge, Group, Paper, SegmentedControl, Table, Text, TextInput, Title } from '@mantine/core';
 import { api } from '../../api/client';
+import { InsightsLink } from '../insights/InsightsLink';
 
 type TelemetryRow = {
   content: string;
@@ -55,7 +56,7 @@ export function EventTelemetryPanel() {
     <Paper withBorder p="md">
       <Group justify="space-between" align="start" mb="sm">
         <div>
-          <Title order={3}>Event telemetry</Title>
+          <Group gap="sm" align="baseline"><Title order={3}>Event telemetry</Title><InsightsLink type="events" path="" /></Group>
           <Text size="xs" c="dimmed" maw={760}>
             {summary ? `${summary.rows} runs, ${summary.events.length} events and incident recipes, ${flagged} flagged. ` : ''}
             Flagged: success below {Math.round((summary?.flagSuccessRate ?? 0.4) * 100)} % (at least {summary?.flagMinRuns ?? 5} runs) or median duration above {Math.round((summary?.flagMedianSeconds ?? 900) / 60)} min. Duration, participants and fail stage are recorded for runs since this update.

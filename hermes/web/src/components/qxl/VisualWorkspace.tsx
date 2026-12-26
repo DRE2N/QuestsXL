@@ -1,4 +1,5 @@
 import { IconPlayerPlay } from '@tabler/icons-react';
+import { InsightsSummary } from '../insights/InsightsLink';
 import { useEffect, useMemo, useState } from 'react';
 import { Badge, Box, Button, Group, Modal, Paper, ScrollArea, Tabs, Text, Title } from '@mantine/core';
 import { api } from '../../api/client';
@@ -108,6 +109,7 @@ function GraphWorkspace({ doc, contentId, selection, issues, sourceJump, changed
         <Title order={2}>{name || 'No content selected'}</Title>
         {folder && <Text c="dimmed" size="sm">{folder}</Text>}
         {disabled && <Badge color="gray" variant="light">Read only</Badge>}
+        <InsightsSummary />
         {isEvent && !disabled && view !== 'run' && <Button size="xs" ml="auto" variant="light" leftSection={<IconPlayerPlay size={15} />} loading={starting} disabled={Boolean(doc.parseError)}
           title={game.online ? 'Takes you there and starts the event without rewards' : JOIN_FIRST} onClick={test}>Test in game</Button>}
       </Group>
@@ -127,7 +129,7 @@ function GraphWorkspace({ doc, contentId, selection, issues, sourceJump, changed
           {isEvent && !disabled && <Tabs.Tab value="run">Live run</Tabs.Tab>}
         </Tabs.List>
         <Tabs.Panel value="editor" pt="md">
-          <ScrollArea h="calc(100vh - 165px)" type="auto">
+          <ScrollArea h="calc(100dvh - var(--app-shell-header-height, 54px) - 111px)" type="auto">
             {marks && run && <div className="runBar"><span>Simulated: <b>{scenarioLabel(run.scenario)}</b> · {outcomeLabel(run)}</span>
               <Button size="compact-xs" variant="light" onClick={() => setView('simulation')}>Timeline</Button>
               <Button size="compact-xs" variant="subtle" color="gray" onClick={() => setOnGraph(false)}>Hide</Button></div>}
@@ -141,16 +143,16 @@ function GraphWorkspace({ doc, contentId, selection, issues, sourceJump, changed
             : <MapView key={selectedPath} doc={doc} eventId={isEvent ? contentId : undefined} names={names} selection={selection} disabled={disabled} onSelect={onSelect} onMutate={onMutate} />}
         </Tabs.Panel>}
         <Tabs.Panel value="yaml" pt="md">
-          <ScrollArea h="calc(100vh - 165px)"><RawYamlEditor value={yaml} focusPosition={sourceJump} onChange={onYamlChange} minRows={32} disabled={disabled} /></ScrollArea>
+          <ScrollArea h="calc(100dvh - var(--app-shell-header-height, 54px) - 111px)"><RawYamlEditor value={yaml} focusPosition={sourceJump} onChange={onYamlChange} minRows={32} disabled={disabled} /></ScrollArea>
         </Tabs.Panel>
         {canSimulate && <Tabs.Panel value="simulation" pt="md">
-          <ScrollArea h="calc(100vh - 165px)" type="auto">
+          <ScrollArea h="calc(100dvh - var(--app-shell-header-height, 54px) - 111px)" type="auto">
             <SimulationView doc={doc} names={names} result={result} error={doc.parseError ? 'The YAML has an error. Fix it to simulate this script.' : error} scenario={scenario} players={players} seed={seed}
               selection={selection} onScenario={setScenario} onPlayers={setPlayers} onSeed={setSeed} onSelect={onSelect} onShowGraph={() => { setOnGraph(true); setView('editor'); }} />
           </ScrollArea>
         </Tabs.Panel>}
         {isEvent && !disabled && <Tabs.Panel value="run" pt="md">
-          <ScrollArea h="calc(100vh - 165px)"><LiveRun key={contentId} eventId={contentId} doc={doc} names={names} note={note} onStart={test} onStop={stopTest} onSelect={onSelect} /></ScrollArea>
+          <ScrollArea h="calc(100dvh - var(--app-shell-header-height, 54px) - 111px)"><LiveRun key={contentId} eventId={contentId} doc={doc} names={names} note={note} onStart={test} onStop={stopTest} onSelect={onSelect} /></ScrollArea>
         </Tabs.Panel>}
       </Tabs>
     </Box>

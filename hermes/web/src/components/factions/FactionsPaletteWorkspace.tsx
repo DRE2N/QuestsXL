@@ -43,7 +43,7 @@ export function FactionsPaletteWorkspace({ selectedPath, yaml, assets, disabled,
   const units = Number(data.unitsPerStack ?? 1);
   const stackSize = Number(data.stackSize ?? 64);
   return (
-    <ScrollArea h="calc(100vh - 54px)">
+    <ScrollArea h="calc(100dvh - var(--app-shell-header-height, 54px))">
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>

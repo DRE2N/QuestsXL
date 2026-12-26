@@ -12,7 +12,10 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
 import java.io.IOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -22,6 +25,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
+import java.util.stream.Stream;
 
 /** Draws the loaded or saved chunks from above, one pixel for each block. It never generates terrain. */
 final class WorldMap {
@@ -55,6 +59,16 @@ final class WorldMap {
     WorldMap(Plugin plugin) {
         this.plugin = plugin;
         readColors(new File(plugin.getDataFolder().getParentFile(), "Atlas/colors.yml"));
+    }
+
+    /** @return the terrain that Atlas has scanned most recently, null if there is none */
+    Path terrain() throws IOException {
+        Path folder = plugin.getDataFolder().toPath().resolveSibling("Atlas/minimap");
+        if (!Files.isDirectory(folder)) return null;
+        try (Stream<Path> files = Files.list(folder)) {
+            return files.filter(file -> file.getFileName().toString().matches("world_.*_biomes_terrain_\\d+\\.bin\\.gz"))
+                    .max(Comparator.comparingLong(file -> file.toFile().lastModified())).orElse(null);
+        }
     }
 
     void close() {

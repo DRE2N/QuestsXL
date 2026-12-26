@@ -37,7 +37,7 @@ export function DialogueWorkspace({ selectedPath, yaml, catalog, assets, disable
   };
 
   const withInspector = (content: ReactNode) => (
-    <ScrollArea h="calc(100vh - 150px)">
+    <ScrollArea h="calc(100dvh - var(--app-shell-header-height, 54px) - 96px)">
       <div className="dialogueWorkspace">
         <div className="dialogueGraph">{content}</div>
         <Paper className="dialogueInspector" p="md" withBorder>
@@ -82,7 +82,7 @@ export function DialogueWorkspace({ selectedPath, yaml, catalog, assets, disable
           </>
         )}
         <Tabs.Panel value="yaml" pt="md">
-          <ScrollArea h="calc(100vh - 150px)">
+          <ScrollArea h="calc(100dvh - var(--app-shell-header-height, 54px) - 96px)">
             <RawYamlEditor value={yaml} onChange={onYamlChange} minRows={32} disabled={disabled} />
           </ScrollArea>
         </Tabs.Panel>

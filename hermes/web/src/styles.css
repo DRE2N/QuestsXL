@@ -207,7 +207,7 @@ body,
 }
 
 .translationVirtualViewport {
-  height: calc(100vh - 260px);
+  height: calc(100dvh - var(--app-shell-header-height, 54px) - 206px);
   overflow-y: auto;
   position: relative;
 }
@@ -286,7 +286,7 @@ body,
 .dialogueInspector {
   position: sticky;
   top: 0;
-  max-height: calc(100vh - 170px);
+  max-height: calc(100dvh - var(--app-shell-header-height, 54px) - 116px);
   overflow: auto;
   background: var(--mantine-color-dark-7);
 }
@@ -437,7 +437,7 @@ body,
   position: relative;
   display: grid;
   grid-template-columns: 52px minmax(0, 1fr);
-  min-height: calc(100vh - 200px);
+  min-height: calc(100dvh - var(--app-shell-header-height, 54px) - 146px);
   border: 1px solid var(--mantine-color-dark-4);
   border-radius: var(--mantine-radius-md);
   background: var(--mantine-color-dark-9);
@@ -449,7 +449,7 @@ body,
 }
 
 .rawYamlLineNumbers {
-    max-height: calc(100vh - 200px);
+    max-height: calc(100dvh - var(--app-shell-header-height, 54px) - 146px);
     overflow: hidden;
     padding: 10px 8px;
   border-right: 1px solid var(--mantine-color-dark-5);
@@ -469,7 +469,7 @@ body,
 .rawYamlHighlight {
   grid-column: 2;
   grid-row: 1;
-  max-height: calc(100vh - 200px);
+  max-height: calc(100dvh - var(--app-shell-header-height, 54px) - 146px);
   margin: 0;
   overflow: hidden;
   padding: 10px;
@@ -496,8 +496,8 @@ body,
 }
 
 .rawYamlTextarea textarea {
-  min-height: calc(100vh - 200px);
-  max-height: calc(100vh - 200px);
+  min-height: calc(100dvh - var(--app-shell-header-height, 54px) - 146px);
+  max-height: calc(100dvh - var(--app-shell-header-height, 54px) - 146px);
   overflow: auto !important;
   resize: none;
   border: 0;
@@ -537,7 +537,7 @@ body,
 }
 
 .tabPanel {
-  height: calc(100vh - 98px);
+  height: calc(100dvh - var(--app-shell-header-height, 54px) - 44px);
 }
 
 .checkMessageList {
@@ -560,7 +560,7 @@ body,
 }
 
 .centerYamlEditor textarea {
-  min-height: calc(100vh - 170px);
+  min-height: calc(100dvh - var(--app-shell-header-height, 54px) - 116px);
 }
 
 .loginShell {
@@ -572,7 +572,7 @@ body,
 }
 
 .dashboardShell {
-  min-height: calc(100vh - 54px);
+  min-height: calc(100dvh - var(--app-shell-header-height, 54px));
   padding: 28px;
   background: var(--mantine-color-dark-8);
 }
@@ -745,10 +745,78 @@ body,
   }
 }
 
+.headerBar {
+  flex-wrap: nowrap;
+}
+
+.headerNav {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.topNav {
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.topNavLink {
+  flex-shrink: 0;
+  white-space: nowrap;
+}
+
+.insightsLink {
+  color: #84b9f3;
+  font-size: 13px;
+  text-underline-offset: 0.2em;
+}
+
+@media (max-width: 88em) {
+  .brandButton span {
+    display: none;
+  }
+
+  .topNavLink {
+    padding: 0 7px;
+  }
+}
+
+/* On phones the actions have a row of their own and everything is below each other. */
 @media (max-width: 62em) {
+  .headerBar {
+    flex-wrap: wrap;
+    align-content: flex-start;
+  }
+
   .headerActions {
     width: 100%;
+    height: 46px;
     overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .dialogueWorkspace,
+  .aetherWorkspace,
+  .behaviorWorkspace,
+  .translationInlineEditor,
+  .translationEditorGrid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .dialogueInspector,
+  .aetherNav {
+    position: static;
+    max-height: none;
+  }
+
+  .translationHeader,
+  .translationVirtualRow {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+
+  .translationHeader > :nth-child(n + 3),
+  .translationVirtualRow > :nth-child(n + 3):not(.translationInlineEditor) {
+    display: none;
   }
 
   .headerActions > * {
@@ -757,12 +825,8 @@ body,
 }
 
 @media (max-width: 48em) {
-  .brandButton span {
-    display: none;
-  }
-
-  .topNavLink {
-    padding: 0 7px;
+  .serverPanel {
+    padding: 16px;
   }
 
   .dashboardShell {

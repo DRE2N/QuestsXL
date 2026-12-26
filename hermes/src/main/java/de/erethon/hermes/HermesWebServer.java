@@ -46,6 +46,7 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.Executors;
+import java.util.logging.Level;
 
 public class HermesWebServer {
 
@@ -354,6 +355,10 @@ public class HermesWebServer {
             handleWorldApi(exchange, path.substring("/api/world/".length()));
             return;
         }
+        if (path.startsWith("/api/insights/")) {
+            handleInsightsApi(exchange, path.substring("/api/insights/".length()));
+            return;
+        }
         if (path.startsWith("/api/map-updates/")) {
             handleMapUpdateApi(exchange, path.substring("/api/map-updates/".length()));
             return;
@@ -460,6 +465,39 @@ public class HermesWebServer {
         routes.put("incidentPreview", "/api/incidents/preview");
         result.put("routes", routes);
         return result;
+    }
+
+    private void handleInsightsApi(HttpExchange exchange, String name) throws IOException {
+        if (name.equals("terrain")) {
+            requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.VIEWER, user -> {
+                Path terrain = plugin.getWorldMap().terrain();
+                if (terrain == null) {
+                    sendJson(exchange, 404, Map.of("error", "Atlas has not drawn the world yet."));
+                    return;
+                }
+                exchange.getResponseHeaders().set("Cache-Control", "private, max-age=3600");
+                sendBytes(exchange, 200, "application/octet-stream", Files.readAllBytes(terrain));
+            }));
+            return;
+        }
+        if (!Insights.knows(name)) {
+            sendJson(exchange, 404, Map.of("error", "Not found"));
+            return;
+        }
+        requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.VIEWER, user -> plugin.getInsights()
+                .read(name, Insights.Filter.read(query(exchange)))
+                // The database may take a while, so it must not keep the threads of the web server.
+                .whenComplete((json, exception) -> answer(exchange, () -> {
+                    if (exception == null) {
+                        exchange.getResponseHeaders().set("Cache-Control", "private, no-store");
+                        sendBytes(exchange, 200, "application/json; charset=utf-8", json.getBytes(StandardCharsets.UTF_8));
+                    } else if (Insights.isMissing(exception)) {
+                        sendJson(exchange, 404, Map.of("error", "Argus has not recorded anything on this server."));
+                    } else {
+                        plugin.getLogger().log(Level.WARNING, "Could not read the insights " + name, exception);
+                        sendJson(exchange, 503, Map.of("error", "The database does not answer."));
+                    }
+                }))));
     }
 
     private void handleMapUpdateApi(HttpExchange exchange, String path) throws IOException {

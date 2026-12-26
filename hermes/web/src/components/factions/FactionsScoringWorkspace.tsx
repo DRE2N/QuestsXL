@@ -70,7 +70,7 @@ export function FactionsScoringWorkspace({ selectedPath, yaml, disabled, onYamlC
   const repeats = (base: number) => [0, 1, 2, 3].map((n) => Math.floor(base * Math.pow(factor, n) + 1e-9)).join(' → ');
 
   return (
-    <ScrollArea h="calc(100vh - 54px)">
+    <ScrollArea h="calc(100dvh - var(--app-shell-header-height, 54px))">
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>

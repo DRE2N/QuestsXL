@@ -8,7 +8,7 @@ const hosts = (process.env.AUTH_HOSTS || 'erethon.de,erethon.net').split(',')
 const cookie = '__Host-erethon'
 const sessionDays = 30
 // Pages for the team want a login from today.
-const internal = ['/docs', '/argus']
+const internal = ['/docs']
 const docsMillis = 12 * 3600 * 1000
 
 type Session = {id:string, name:string, docs:boolean, created:Date}

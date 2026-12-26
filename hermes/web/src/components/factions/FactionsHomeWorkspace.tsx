@@ -79,7 +79,7 @@ export function FactionsHomeWorkspace({ selectedPath, yaml, disabled, onYamlChan
   };
 
   return (
-    <ScrollArea h="calc(100vh - 54px)">
+    <ScrollArea h="calc(100dvh - var(--app-shell-header-height, 54px))">
       <Box p="lg">
         <Group justify="space-between" mb="md">
           <Box>

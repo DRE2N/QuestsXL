@@ -2,7 +2,10 @@ package de.erethon.hermes;
 
 import de.erethon.hecate.Hecate;
 import org.bukkit.configuration.file.FileConfiguration;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.plugin.java.JavaPlugin;
+
+import java.io.File;
 
 public final class Hermes extends JavaPlugin {
 
@@ -12,6 +15,7 @@ public final class Hermes extends JavaPlugin {
     private InGameLink inGameLink;
     private WorldMap worldMap;
     private MapUpdates mapUpdates;
+    private Insights insights;
 
     @Override
     public void onLoad() {
@@ -44,6 +48,8 @@ public final class Hermes extends JavaPlugin {
         inGameLink = new InGameLink(this);
         getServer().getPluginManager().registerEvents(inGameLink, this);
         worldMap = new WorldMap(this);
+        YamlConfiguration environment = YamlConfiguration.loadConfiguration(new File(getServer().getWorldContainer(), "environment.yml"));
+        insights = new Insights(environment.getString("dbUrl"), environment.getString("dbUser"), environment.getString("dbPassword"));
         getCommand("hermes").setExecutor(new HermesCommand(this));
 
         FileConfiguration config = getConfig();
@@ -62,6 +68,7 @@ public final class Hermes extends JavaPlugin {
         }
         if (worldMap != null) worldMap.close();
         if (mapUpdates != null) mapUpdates.close();
+        if (insights != null) insights.close();
     }
 
     public HermesRoleService getRoleService() {
@@ -78,6 +85,10 @@ public final class Hermes extends JavaPlugin {
 
     MapUpdates getMapUpdates() {
         return mapUpdates;
+    }
+
+    Insights getInsights() {
+        return insights;
     }
 
     WorldMap getWorldMap() {
