@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Checkbox, MultiSelect, NumberInput, SegmentedControl, Select, Slider, Switch } from '@mantine/core';
+import { ActionIcon, Checkbox, MultiSelect, NumberInput, SegmentedControl, Select, Slider, Switch } from '@mantine/core';
+import { IconArrowDown, IconArrowUp } from '@tabler/icons-react';
 import { api } from '../../api/client';
 import type { AssetCatalog } from '../../api/types';
 import { asRecord, isPlainObject } from '../../lib/values';
@@ -9,10 +10,10 @@ import { FieldLabel } from '../fields/FieldLabel';
 import { PlainTranslationField } from '../fields/TranslationField';
 import type { WorkspaceProps } from '../workspaces';
 import { DungeonExample } from './DungeonExample';
-import { BLOCKS, GROUP_ROLES, DOORS, HAZARDS, KINDS, LEVELS, LEVEL_RULES, OATHS, PATTERNS, ROLES, TRIALS, TWISTS, attacksOf, withAttacks, type Attack, doorsToFights, dungeonProblems, isPiece, mixShares } from './dungeon';
+import { BLOCKS, GROUP_ROLES, DOORS, HAZARDS, KINDS, LEVELS, LEVEL_RULES, OATHS, PATTERNS, ROLES, TRIALS, TWISTS, attacksOf, withAttacks, type Attack, MAX_RAID_PLAYERS, asRaid, doorsToFights, dungeonProblems, floorsOf, isPiece, raidOf, mixShares } from './dungeon';
 import './ariadne.css';
 
-const KNOWN = ['name', 'level', 'itemLevel', 'maxPlayers', 'floors', 'chambersPerFloor', 'hordes', 'creatures', 'mixes', 'blocks', 'handmade', 'minLevel', 'difficulty', 'shop', 'twists', 'doors', 'secrets', 'rewards', 'floorStyles', 'hazards', 'trials'];
+const KNOWN = ['name', 'level', 'itemLevel', 'maxPlayers', 'floors', 'chambersPerFloor', 'hordes', 'creatures', 'mixes', 'blocks', 'handmade', 'minLevel', 'difficulty', 'shop', 'twists', 'doors', 'secrets', 'rewards', 'floorStyles', 'hazards', 'trials', 'raid'];
 type SectionProps = { data: Record<string, any>; assets: AssetCatalog; disabled: boolean; update: FieldChange };
 
 /** Editor for one dungeon. What a chamber looks like in detail is built in the game or generated. */
@@ -23,9 +24,9 @@ export function DungeonWorkspace({ selectedPath, yaml, assets, disabled, onYamlC
   const id = selectedPath.split('/').at(-1)!.replace(/\.ya?ml$/, '');
   return (
     <EditorFrame title={data.name?.en || id || 'New dungeon'} path={selectedPath} yaml={yaml} disabled={disabled} error={error} onYamlChange={onYamlChange}
-      tabs={[{ id: 'example', label: 'Example', content: <DungeonExample id={id} yaml={yaml} levels={levelsOf(data)} /> }]}
+      tabs={[{ id: 'example', label: 'Example', content: <DungeonExample id={id} yaml={yaml} levels={levelsOf(data)} most={Math.max(1, Number(data.maxPlayers ?? 4))} /> }]}
       sections={[
-        { id: 'about', label: 'About', problems: problems.about, render: () => <><About {...props} /><OtherFields data={data} known={KNOWN} disabled={disabled} onChange={patch} /></> },
+        { id: 'about', label: 'About', problems: problems.about, render: () => <><About {...props} patch={patch} /><OtherFields data={data} known={KNOWN} disabled={disabled} onChange={patch} /></> },
         { id: 'enemies', label: 'Enemies', problems: problems.enemies, render: () => <Enemies {...props} /> },
         { id: 'fights', label: 'Fights', problems: problems.fights, render: () => <Fights {...props} /> },
         { id: 'difficulty', label: 'Difficulty', problems: problems.difficulty, render: () => <DifficultyRules {...props} /> },
@@ -58,31 +59,36 @@ function Whole({ label, hint, value, min, max, disabled, onChange }: { label: st
   return <NumberInput label={label} description={hint} min={min} max={max} allowDecimal={false} value={value == null ? '' : Number(value)} disabled={disabled} onChange={(next) => next !== '' && onChange(Number(next))} />;
 }
 
-function About({ data, disabled, update }: SectionProps) {
-  const chambers = Number(data.floors ?? 1) * Number(data.chambersPerFloor ?? 6);
+function About({ data, disabled, update, patch }: SectionProps & { patch: (next: Record<string, any>) => void }) {
+  const raid = raidOf(data);
+  const chambers = floorsOf(data) * Number(data.chambersPerFloor ?? 6);
   return <>
     <Card title="About">
       <PlainTranslationField label="Name" value={data.name} disabled={disabled} onChange={(language, text) => update(`name.${language}`, text)} />
       <div className="fieldRow">
         <Whole label="Level" hint="Everyone plays at this level, whatever level they have outside." min={1} max={100} value={data.level} disabled={disabled} onChange={(value) => update('level', value)} />
         <Whole label="Gear level" hint="Gear counts as if it had this level." min={1} max={100} value={data.itemLevel} disabled={disabled} onChange={(value) => update('itemLevel', value)} />
-        <Whole label="Players at most" min={1} max={4} value={data.maxPlayers} disabled={disabled} onChange={(value) => update('maxPlayers', value)} />
+        <Whole label="Players at most" min={1} max={raid ? MAX_RAID_PLAYERS : 4} value={data.maxPlayers} disabled={disabled} onChange={(value) => update('maxPlayers', value)} />
         <Whole label="Lowest level to enter" min={1} max={100} value={data.minLevel ?? 5} disabled={disabled} onChange={(value) => update('minLevel', value)} />
       </div>
     </Card>
     <Card title="Length">
+      <SegmentedControl size="xs" w="fit-content" aria-label="Kind" disabled={disabled} value={raid ? 'raid' : 'dungeon'} onChange={(value) => patch(asRaid(data, value === 'raid'))}
+        data={[{ value: 'dungeon', label: 'Dungeon' }, { value: 'raid', label: 'Raid' }]} />
+      {raid ? <EmptyNote>{`The same ${raid.length} chambers every time, for up to ${MAX_RAID_PLAYERS} players. Choose them under Chambers.`}</EmptyNote> : <>
       <div className="fieldRow">
         <Whole label="Floors" hint="Each floor ends with a guardian." min={1} max={10} value={data.floors} disabled={disabled} onChange={(value) => update('floors', value)} />
         <Whole label="Chambers on each floor" hint="The last ones are always a horde, a place to rest and the guardian." min={3} max={12} value={data.chambersPerFloor} disabled={disabled} onChange={(value) => update('chambersPerFloor', value)} />
       </div>
       <EmptyNote>{`${chambers} chambers, about ${Math.round(chambers * 1.6)} minutes.`}</EmptyNote>
+      </>}
     </Card>
   </>;
 }
 
 function Enemies({ data, assets, disabled, update }: SectionProps) {
   const [role, setRole] = useState('swarm');
-  const floors = Number(data.floors ?? 1);
+  const floors = floorsOf(data);
   const [picked, setFloor] = useState(0);
   const floor = picked <= floors ? picked : 0;
   const mobs = asRecord(floorData(data, floor).creatures);
@@ -155,7 +161,7 @@ function Attacks({ attacks, spells, phases, disabled, onChange }: { attacks: Att
 
 function Fights({ data, disabled, update }: SectionProps) {
   const hordes = asRecord(data.hordes);
-  const floors = Math.max(1, Number(data.floors ?? 1));
+  const floors = floorsOf(data);
   const atOnce: number[] = Array.isArray(hordes.atOnce) ? hordes.atOnce : [];
   const amount = (floor: number) => atOnce[Math.min(floor, atOnce.length - 1)] ?? 25;
   const extraPowers = Number(hordes.boonEvery ?? 0) > 0;
@@ -166,17 +172,17 @@ function Fights({ data, disabled, update }: SectionProps) {
     <Card title="How strong">
       <NumberInput label="Strength of all enemies" description="Their health and damage, special attacks included. 200 % is twice as strong." maw={420} suffix=" %" min={10} max={1000} step={10} value={Math.round(Number(hordes.strength ?? 1) * 100)} disabled={disabled} onChange={(value) => value !== '' && update('hordes.strength', Number(value) / 100)} />
       <div>
-        <FieldLabel label="Strength for a single player" hint="Groups of two and three are in between, four get the full strength." />
+        <FieldLabel label="Strength for a single player" hint={raidOf(data) ? 'Larger groups are in between, the largest gets the full strength.' : 'Groups of two and three are in between, four get the full strength.'} />
         <Slider mt={6} mb={18} maw={420} min={10} max={100} step={5} label={(value) => `${value} %`} marks={[{ value: 10, label: '10 %' }, { value: 50, label: 'half' }, { value: 100, label: 'all' }]} value={Math.round(Number(hordes.soloStrength ?? 1) * 100)} disabled={disabled} onChange={(value) => update('hordes.soloStrength', value / 100)} />
       </div>
     </Card>
-    <Card title="How many" hint="For four players. The more enemies, the wilder it gets.">
+    <Card title="How many" hint={`${raidOf(data) ? 'For the largest group.' : 'For four players.'} The more enemies, the wilder it gets.`}>
       <div className="fieldRow">
         {Array.from({ length: floors }, (_, floor) => <Whole key={floor} label={floors === 1 ? 'Enemies at once' : `Enemies at once, floor ${floor + 1}`} min={1} max={150} value={amount(floor)} disabled={disabled}
           onChange={(value) => update('hordes.atOnce', Array.from({ length: Math.max(floors, atOnce.length) }, (__, other) => other === floor ? value : amount(other)))} />)}
       </div>
       <div>
-        <FieldLabel label="A single player gets" hint="Groups of two and three are in between." />
+        <FieldLabel label="A single player gets" hint="Larger groups are in between." />
         <Slider mt={6} mb={18} maw={420} min={10} max={100} step={5} label={(value) => `${value} %`} marks={[{ value: 10, label: '10 %' }, { value: 50, label: 'half' }, { value: 100, label: 'all' }]} value={Math.round(Number(hordes.soloShare ?? 0.5) * 100)} disabled={disabled} onChange={(value) => update('hordes.soloShare', value / 100)} />
       </div>
     </Card>
@@ -185,7 +191,7 @@ function Fights({ data, disabled, update }: SectionProps) {
         <Whole label="Powers after each chamber" hint="Trials give twice as many." min={0} max={5} value={hordes.boonsPerChamber ?? 1} disabled={disabled} onChange={(value) => update('hordes.boonsPerChamber', value)} />
       </div>
       <Switch label="Extra powers for defeating many enemies" checked={extraPowers} disabled={disabled} onChange={(event) => update('hordes.boonEvery', event.currentTarget.checked ? 3 : 0)} />
-      {extraPowers && <NumberInput label="One extra power" description="For four players on the first floor. Smaller groups and other floors follow their number of enemies." prefix="after " suffix=" enemies" maw={420} min={1} allowDecimal={false} value={Math.round(Number(hordes.boonEvery) * amount(0))} disabled={disabled}
+      {extraPowers && <NumberInput label="One extra power" description="For a full group on the first floor. Smaller groups and other floors follow their number of enemies." prefix="after " suffix=" enemies" maw={420} min={1} allowDecimal={false} value={Math.round(Number(hordes.boonEvery) * amount(0))} disabled={disabled}
         onChange={(value) => Number(value) > 0 && update('hordes.boonEvery', Math.max(0.01, Math.round((Number(value) / amount(0)) * 100) / 100))} />}
     </Card>
     <Card title="Groups" hint="Each wave is one of these groups. The numbers say how the enemies are split.">
@@ -204,12 +210,12 @@ function Fights({ data, disabled, update }: SectionProps) {
       ))}
       <AddButton disabled={disabled} onClick={() => update('mixes', [...mixes, { swarm: 8, rusher: 2 }])}>Group</AddButton>
     </Card>
-    <Card title="Doors" hint="After each chamber, one door leads to an ordinary fight. The others can lead to something special.">
+    {!raidOf(data) && <Card title="Doors" hint="After each chamber, one door leads to an ordinary fight. The others can lead to something special.">
       <div className="fieldRow">
         {DOORS.map(({ id, label, usual }) => <Whole key={id} label={label} min={0} max={100} value={doors[id] ?? usual} disabled={disabled} onChange={(value) => update(`doors.${id}`, value)} />)}
       </div>
       <EmptyNote>{`Out of 100 of these doors, ${doorsToFights(data)} lead to an ordinary fight.`}</EmptyNote>
-    </Card>
+    </Card>}
     <Card title="Trials" hint="The door shows what waits there. Trials pay twice.">
       <Rules label="Possible trials" all={TRIALS} value={data.trials} disabled={disabled} onChange={(value) => update('trials', value)} />
     </Card>
@@ -324,7 +330,7 @@ function Chambers({ data, disabled, update }: SectionProps) {
   useEffect(() => { void api<BuiltChamber[]>('/api/dungeons/chambers').then(setBuilt).catch(() => undefined); }, []);
   const handmade = asRecord(data.handmade);
   const chosen: string[] = Array.isArray(handmade.chambers) ? handmade.chambers.map(String) : [];
-  const floors = Number(data.floors ?? 1);
+  const floors = floorsOf(data);
   const allowed = asRecord(handmade.floors);
   const pieces = new Set(built.filter(({ kind }) => isPiece(kind)).map(({ name }) => name));
   const save = (names: string[]) => update('handmade', withoutFloors({ ...handmade, chambers: names }, (name) => names.includes(name)));
@@ -344,6 +350,30 @@ function Chambers({ data, disabled, update }: SectionProps) {
       </div>}
     </>;
   };
+  const raid = raidOf(data);
+  if (raid) {
+    const whole = built.filter(({ kind }) => !isPiece(kind));
+    const saveRaid = (names: string[]) => update('raid.chambers', names);
+    const swap = (index: number, other: number) => saveRaid(raid.map((name, at) => at === index ? raid[other] : at === other ? raid[index] : name));
+    const last = whole.find(({ name }) => name === raid.at(-1));
+    return (
+      <Card title="Chambers of the raid" hint="Players go through them in this order. The last one is for the guardian.">
+        <EmptyNote>Build them in the game: write /dungeon build, a name and a kind, mark the entrance and an exit, and save.</EmptyNote>
+        {raid.map((name, index) => (
+          <div key={index} className="listRow">
+            <Select aria-label={`Chamber ${index + 1}`} placeholder="Choose a chamber" searchable allowDeselect={false} disabled={disabled} value={name || null} style={{ flex: 1 }}
+              data={withCurrent(whole.map(({ name: value, kind }) => ({ value, label: `${value} (${KINDS[kind] ?? kind})` })), name ? [name] : [])} onChange={(value) => saveRaid(raid.map((old, at) => at === index ? value ?? '' : old))}
+              error={whole.find((chamber) => chamber.name === name)?.problems.join(' ') || undefined} />
+            <ActionIcon variant="subtle" aria-label="Move up" disabled={disabled || index === 0} onClick={() => swap(index, index - 1)}><IconArrowUp size={16} /></ActionIcon>
+            <ActionIcon variant="subtle" aria-label="Move down" disabled={disabled || index === raid.length - 1} onClick={() => swap(index, index + 1)}><IconArrowDown size={16} /></ActionIcon>
+            <RemoveButton label="Remove chamber" disabled={disabled} onClick={() => saveRaid(raid.filter((_, at) => at !== index))} />
+          </div>
+        ))}
+        {last && last.kind !== 'guardian' && <p className="fieldError">The last chamber has to be one for a guardian.</p>}
+        <AddButton disabled={disabled} onClick={() => saveRaid([...raid, ''])}>Chamber</AddButton>
+      </Card>
+    );
+  }
   return <>
     <Card title="Set pieces" hint="Small things such as an altar, a shelf or a chandelier. Generated chambers pick some of them and find a place for each.">
       <EmptyNote>Build one in the game with /dungeon build, a name, and piece, wall_piece or ceiling_piece. Then choose it here.</EmptyNote>
@@ -375,7 +405,7 @@ function Look({ data, assets, disabled, update }: SectionProps) {
     const source = assets.blocks?.length ? assets.blocks : assets.materials;
     return assetChoices(source).map(({ value, label }) => ({ value: value.toLowerCase().replace(/^minecraft:/, ''), label }));
   }, [assets]);
-  const floors = Number(data.floors ?? 1);
+  const floors = floorsOf(data);
   const [picked, setFloor] = useState(0);
   const floor = picked <= floors ? picked : 0;
   const chosen = asRecord(floorData(data, floor).blocks);

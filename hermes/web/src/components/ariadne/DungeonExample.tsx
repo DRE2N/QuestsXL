@@ -10,11 +10,12 @@ const LEGEND = [['E', 'Entrance'], ['D', 'Door'], ['x', 'Enemies arrive'], ['o',
 const RARE = '*^Iv';
 
 /** One possible run through the dungeon as it is right now, published or not. */
-export function DungeonExample({ id, yaml, levels }: { id: string; yaml: string; levels: number }) {
+export function DungeonExample({ id, yaml, levels, most }: { id: string; yaml: string; levels: number; most: number }) {
   const [chosenLevel, setLevel] = useState(0);
   const level = Math.min(chosenLevel, levels);
   const [seed, setSeed] = useState(1);
-  const [players, setPlayers] = useState('4');
+  const [chosenPlayers, setPlayers] = useState('4');
+  const players = String(Math.min(Number(chosenPlayers), most));
   const [chambers, setChambers] = useState<ExampleChamber[]>([]);
   const [chosen, setChosen] = useState(0);
   const [error, setError] = useState('');
@@ -44,7 +45,7 @@ export function DungeonExample({ id, yaml, levels }: { id: string; yaml: string;
     <div className="dungeonExample">
       <div className="exampleTools">
         <Button size="compact-md" variant="light" leftSection={<IconArrowsShuffle size={16} />} onClick={() => { setSeed(seed + 1); setChosen(0); }}>Another example</Button>
-        <SegmentedControl size="xs" aria-label="Players" data={['1', '2', '3', '4'].map((value) => ({ value, label: value === '1' ? '1 player' : value }))} value={players} onChange={setPlayers} />
+        <SegmentedControl size="xs" aria-label="Players" data={Array.from({ length: most }, (_, index) => String(index + 1)).map((value) => ({ value, label: value === '1' ? '1 player' : value }))} value={players} onChange={setPlayers} />
         {levels > 0 && <Select size="xs" w={150} aria-label="Difficulty" allowDeselect={false} data={LEVELS.slice(0, levels + 1).map((label, value) => ({ value: String(value), label }))} value={String(level)} onChange={(value) => setLevel(Number(value))} />}
         <Tooltip label={JOIN_FIRST} disabled={game.online}>
           <Button size="compact-md" leftSection={<IconPlayerPlay size={16} />} disabled={!game.online || !game.canTeleport || !!error} onClick={() => void play()}>{chosen > 0 ? 'Play from here' : 'Play it'}</Button>

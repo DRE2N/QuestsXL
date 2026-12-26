@@ -64,6 +64,7 @@ function AboutSection({ data, assets, disabled, update, replace }: SectionProps)
       {(isPlayer || data.skin) && <TextInput label="Skin" description="The ID or address of a skin on mineskin.org." value={String(data.skin ?? '')} disabled={disabled} onChange={(event) => replace('skin', event.currentTarget.value || undefined)} />}
       {(isPlayer || data.skins) && <TagsInput label="More skins" description="Each mob gets one of them at random." value={listValue(data.skins)} disabled={disabled} onChange={(value) => replace('skins', value.length > 0 ? value : undefined)} />}
       <TextInput label="Custom model" placeholder="None" value={String(data.modelId ?? data.model ?? '')} disabled={disabled} onChange={(event) => replace(data.modelId != null ? 'modelId' : 'model', event.currentTarget.value || undefined)} />
+      {data.modelId && <NumberInput label="Size of the model" suffix=" %" min={10} max={1000} step={10} maw={240} value={Math.round(Number(data.modelScale ?? 1) * 100)} disabled={disabled} onChange={(value) => value !== '' && replace('modelScale', Number(value) === 100 ? undefined : Number(value) / 100)} />}
     </Card>
   );
 }
@@ -84,7 +85,7 @@ function EquipmentSection({ data, assets, disabled, update }: SectionProps) {
 }
 
 const FLAGS: Array<[string, string]> = [['nametagVisible', 'Name is always visible'], ['collision', 'Can be pushed'], ['gravity', 'Falls down'], ['glowing', 'Glows'], ['invulnerable', 'Cannot take damage'], ['invulnerableToPlayers', 'Players cannot hurt it'], ['persistent', 'Stays after a restart']];
-const KNOWN = ['class', 'displayType', 'version', 'team', 'rank', 'name', 'model', 'modelId', 'skin', 'skins', 'equipment', 'attributes', 'spells', 'instancable', 'mobCategory', 'naturalSpawnType', 'config', 'homeLocation', 'boss', 'qxl', 'ai', 'loot', 'leveling'];
+const KNOWN = ['class', 'displayType', 'version', 'team', 'rank', 'name', 'model', 'modelId', 'modelScale', 'skin', 'skins', 'equipment', 'attributes', 'spells', 'instancable', 'mobCategory', 'naturalSpawnType', 'config', 'homeLocation', 'boss', 'qxl', 'ai', 'loot', 'leveling'];
 
 function AdvancedSection({ data, assets, disabled, update, replace }: SectionProps) {
   const config = asRecord(data.config);

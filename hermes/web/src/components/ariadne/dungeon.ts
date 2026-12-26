@@ -83,6 +83,21 @@ export const TRIALS = [
   { value: 'embers', label: 'The embers', hint: 'Carry embers from the edges to the middle' }, { value: 'shelter', label: 'The shelter', hint: 'Stay in a circle that gets smaller' }
 ];
 
+export const MAX_RAID_PLAYERS = 8;
+
+/** The chambers of a raid in their order, or null for a dungeon that is different every time. */
+export const raidOf = (data: Record<string, any>): string[] | null => data.raid && typeof data.raid === 'object' ? (Array.isArray(data.raid.chambers) ? data.raid.chambers.map(String) : []) : null;
+
+/** A raid is a single floor, whatever is left in the file from before. */
+export const floorsOf = (data: Record<string, any>): number => raidOf(data) ? 1 : Number(data.floors ?? 1);
+
+/** Turns a dungeon into a raid or back. */
+export function asRaid(data: Record<string, any>, on: boolean): Record<string, any> {
+  const { raid: _, ...rest } = data;
+  if (on) return { ...rest, raid: { chambers: [] }, maxPlayers: MAX_RAID_PLAYERS };
+  return { ...rest, raid: undefined, maxPlayers: Math.min(4, Number(data.maxPlayers ?? 4)), floors: data.floors ?? 1, chambersPerFloor: data.chambersPerFloor ?? 6 };
+}
+
 /** Set pieces stand in generated chambers, and are no chambers themselves. */
 export const isPiece = (kind: string) => kind.endsWith('piece');
 
@@ -101,9 +116,14 @@ export function dungeonProblems(data: Record<string, any>): Problems {
   const problems: Problems = { about: [], enemies: [], fights: [], look: [], chambers: [], difficulty: [], finds: [], rewards: [] };
   if (!String(data.name?.en ?? '').trim()) problems.about.push('The dungeon needs an English name.');
   if (!between(data.level, 1, 100) || !between(data.itemLevel, 1, 100)) problems.about.push('Both levels must be from 1 to 100.');
-  if (!between(data.maxPlayers, 1, 4)) problems.about.push('Groups have 1 to 4 players.');
-  if (!between(data.floors, 1, 10)) problems.about.push('A dungeon has 1 to 10 floors.');
-  if (!between(data.chambersPerFloor, 3, 12)) problems.about.push('A floor has 3 to 12 chambers.');
+  const raid = raidOf(data);
+  if (!between(data.maxPlayers, 1, raid ? MAX_RAID_PLAYERS : 4)) problems.about.push(`Groups have 1 to ${raid ? MAX_RAID_PLAYERS : 4} players.`);
+  if (raid) {
+    if (!between(raid.length, 2, 20) || raid.some((name) => !name)) problems.chambers.push('A raid has 2 to 20 chambers, and each has to be chosen.');
+  } else {
+    if (!between(data.floors, 1, 10)) problems.about.push('A dungeon has 1 to 10 floors.');
+    if (!between(data.chambersPerFloor, 3, 12)) problems.about.push('A floor has 3 to 12 chambers.');
+  }
   if (!(data.creatures?.swarm?.length > 0)) problems.enemies.push('Choose at least one mob for the swarm.');
   for (const [floor, creatures] of [['', data.creatures], ...Object.entries(data.floorStyles ?? {}).map(([number, style]) => [`Floor ${number}, `, (style as any)?.creatures])] as Array<[string, any]>) {
     for (const { id, label } of ROLES) {
@@ -123,7 +143,7 @@ export function dungeonProblems(data: Record<string, any>): Problems {
   if (!Array.isArray(data.mixes) || data.mixes.length === 0 || data.mixes.some((mix) => !mix || Object.keys(mix).length === 0)) problems.fights.push('There must be at least one group, and no group can be empty.');
   for (const { id, label } of BLOCKS) if (!(data.blocks?.[id]?.length > 0)) problems.look.push(`${label}: choose at least one block.`);
   for (const [name, floors] of Object.entries(data.handmade?.floors ?? {})) {
-    if (Array.isArray(floors) && floors.some((floor) => !between(floor, 1, Number(data.floors)))) problems.chambers.push(`${name} is chosen for a floor that does not exist.`);
+    if (Array.isArray(floors) && floors.some((floor) => !between(floor, 1, floorsOf(data)))) problems.chambers.push(`${name} is chosen for a floor that does not exist.`);
   }
   if (Array.isArray(data.trials) && data.trials.length === 0 && Number(data.doors?.trials ?? 16) > 0) problems.fights.push('Choose at least one kind of trial, or let no doors lead to trials.');
   if (doorsToFights(data) < 0) problems.fights.push('The special doors can be at most 100 together.');

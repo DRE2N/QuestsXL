@@ -35,7 +35,6 @@ import java.util.stream.Stream;
 /** Dungeons of the Ariadne plugin. Only use this if the plugin is there. */
 final class HermesDungeons {
 
-    private static final int MAX_PLAYERS = 4;
     private static final int TRIED_RUNS = 1000;
     /** The server must not stand still for the check. */
     private static final int TRIED_RUNS_ON_MAIN_THREAD = 50;
@@ -145,7 +144,7 @@ final class HermesDungeons {
     static List<DungeonPreview.Chamber> example(String id, String yaml, long seed, int players, int level) {
         Ariadne ariadne = ariadne();
         Dungeon dungeon = read(id, yaml);
-        int group = Math.clamp(players, 1, MAX_PLAYERS);
+        int group = Math.clamp(players, 1, dungeon.maxPlayers());
         return DungeonPreview.example(dungeon, ariadne.powers(), ariadne.chambers().all(), seed, group, Difficulty.of(dungeon, level, List.of(), group));
     }
 

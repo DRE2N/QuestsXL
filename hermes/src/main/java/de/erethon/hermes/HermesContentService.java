@@ -467,6 +467,10 @@ public class HermesContentService {
         for (String problem : de.erethon.aether.combat.BreakbarSettings.validate(configuration.getConfigurationSection("boss.breakbar"))) {
             errors.add(error("Invalid boss breakbar", problem, itemPath));
         }
+        double modelScale = configuration.getDouble("modelScale", 1);
+        if (modelScale < 0.1 || modelScale > 10) {
+            errors.add(error("Invalid model size", "The size of the model must be from 10 % to 1000 %.", itemPath));
+        }
         String rank = configuration.getString("rank");
         if (rank != null && Bukkit.getPluginManager().getPlugin("Aether") instanceof Aether aether
                 && aether.isEnabled() && !aether.getMobRanks().hasRank(rank)) {

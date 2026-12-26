@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import { parse } from 'yaml';
-import { attacksOf, doorsToFights, withAttacks, dungeonProblems, mixShares } from '../src/components/ariadne/dungeon';
+import { asRaid, attacksOf, floorsOf, doorsToFights, withAttacks, dungeonProblems, mixShares } from '../src/components/ariadne/dungeon';
 import { fillText, groupOf, isShare, powerProblems } from '../src/components/ariadne/powers';
 import { starterYaml } from '../src/model/starters';
 
@@ -43,6 +43,14 @@ describe('dungeons', () => {
   test('chambers can only be on floors that exist', () => {
     const on = (floors: number[]) => dungeonProblems({ ...dungeon(), floors: 2, handmade: { chambers: ['crypt'], floors: { crypt: floors } } }).chambers;
     expect([on([1, 2]).length, on([3]).length]).toEqual([0, 1]);
+  });
+
+  test('a raid has its own chambers instead of floors', () => {
+    const raid = asRaid({ ...dungeon(), floors: 3 }, true);
+    expect([raid.maxPlayers, floorsOf(raid), dungeonProblems(raid).chambers.length]).toEqual([8, 1, 1]);
+    expect(Object.values(dungeonProblems({ ...raid, floors: undefined, chambersPerFloor: undefined, raid: { chambers: ['gate', 'hall'] } })).flat()).toEqual([]);
+    const back = asRaid(raid, false);
+    expect([back.raid, back.maxPlayers, back.floors]).toEqual([undefined, 4, 3]);
   });
 
   test('special doors leave room for fights', () => {
