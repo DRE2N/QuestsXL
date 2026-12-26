@@ -1,13 +1,15 @@
 import { useMemo } from 'react';
-import { Alert, Badge, Box, Group, MultiSelect, NumberInput, Paper, ScrollArea, Select, Stack, Tabs, Text, Title, TextInput } from '@mantine/core';
+import { Alert, Badge, Box, Button, Group, MultiSelect, NumberInput, Paper, ScrollArea, Select, Stack, Tabs, Text, Title, TextInput } from '@mantine/core';
 import { parseDocument, stringify } from 'yaml';
 import type { AssetCatalog } from '../../api/types';
+import { asRecord, isPlainObject } from '../../lib/values';
+import { humanize } from '../../model/labels';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 
 type PaletteData = Record<string, any>;
 
 const MAX_BLOCKS = 45;
-const KNOWN_FIELDS = ['displayName', 'icon', 'resource', 'unitsPerStack', 'stackSize', 'dailyFreeStacks', 'heronesPerStack', 'requiredBuilding', 'blocks'];
+const KNOWN_FIELDS = ['displayName', 'icon', 'resource', 'unitsPerStack', 'stackSize', 'dailyFreeStacks', 'heronesPerStack', 'requiredBuilding', 'blocks', 'blockPrices'];
 
 /**
  * Editor for a Factions build palette (plugins/Factions/palettes/<id>.yml).
@@ -20,6 +22,16 @@ export function FactionsPaletteWorkspace({ selectedPath, yaml, assets, disabled,
     const next: PaletteData = { ...data };
     if (value === '' || value === null || value === undefined) delete next[field];
     else next[field] = value;
+    onYamlChange(stringify(next));
+  };
+  const prices = priceRows(data.blockPrices);
+  const updatePrices = (rows: PriceRow[]) => updateField('blockPrices', rows.length > 0 ? Object.fromEntries(rows) : undefined);
+  // A block that is no longer in the palette cannot keep its price.
+  const updateBlocks = (value: string[]) => {
+    const kept = prices.filter(([block]) => value.some((other) => materialKey(other) === materialKey(block)));
+    const next: PaletteData = { ...data, blocks: value };
+    if (kept.length > 0) next.blockPrices = Object.fromEntries(kept);
+    else delete next.blockPrices;
     onYamlChange(stringify(next));
   };
   const materialOptions = useMemo(() => Array.from(new Set((assets.materials || []).map((material) => materialKey(material.id)))), [assets.materials]);
@@ -83,8 +95,28 @@ export function FactionsPaletteWorkspace({ selectedPath, yaml, assets, disabled,
                 <Paper p="md" withBorder className="slotBox">
                   <Stack gap="sm">
                     <Text fw={700}>Blocks</Text>
-                    <MultiSelect description={`Placeable blocks in this palette (1-${MAX_BLOCKS}). Each one is a slot in the depot menu.`} data={blockData} value={blocks} searchable clearable disabled={disabled} limit={100} maxValues={MAX_BLOCKS} onChange={(value) => updateField('blocks', value)} />
+                    <MultiSelect description={`Placeable blocks in this palette (1-${MAX_BLOCKS}). Each one is a slot in the depot menu.`} data={blockData} value={blocks} searchable clearable disabled={disabled} limit={100} maxValues={MAX_BLOCKS} onChange={updateBlocks} />
                     <Text size="sm" c="dimmed">{blocks.length} / {MAX_BLOCKS} blocks</Text>
+                  </Stack>
+                </Paper>
+                <Paper p="md" withBorder className="slotBox">
+                  <Stack gap="sm">
+                    <Text fw={700}>Blocks with their own price</Text>
+                    <Text size="sm" c="dimmed">All other blocks cost {units} {String(data.resource ?? 'resource')} and {Number(data.heronesPerStack ?? 0)} herones per stack.</Text>
+                    {prices.map(([block, price], index) => {
+                      const set = (field: string, value: number) => updatePrices(prices.map((row, other) => other === index ? [block, { ...price, [field]: value }] : row));
+                      return (
+                        <Group key={block} align="end">
+                          <Text w={220} pb={8}>{humanize(block)}</Text>
+                          <NumberInput label={`${String(data.resource ?? 'resource')} per stack`} w={160} value={Number(price.unitsPerStack ?? units)} min={1} max={10000} allowDecimal={false} disabled={disabled} onChange={(value) => set('unitsPerStack', Number(value || 1))} />
+                          <NumberInput label="Herones per stack" w={160} value={Number(price.heronesPerStack ?? data.heronesPerStack ?? 0)} min={0} max={1000000} allowDecimal={false} disabled={disabled} onChange={(value) => set('heronesPerStack', Number(value || 0))} />
+                          <Button variant="subtle" color="red" disabled={disabled} onClick={() => updatePrices(prices.filter((_, other) => other !== index))}>Remove</Button>
+                        </Group>
+                      );
+                    })}
+                    {!disabled && <Select w={260} aria-label="Add a block with its own price" placeholder="Add a block" searchable limit={100} nothingFoundMessage="Nothing found" value={null}
+                      data={blocks.filter((block) => !prices.some(([other]) => materialKey(other) === materialKey(block))).map((block) => ({ value: block, label: humanize(block) }))}
+                      onChange={(block) => block && updatePrices([...prices, [block, { unitsPerStack: units }]])} />}
                   </Stack>
                 </Paper>
                 {Object.keys(data).some((key) => !KNOWN_FIELDS.includes(key)) && (
@@ -104,7 +136,13 @@ export function FactionsPaletteWorkspace({ selectedPath, yaml, assets, disabled,
   );
 }
 
-function validatePalette(data: PaletteData, assets: AssetCatalog): string[] {
+type PriceRow = [string, PaletteData];
+
+function priceRows(value: unknown): PriceRow[] {
+  return Object.entries(asRecord(value)).map(([block, price]) => [block, asRecord(price)]);
+}
+
+export function validatePalette(data: PaletteData, assets: AssetCatalog): string[] {
   const hints: string[] = [];
   const resources = new Set((assets.factionsResources || []).map((resource) => resource.id.toLowerCase()));
   const materials = new Set((assets.materials || []).map((material) => materialKey(material.id)));
@@ -124,6 +162,14 @@ function validatePalette(data: PaletteData, assets: AssetCatalog): string[] {
   checkRange(hints, data, 'stackSize', 1, 64);
   checkRange(hints, data, 'dailyFreeStacks', 0, 10000);
   checkRange(hints, data, 'heronesPerStack', 0, 1000000);
+  if (data.blockPrices != null && !isPlainObject(data.blockPrices)) hints.push('blockPrices must list blocks with their prices.');
+  for (const [block, price] of priceRows(data.blockPrices)) {
+    if (!blocks.some((other) => materialKey(other) === materialKey(block))) hints.push(`${humanize(block)} has a price, but is not in this palette.`);
+    const problems: string[] = [];
+    checkRange(problems, price, 'unitsPerStack', 1, 10000);
+    checkRange(problems, price, 'heronesPerStack', 0, 1000000);
+    hints.push(...problems.map((problem) => `${humanize(block)}: ${problem}`));
+  }
   const building = String(data.requiredBuilding ?? '').trim();
   if (building && assets.factionsBuildings?.length && !assets.factionsBuildings.some((option) => option.id === building)) {
     hints.push(`Unknown building: ${building}.`);

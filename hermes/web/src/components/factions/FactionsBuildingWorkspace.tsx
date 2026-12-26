@@ -113,7 +113,7 @@ type EffectField = { name: string; label: string; hint?: string; kind?: 'number'
 const disables: EffectField = { name: 'disableBuilding', label: 'The building stops if there is not enough', kind: 'flag', fallback: true };
 /** What can be set for each effect, with the values Factions uses if it is not set. */
 const EFFECTS: Record<string, EffectField[]> = {
-  AddHappiness: [{ name: 'levels', label: 'Happiness by population level', kind: 'population' }],
+  AddHappiness: [{ name: 'levels', label: 'Happiness by population level', hint: 'In percent. 5 makes them 5% happier, -5 less happy.', kind: 'population' }],
   AddHousing: [{ name: 'level', label: 'For', kind: 'level', fallback: 'peasant' }, { name: 'amount', label: 'Homes', fallback: 0 }, { name: 'citizenSpawnChance', label: 'Chance that a citizen appears', hint: 'From 0 to 1.', fallback: 0.1 }],
   AddMemberPermission: [{ name: 'permissions', label: 'Permissions', kind: 'tags' }],
   AddPolicy: [{ name: 'policy', label: 'Policy', kind: 'text' }],
@@ -130,7 +130,7 @@ const EFFECTS: Record<string, EffectField[]> = {
   PopulationTax: [{ name: 'taxes', label: 'Tax for each citizen', kind: 'population' }, { name: 'maximumTotal', label: 'At most in total', fallback: 10 }],
   RegeneratingMine: [{ name: 'ores', label: 'Ores', kind: 'data' }],
   Regeneration: [{ name: 'amount', label: 'Amount', fallback: 0.1 }],
-  ResourceConsumption: [{ name: 'consumption', label: 'Uses', kind: 'resources' }, disables],
+  ResourceConsumption: [{ name: 'consumption', label: 'Uses', kind: 'resources' }, { ...disables, hint: 'Otherwise it makes less: with half of the goods it uses those and produces half.' }],
   ResourceProduction: [{ name: 'production', label: 'Produces', kind: 'resources' }],
   SpawnHorses: [{ name: 'interval', label: 'Every (seconds)', fallback: 60 }, { name: 'maxHorses', label: 'At most', fallback: 3 }, { name: 'checkRadius', label: 'Range in blocks', fallback: 16 }, { name: 'jumpStrengthBoost', label: 'Jump boost', fallback: 0.5 }, { name: 'speedBoost', label: 'Speed boost', fallback: 0.2 }],
   SpawnNPC: [{ name: 'id', label: 'NPC', kind: 'mob' }],
@@ -182,7 +182,7 @@ function EffectInput({ field: { name, label, hint, kind = 'number', fallback }, 
   const amounts = (choices: Choice[], add: string, allowDecimal = false) => <div><FieldLabel label={label} hint={hint} /><Amounts value={value} choices={choices} add={add} allowDecimal={allowDecimal} disabled={disabled} onChange={set} /></div>;
   switch (kind) {
     case 'number': return <NumberInput label={label} description={hint} value={Number(value ?? 0)} disabled={disabled} onChange={(next) => set(Number(next || 0))} />;
-    case 'flag': return <Checkbox label={label} checked={Boolean(value)} disabled={disabled} onChange={(event) => set(event.currentTarget.checked)} />;
+    case 'flag': return <Checkbox label={label} description={hint} checked={Boolean(value)} disabled={disabled} onChange={(event) => set(event.currentTarget.checked)} />;
     case 'text': return <TextInput label={label} value={String(value ?? '')} disabled={disabled} onChange={(event) => set(event.currentTarget.value)} />;
     case 'tags': return <AssetMultiSelect label={label} choices={[]} value={value} disabled={disabled} onChange={set} />;
     case 'mob': return select(assets.mobs);
