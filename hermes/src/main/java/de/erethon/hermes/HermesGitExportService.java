@@ -117,6 +117,11 @@ public class HermesGitExportService {
                 }
                 try (Git git = ensureClone()) {
                     resetToRemote(git);
+                    Path wiki = clonePath().resolve(HermesContentType.WIKI_ARTICLES.gitPath(""));
+                    if (!Files.exists(wiki) && queue.entries.keySet().stream().anyMatch(path -> path.startsWith(HermesContentType.WIKI_ARTICLES.gitPath("")))) {
+                        // A pull replaces the whole folder, so the first push needs the articles that nobody has edited yet.
+                        replacePath(HermesContentType.WIKI_ARTICLES.root().toPath(), wiki);
+                    }
                     for (DirtyEntry entry : queue.entries.values()) {
                         Path target = clonePath().resolve(entry.gitPath()).normalize();
                         if (!target.startsWith(clonePath().normalize())) {
@@ -254,8 +259,8 @@ public class HermesGitExportService {
             if (!source.startsWith(clone)) {
                 throw new IllegalArgumentException("Invalid managed git path for " + type.id());
             }
-            if (type.gitRootName().equals("Ariadne") && !Files.exists(source, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                // Without this, the first pull would delete the dungeons of a server that never exported them.
+            if ((type.gitRootName().equals("Ariadne") || type == HermesContentType.WIKI_ARTICLES) && !Files.exists(source, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
+                // Without this, the first pull would delete the dungeons or wiki articles of a server that never exported them.
                 continue;
             }
             if (type == HermesContentType.HEPHAESTUS_COSMETICS || type == HermesContentType.HEPHAESTUS_SILK_DROPS

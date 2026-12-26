@@ -146,7 +146,7 @@ tasks {
         name = "Hermes"
         authors = listOf("Malfrador", "Fyreum")
         depend = listOf("Hecate", "QuestsXL")
-        softDepend = listOf("Aether", "Hephaestus", "Spellbook", "Factions", "Daedalus", "Ariadne")
+        softDepend = listOf("Aether", "Hephaestus", "Spellbook", "Factions", "Daedalus", "Ariadne", "Athena")
         commands {
             register("hermes") {
                 description = "Edits content files on the server through Hermes"

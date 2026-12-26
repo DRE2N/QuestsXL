@@ -94,6 +94,7 @@ import { createNames } from './model/describe';
 import { folderOf, rememberFile, withNames, type IndexEntry } from './model/contentIndex';
 import { copiedStep, copyStep, pasteStep } from './model/stepClipboard';
 import { useHistory } from './model/useHistory';
+import { WIKI, articleName } from './model/wiki';
 
 const EMPTY_ASSETS: AssetCatalog = { quests: [], events: [], items: [], blocks: [], mobs: [], dialogues: [], hecateClasses: [], hecateTraitlines: [], spellbookSpells: [], spellbookTraits: [], spellbookEffects: [], entityTypes: [], worlds: [], namedLocations: [], materials: [], attributes: [] };
 
@@ -201,7 +202,8 @@ export default function App() {
       ...drafts.filter((draft) => draft.type === selectedType && draft.isNew),
       ...Object.values(buffers).filter((buffer) => buffer.type === selectedType && buffer.isNew)
     ].filter((file) => !known.has(file.path) && known.add(file.path));
-    return [...added.map((file) => ({ type: selectedType, path: file.path, id: eventIdFromPath(file.path.split('#').at(-1) ?? file.path), isNew: true })), ...items] as ContentItem[];
+    return [...added.map((file) => ({ type: selectedType, path: file.path, id: eventIdFromPath(file.path.split('#').at(-1) ?? file.path), isNew: true,
+      name: selectedType === WIKI ? articleName(buffers[bufferKey(selectedType, file.path)]?.yaml ?? '') : undefined })), ...items] as ContentItem[];
   }, [items, drafts, buffers, selectedType]);
   const fileMarks = useMemo(() => {
     const marks = new Map<string, FileMark>();
@@ -1089,7 +1091,7 @@ export default function App() {
                 <VisualWorkspace selectedType={selectedType} selectedPath={selectedPath} selectedItem={selectedItem} yaml={yaml} baseYaml={baseYaml} catalog={catalog} assets={assets} disabled={!canEdit}
                   graph={{ doc, contentId, selection, issues, sourceJump, onSelect: (next) => { setSelection(next); setAsideTab('edit'); }, onMutate: mutateDoc, notify: showToast,
                     changed: Boolean(currentBuffer && (isChanged(currentBuffer) || currentBuffer.isNew)), onPublish: async () => Boolean(currentBuffer) && publishBuffers([currentBuffer!]) }}
-                  contentAccess={{ load: loadSecondaryContent, update: updateSecondaryContent }} onYamlChange={updateCurrentYaml} onRefreshItems={() => refreshItems(selectedType)} onOpenPath={(path) => openItem(selectedType, path)}
+                  contentAccess={{ load: loadSecondaryContent, update: updateSecondaryContent, create: canEdit ? (type, path, content) => putBuffer(newBuffer(type, path, content)) : undefined }} files={listedItems} onYamlChange={updateCurrentYaml} onRefreshItems={() => refreshItems(selectedType)} onOpenPath={(path) => openItem(selectedType, path)}
                   onChecks={(checks) => { setMessages(checks.length > 0 ? checks : [{ title: 'Operation completed', message: 'No validation messages were reported.', location: selectedPath, severity: 'info' }]); if (checks.length > 0) setAsideTab('problems'); }} />
               </div>}
         </AppShell.Main>

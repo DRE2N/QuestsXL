@@ -1,5 +1,5 @@
 import type { ComponentType } from 'react';
-import type { AssetCatalog, Catalog } from '../api/types';
+import type { AssetCatalog, Catalog, ContentItem } from '../api/types';
 import { AetherCurvesWorkspace } from './aether/AetherCurvesWorkspace';
 import { AetherMobWorkspace } from './aether/AetherMobWorkspace';
 import { DungeonWorkspace } from './ariadne/DungeonWorkspace';
@@ -35,10 +35,13 @@ import { RawYamlEditor } from './fields/RawYamlEditor';
 import { HephaestusWorkspace } from './hephaestus/HephaestusWorkspace';
 import { SpellbookWorkspace } from './spellbook/SpellbookWorkspace';
 import { TranslationWorkspace } from './translations/TranslationWorkspace';
+import { WikiWorkspace } from './wiki/WikiWorkspace';
 
 export type SecondaryContentAccess = {
   load: (type: string, path: string) => Promise<{ yaml: string; baseYaml: string; path: string; type: string }>;
   update: (type: string, path: string, yaml: string) => void;
+  /** Adds a file next to the open one. Missing if the user may not do that. */
+  create?: (type: string, path: string, yaml: string) => void;
 };
 
 export type WorkspaceProps = {
@@ -50,6 +53,9 @@ export type WorkspaceProps = {
   assets: AssetCatalog;
   disabled: boolean;
   contentAccess?: SecondaryContentAccess;
+  /** The files of the selected type, also those that are not published yet. */
+  files?: ContentItem[];
+  onOpenPath?: (path: string) => void | Promise<void>;
   onYamlChange: (yaml: string) => void;
 };
 
@@ -99,6 +105,7 @@ export const WORKSPACES: Record<string, ComponentType<WorkspaceProps>> = {
   spellbookSpells: SpellbookWorkspace,
   spellbookTraits: SpellbookWorkspace,
   translations: TranslationWorkspace,
+  wikiArticles: WikiWorkspace,
   worldPoints: WorldPointsWorkspace
 };
 

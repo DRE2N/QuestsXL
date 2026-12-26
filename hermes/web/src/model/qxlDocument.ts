@@ -834,7 +834,7 @@ function syntheticParam(name: string, description: string, javaType: string, edi
 
 function typeOptions(types: ContentType[]) {
   const hephaestusIds = ['hephaestusItems', 'hephaestusUpgrades', 'hephaestusJobs', 'hephaestusVanillaRecipes', 'hephaestusJobRecipes', 'hephaestusShops', 'hephaestusCosmetics', 'hephaestusSilkDrops'];
-  const groupedTypeIds = ['ariadneDungeons', 'ariadnePowers', 'aetherMobs', 'aetherCurves', 'daedalusModels', ...hephaestusIds, 'hecateClasses', 'hecateTraitlines', 'hecateCombat', 'hecateMasteries', 'hecateTrials', 'hecateTravelLooks', 'spellbookSpells', 'spellbookTraits', 'spellbookEffects', 'factionsBuildings', 'factionsPalettes', 'factionsWarUpgrades', 'factionsLogistics', 'factionsCampaign', 'factionsScoring', 'factionsEdicts', 'factionsPopulation', 'factionsGear', 'factionsMetas', 'factionsLandsturm', 'factionsEconomy', 'factionsCharters', 'factionsQuarter', 'factionsHome', 'factionsTitles', 'factionsHunger', 'translations'];
+  const groupedTypeIds = ['ariadneDungeons', 'ariadnePowers', 'aetherMobs', 'aetherCurves', 'daedalusModels', ...hephaestusIds, 'hecateClasses', 'hecateTraitlines', 'hecateCombat', 'hecateMasteries', 'hecateTrials', 'hecateTravelLooks', 'spellbookSpells', 'spellbookTraits', 'spellbookEffects', 'factionsBuildings', 'factionsPalettes', 'factionsWarUpgrades', 'factionsLogistics', 'factionsCampaign', 'factionsScoring', 'factionsEdicts', 'factionsPopulation', 'factionsGear', 'factionsMetas', 'factionsLandsturm', 'factionsEconomy', 'factionsCharters', 'factionsQuarter', 'factionsHome', 'factionsTitles', 'factionsHunger', 'translations', 'wikiArticles'];
   const qxl = types.filter((type) => !groupedTypeIds.includes(type.id)).map((type) => ({ value: type.id, label: type.label }));
   const aether = types.filter((type) => ['aetherMobs', 'aetherCurves', 'daedalusModels'].includes(type.id)).map((type) => ({ value: type.id, label: type.id === 'daedalusModels' ? 'Daedalus Models' : type.label }));
   const hephaestus = types.filter((type) => hephaestusIds.includes(type.id)).map((type) => ({ value: type.id, label: type.label.replace(/^Hephaestus\s+/, '') }));
@@ -843,7 +843,7 @@ function typeOptions(types: ContentType[]) {
   const dungeons = types.filter((type) => ['ariadneDungeons', 'ariadnePowers'].includes(type.id)).map((type) => ({ value: type.id, label: type.label }));
   const factionLabels: Record<string, string> = { factionsBuildings: 'Buildings', factionsPalettes: 'Build Palettes', factionsWarUpgrades: 'War Upgrades', factionsLogistics: 'War Logistics', factionsCampaign: 'War Campaign', factionsScoring: 'War Scoring', factionsEdicts: 'Imperial Edicts', factionsPopulation: 'Alliance Balance', factionsGear: 'War Gear', factionsEconomy: 'Economy Rules', factionsCharters: 'Town Charters', factionsQuarter: 'Capital Quarter', factionsHome: 'Hearth & Residents', factionsTitles: 'Faction Titles', factionsHunger: 'Hunger', factionsLandsturm: 'Landsturm & Mercenaries', factionsMetas: 'World Bosses' };
   const factions = types.filter((type) => type.id in factionLabels).map((type) => ({ value: type.id, label: factionLabels[type.id] }));
-  const shared = types.filter((type) => type.id === 'translations').map((type) => ({ value: type.id, label: type.label }));
+  const shared = types.filter((type) => ['translations', 'wikiArticles'].includes(type.id)).map((type) => ({ value: type.id, label: type.label }));
   return [
     ...(qxl.length ? [{ group: 'QXL', items: qxl }] : []),
     ...(aether.length ? [{ group: 'Aether', items: aether }] : []),

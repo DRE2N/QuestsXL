@@ -7,8 +7,10 @@ import { freeId, idFromName, replaceOwnId, setName } from '../../model/copyConte
 import type { Point } from '../../model/places';
 import { starterYaml } from '../../model/starters';
 import { TEMPLATES, type Answers, type Question } from '../../model/templates';
+import { WIKI, withTitles } from '../../model/wiki';
 import { TimedDefenseWizard } from '../events/TimedDefenseWizard';
 import { AssetSelect, assetChoices } from '../fields/AssetSelect';
+import { useTextLanguage } from '../fields/TranslationField';
 import { craftingItems } from '../hephaestus/HephaestusWorkspace';
 import { JOIN_FIRST, useInGame } from '../ingame/InGame';
 
@@ -31,6 +33,8 @@ export function NewContentDialog({ opened, onClose, type, typeLabel, folder: cur
   const [answers, setAnswers] = useState<Answers>({});
   const [place, setPlace] = useState<Point | null>(null);
   const game = useInGame();
+  const [language] = useTextLanguage();
+  const wiki = type === WIKI;
   useEffect(() => {
     if (!opened) return;
     setNameText(copyOf ? `${displayNameOf(copyOf.item)} (copy)` : '');
@@ -45,7 +49,8 @@ export function NewContentDialog({ opened, onClose, type, typeLabel, folder: cur
   const template = templates.find(({ id }) => id === choice);
   const folders = useMemo(() => [...new Set(items.map((item) => folderOf(item.path)).filter(Boolean))].sort(), [items]);
   const ids = useMemo(() => items.map((item) => item.id.split('/').at(-1)!), [items]);
-  const id = typedId ?? (name.trim() ? freeId(copyOf ? idFromName(name.replace(/\(copy\)/, 'copy')) : idFromName(name), ids) : '');
+  const wanted = idFromName(copyOf ? name.replace(/\(copy\)/, 'copy') : name);
+  const id = typedId ?? (name.trim() ? freeId(wiki ? wanted.toLowerCase() : wanted, ids) : '');
   const cleanFolder = folder.trim().replace(/\\/g, '/').replace(/^\/+|\/+$/g, '');
   const shared = type in SHARED_FILES;
   const path = !id ? '' : shared ? `${cleanFolder || SHARED_FILES[type]}#${id}` : `${cleanFolder ? `${cleanFolder}/` : ''}${id}.yml`;
@@ -55,8 +60,10 @@ export function NewContentDialog({ opened, onClose, type, typeLabel, folder: cur
   const open = template?.questions.some((question) => !question.optional && answer(question) === '');
 
   const create = () => {
-    if (copyOf) {
-      const german = /\(copy\)$/.test(name.trim()) ? name.trim().replace(/\(copy\)$/, '(Kopie)') : name.trim();
+    const german = /\(copy\)$/.test(name.trim()) ? name.trim().replace(/\(copy\)$/, '(Kopie)') : name.trim();
+    if (wiki) {
+      onCreate(path, copyOf ? withTitles(copyOf.yaml, { en: name.trim(), de: german }) : withTitles(starterYaml(type, path, catalog), { [language]: name.trim() }));
+    } else if (copyOf) {
       onCreate(path, setName(replaceOwnId(copyOf.yaml, copyOf.item.id.split('/').at(-1)!, id), name.trim(), german));
     } else if (template) {
       onCreate(path, template.build(id, name.trim(), Object.fromEntries(template.questions.map((question) => [question.id, answer(question)])), place), template.next);
@@ -74,9 +81,9 @@ export function NewContentDialog({ opened, onClose, type, typeLabel, folder: cur
             <button key={option} type="button" role="radio" aria-checked={choice === option} onClick={() => { setChoice(option); setAnswers({}); }}><strong>{label}</strong><span>{description}</span></button>
           ))}
         </div>}
-        <TextInput label="Name" data-autofocus value={name} onChange={(event) => setNameText(event.currentTarget.value)} />
-        <div className="fieldRow" style={{ gridTemplateColumns: '1fr 1fr' }}>
-          <Autocomplete label={shared ? 'File' : 'Folder'} placeholder={shared ? SHARED_FILES[type] : 'None'} data={folders} value={folder} onChange={setFolder} error={folderError} />
+        <TextInput label={wiki ? 'Title' : 'Name'} data-autofocus value={name} onChange={(event) => setNameText(event.currentTarget.value)} />
+        <div className="fieldRow" style={{ gridTemplateColumns: wiki ? '1fr' : '1fr 1fr' }}>
+          {!wiki && <Autocomplete label={shared ? 'File' : 'Folder'} placeholder={shared ? SHARED_FILES[type] : 'None'} data={folders} value={folder} onChange={setFolder} error={folderError} />}
           <TextInput label="ID" description="Other content refers to it by this." value={id} error={idError} onChange={(event) => setTypedId(event.currentTarget.value || undefined)} />
         </div>
         {template && <div className="fieldRow" style={{ gridTemplateColumns: '1fr 1fr' }}>

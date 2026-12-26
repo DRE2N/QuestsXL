@@ -1,10 +1,12 @@
 import { stringify } from 'yaml';
 import type { Catalog } from '../api/types';
 import { emptyTitleSet } from './factionTitles';
+import { WIKI, writeArticle } from './wiki';
 import { idFromEditorPath, serializeQxlDocument, starterDoc } from './qxlDocument';
 
 /** The first content of a new file of the given type. */
 export function starterYaml(type: string, path: string, catalog: Catalog) {
+  if (type === WIKI) return writeArticle({ parent: '', first: false, en: '', de: '' });
   if (type === 'aetherMobs') {
     const id = idFromEditorPath(path);
     return stringify({ class: 'AetherbaseMob', displayType: 'pig', instancable: false, name: { en: id, de: id }, attributes: { health: 30, speed: 0.2 } });

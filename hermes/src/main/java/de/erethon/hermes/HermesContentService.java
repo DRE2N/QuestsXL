@@ -106,6 +106,7 @@ public class HermesContentService {
             issues.addAll(reloadAllHephaestusContent());
             issues.addAll(reloadHecate());
             issues.addAll(reloadAriadne());
+            issues.addAll(reloadWiki());
             issues.addAll(reloadFactionsBuildings());
             issues.addAll(reloadFactionsBuildingTags());
             issues.addAll(reloadFactionsPalettes());
@@ -158,6 +159,9 @@ public class HermesContentService {
         if (isVirtualHephaestusType(type)) {
             return listVirtualHephaestusItems(type).size();
         }
+        if (type == HermesContentType.WIKI_ARTICLES) {
+            return wiki().ids().size();
+        }
         Path root = requireRoot(type);
         if (!Files.exists(root)) {
             return 0;
@@ -177,6 +181,9 @@ public class HermesContentService {
         }
         if (isVirtualHephaestusType(type)) {
             return listVirtualHephaestusItems(type);
+        }
+        if (type == HermesContentType.WIKI_ARTICLES) {
+            return listWikiArticles();
         }
         List<Map<String, Object>> result = new ArrayList<>();
         if (!type.directory()) {
@@ -202,6 +209,14 @@ public class HermesContentService {
         }
         if (isVirtualHephaestusType(type)) {
             return readVirtualHephaestus(type, itemPath);
+        }
+        if (type == HermesContentType.WIKI_ARTICLES) {
+            String id = WikiArticles.id(itemPath);
+            if (wiki().files(id).isEmpty()) {
+                throw new IllegalArgumentException("Wiki article does not exist: " + id);
+            }
+            return Map.of("type", type.id(), "path", displayPath(type, itemPath), "yaml", WikiArticles.toYaml(wiki().read(id)),
+                    "exists", true, "draft", readDraft(type, itemPath));
         }
         Path path = resolveContentPath(type, itemPath, false);
         String yaml = Files.exists(path) ? Files.readString(path, StandardCharsets.UTF_8) : "";
@@ -425,6 +440,9 @@ public class HermesContentService {
                 return Map.of("valid", false, "errors", dungeonValidation.errors());
             }
         }
+        if (type == HermesContentType.WIKI_ARTICLES) {
+            return validateWikiArticle(itemPath, yaml);
+        }
         return Map.of("valid", true, "errors", List.of(), "warnings", warnings);
     }
 
@@ -598,9 +616,21 @@ public class HermesContentService {
                         "errors", validationMessages(balanceValidation, "errors")));
             }
         }
+        if (type == HermesContentType.WIKI_ARTICLES) {
+            List<Map<String, Object>> problems = validationMessages(validateWikiArticle(itemPath, yaml), "errors");
+            if (!problems.isEmpty()) {
+                return CompletableFuture.completedFuture(Map.of("success", false, "errors", problems));
+            }
+        }
         CompletableFuture<Map<String, Object>> future = new CompletableFuture<>();
         Bukkit.getScheduler().runTask(plugin, () -> {
             try {
+                if (type == HermesContentType.WIKI_ARTICLES) {
+                    List<Map<String, Object>> errors = new ArrayList<>(publishWithoutReload(type, itemPath, yaml).errors());
+                    errors.addAll(reloadWiki());
+                    future.complete(Map.of("success", true, "errors", errors, "path", displayPath(type, itemPath)));
+                    return;
+                }
                 if (isVirtualHephaestusType(type)) {
                     publishVirtualHephaestus(type, itemPath, yaml);
                     dropPublishedDraft(type, itemPath, yaml);
@@ -754,6 +784,10 @@ public class HermesContentService {
      */
     public ContentFile contentFile(Path file) {
         Path live = file.toAbsolutePath().normalize();
+        Path articles = HermesContentType.WIKI_ARTICLES.root().toPath().toAbsolutePath().normalize();
+        if (live.startsWith(articles)) {
+            return isWikiFile(articles.relativize(live)) ? new ContentFile(HermesContentType.WIKI_ARTICLES, normalize(articles.relativize(live)), live, true) : null;
+        }
         if (!live.getFileName().toString().endsWith(".yml")) {
             return null;
         }
@@ -783,6 +817,10 @@ public class HermesContentService {
         if (!file.whole()) {
             return Files.exists(resolveDraftPath(file.type(), file.itemPath()));
         }
+        if (file.type() == HermesContentType.WIKI_ARTICLES) {
+            // The web editor has one draft for both languages.
+            return Files.exists(resolveDraftPath(file.type(), idFromPath(file.itemPath())));
+        }
         Path drafts = draftRoot.resolve(file.type().id());
         if (!Files.isDirectory(drafts)) {
             return false;
@@ -808,7 +846,8 @@ public class HermesContentService {
                 scripts.add(file);
                 return;
             }
-            List<Map<String, Object>> errors = file.whole() ? validateYaml(yaml).errors()
+            List<Map<String, Object>> errors = file.type() == HermesContentType.WIKI_ARTICLES ? validateWikiFile(file, yaml)
+                    : file.whole() ? validateYaml(yaml).errors()
                     : validateForPublish(file.type(), file.itemPath(), yaml);
             if (errors.isEmpty()) {
                 direct.put(file, yaml);
@@ -1012,6 +1051,9 @@ public class HermesContentService {
                 return validationMessages(balanceValidation, "errors");
             }
         }
+        if (type == HermesContentType.WIKI_ARTICLES) {
+            return validationMessages(validateWikiArticle(itemPath, yaml), "errors");
+        }
         return List.of();
     }
 
@@ -1174,6 +1216,13 @@ public class HermesContentService {
             errors.addAll(plugin.getGitExportService().markDirty(type, displayPath(type, itemPath), virtualContentPath(type, itemPath), false));
             return new PublishWriteResult(displayPath(type, itemPath), reloadGroupFor(type, itemPath), errors);
         }
+        if (type == HermesContentType.WIKI_ARTICLES) {
+            String id = WikiArticles.id(itemPath);
+            backupWikiArticle(id);
+            wiki().write(id, WikiArticles.fromYaml(yaml));
+            dropPublishedDraft(type, itemPath, yaml);
+            return new PublishWriteResult(displayPath(type, itemPath), reloadGroupFor(type, itemPath), markWikiArticleDirty(id));
+        }
         Path live = resolveContentPath(type, itemPath, true);
         backup(live, type, itemPath);
         Files.createDirectories(live.getParent());
@@ -1195,6 +1244,7 @@ public class HermesContentService {
             case BALANCE_PROFILES -> "HermesBalance";
             case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS, FACTIONS_PALETTES, FACTIONS_WAR_UPGRADES, FACTIONS_LOGISTICS, FACTIONS_CAMPAIGN, FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME, FACTIONS_TITLES, FACTIONS_HUNGER -> "Factions";
             case ARIADNE_DUNGEONS, ARIADNE_POWERS, ARIADNE_CHAMBERS -> "Ariadne";
+            case WIKI_ARTICLES -> "Athena";
             case TRANSLATIONS -> translationPluginName(itemPath);
             default -> type.label();
         };
@@ -1283,6 +1333,10 @@ public class HermesContentService {
                     ));
                     return;
                 }
+                if (type == HermesContentType.WIKI_ARTICLES) {
+                    future.complete(deleteWikiArticle(WikiArticles.id(itemPath)));
+                    return;
+                }
                 requireDirectoryType(type, "Delete");
                 Path live = resolveContentPath(type, itemPath, false);
                 backup(live, type, itemPath);
@@ -1324,6 +1378,10 @@ public class HermesContentService {
                     ));
                     return;
                 }
+                if (type == HermesContentType.WIKI_ARTICLES) {
+                    future.complete(moveWikiArticle(WikiArticles.id(itemPath), WikiArticles.id(nextPath)));
+                    return;
+                }
                 requireDirectoryType(type, "Move");
                 if ((type == HermesContentType.EVENTS || type == HermesContentType.QUESTS)
                         && !idFromPath(itemPath).equalsIgnoreCase(idFromPath(nextPath))) {
@@ -1358,6 +1416,104 @@ public class HermesContentService {
             }
         });
         return future;
+    }
+
+    private static WikiArticles wiki() {
+        return new WikiArticles(HermesContentType.WIKI_ARTICLES.root().toPath());
+    }
+
+    private static boolean isWikiFile(Path relative) {
+        return relative.getNameCount() == 2 && WikiArticles.LANGUAGES.contains(relative.getName(0).toString())
+                && relative.getFileName().toString().endsWith(".md");
+    }
+
+    private List<Map<String, Object>> listWikiArticles() throws IOException {
+        WikiArticles wiki = wiki();
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (String id : wiki.ids()) {
+            Map<String, Object> item = itemDto(HermesContentType.WIKI_ARTICLES, id + ".yml", wiki.files(id).getFirst(), true);
+            String name = WikiArticles.name(wiki.read(id));
+            if (!name.isEmpty()) item.put("name", name);
+            result.add(item);
+        }
+        return result;
+    }
+
+    private Map<String, Object> validateWikiArticle(String itemPath, String yaml) {
+        String location = displayPath(HermesContentType.WIKI_ARTICLES, itemPath);
+        try {
+            String id = WikiArticles.id(itemPath);
+            WikiArticles.Article article = WikiArticles.fromYaml(yaml);
+            List<Map<String, Object>> errors = WikiArticles.problems(id, article).stream().map(problem -> error("Wiki article", problem, location)).toList();
+            List<Map<String, Object>> warnings = WikiArticles.warnings(id, article, wiki().ids()).stream().map(warning -> error("Wiki article", warning, location)).toList();
+            return Map.of("valid", errors.isEmpty(), "errors", errors, "warnings", warnings);
+        } catch (IOException | InvalidConfigurationException | IllegalArgumentException e) {
+            return Map.of("valid", false, "errors", List.of(error("Wiki article", e.getMessage(), location)));
+        }
+    }
+
+    /** Checks the Markdown file of one language, which was edited outside of the web editor. */
+    private static List<Map<String, Object>> validateWikiFile(ContentFile file, String markdown) {
+        return WikiArticles.title(WikiArticles.withoutSettings(markdown)).isEmpty()
+                ? List.of(error("Wiki article", "The text has to start with its title, like “# The World”.", file.itemPath())) : List.of();
+    }
+
+    private void backupWikiArticle(String id) throws IOException {
+        for (String language : WikiArticles.LANGUAGES) {
+            backupAs(wiki().file(language, id), HermesContentType.WIKI_ARTICLES, language + "/" + id + ".md");
+        }
+    }
+
+    private List<Map<String, Object>> markWikiArticleDirty(String id) {
+        List<Map<String, Object>> errors = new ArrayList<>();
+        for (String language : WikiArticles.LANGUAGES) {
+            Path file = wiki().file(language, id);
+            errors.addAll(plugin.getGitExportService().markDirty(HermesContentType.WIKI_ARTICLES, language + "/" + id + ".md", file, !Files.exists(file)));
+        }
+        return errors;
+    }
+
+    private Map<String, Object> deleteWikiArticle(String id) throws IOException {
+        List<Path> files = wiki().files(id);
+        if (files.isEmpty()) throw new IllegalArgumentException("Wiki article does not exist: " + id);
+        List<String> links = wiki().linkingTo(id);
+        backupWikiArticle(id);
+        for (Path file : files) Files.delete(file);
+        deleteDraftIfExists(HermesContentType.WIKI_ARTICLES, id);
+        List<Map<String, Object>> errors = new ArrayList<>(reloadWiki());
+        errors.addAll(markWikiArticleDirty(id));
+        if (!links.isEmpty()) errors.add(error("Used by other articles", "These articles still link to the deleted one or belong to it: " + String.join(", ", links) + ".", id));
+        return Map.of("success", true, "errors", errors, "path", id + ".yml");
+    }
+
+    private Map<String, Object> moveWikiArticle(String id, String nextId) throws IOException {
+        WikiArticles wiki = wiki();
+        if (wiki.files(id).isEmpty()) throw new IllegalArgumentException("Wiki article does not exist: " + id);
+        if (wiki.ids().stream().anyMatch(nextId::equalsIgnoreCase)) throw new IllegalArgumentException("There is already an article with the ID " + nextId + ".");
+        List<String> links = wiki.linkingTo(id);
+        if (!links.isEmpty()) throw new IllegalArgumentException("These articles link to it or belong to it: " + String.join(", ", links) + ". Change them first, or change only the title.");
+        backupWikiArticle(id);
+        wiki.write(nextId, wiki.read(id));
+        for (Path file : wiki.files(id)) Files.delete(file);
+        drafts.move(HermesContentType.WIKI_ARTICLES.id(), id + ".yml", nextId + ".yml", nextId + ".yml");
+        List<Map<String, Object>> errors = new ArrayList<>(reloadWiki());
+        errors.addAll(markWikiArticleDirty(id));
+        errors.addAll(markWikiArticleDirty(nextId));
+        return Map.of("success", true, "errors", errors, "path", nextId + ".yml", "oldPath", id + ".yml");
+    }
+
+    private List<Map<String, Object>> reloadWiki() {
+        // Servers without the wiki have nothing to reload.
+        if (!Bukkit.getPluginManager().isPluginEnabled("Athena")) return List.of();
+        List<String> answers = new ArrayList<>();
+        var sender = Bukkit.createCommandSender(message ->
+                answers.add(net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer.plainText().serialize(message)));
+        try {
+            if (Bukkit.dispatchCommand(sender, "athena:wiki reload") && answers.stream().noneMatch(answer -> answer.contains("failed"))) return List.of();
+            return List.of(error("Reload failed", String.join(" ", answers), "Athena"));
+        } catch (RuntimeException e) {
+            return List.of(exceptionError("Reload failed", e, "Athena"));
+        }
     }
 
     private List<Map<String, Object>> listTranslationItems() throws IOException {
@@ -1640,6 +1796,7 @@ public class HermesContentService {
                 case WORLD_POINTS -> reloadWorldPoints();
                 case HECATE_TRAVEL_LOOKS -> reloadHecateTravelLooks();
                 case ARIADNE_DUNGEONS, ARIADNE_POWERS, ARIADNE_CHAMBERS -> reloadAriadne();
+                case WIKI_ARTICLES -> reloadWiki();
                 case BALANCE_PROFILES -> List.of();
                 case FACTIONS_BUILDINGS -> reloadFactionsBuildings();
                 case FACTIONS_BUILDING_TAGS -> reloadFactionsBuildingTags();
@@ -1667,6 +1824,7 @@ public class HermesContentService {
             case "hecate", "spellbook" -> reloadHecate();
             case "factions" -> reloadFactionsBuildings();
             case "ariadne" -> reloadAriadne();
+            case "athena" -> reloadWiki();
             default -> List.of(error("Reload skipped", "Hermes does not know a safe reload path for " + pluginName + ".", pluginName));
         };
     }

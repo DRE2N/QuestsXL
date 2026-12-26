@@ -66,6 +66,7 @@ public enum HermesContentType {
     ARIADNE_POWERS("ariadnePowers", "Powers", false, () -> pluginDataFolder("Ariadne", "powers.yml")),
     ARIADNE_CHAMBERS("ariadneChambers", "Dungeon Chambers", true, () -> pluginDataFolder("Ariadne", "chambers")),
     DAEDALUS_MODELS("daedalusModels", "Models", true, () -> pluginDataFolder("Daedalus", "models")),
+    WIKI_ARTICLES("wikiArticles", "Wiki", true, () -> pluginDataFolder("Athena", "pages")),
     TRANSLATIONS("translations", "Translations", false, () -> new File("plugins"));
 
     private final String id;
@@ -97,6 +98,7 @@ public enum HermesContentType {
             // Chambers are built in the game.
             case ANIMATIONS, BLOCKS, REGIONS, RESPAWNS, EXPLORATION_SETS, LOCATIONS, FACTIONS_BUILDING_TAGS, ARIADNE_CHAMBERS -> false;
             case ARIADNE_DUNGEONS, ARIADNE_POWERS -> Bukkit.getPluginManager().isPluginEnabled("Ariadne");
+            case WIKI_ARTICLES -> Bukkit.getPluginManager().isPluginEnabled("Athena");
             default -> true;
         };
     }
@@ -118,6 +120,7 @@ public enum HermesContentType {
             case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS, FACTIONS_PALETTES, FACTIONS_WAR_UPGRADES, FACTIONS_LOGISTICS, FACTIONS_CAMPAIGN, FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME, FACTIONS_TITLES, FACTIONS_HUNGER -> "Factions";
             case ARIADNE_DUNGEONS, ARIADNE_POWERS, ARIADNE_CHAMBERS -> "Ariadne";
             case DAEDALUS_MODELS -> "Daedalus";
+            case WIKI_ARTICLES -> "Athena";
             case BALANCE_PROFILES, TRANSLATIONS -> "";
         };
     }
@@ -178,6 +181,7 @@ public enum HermesContentType {
             case ARIADNE_POWERS -> "powers.yml";
             case ARIADNE_CHAMBERS -> "chambers/" + normalized;
             case DAEDALUS_MODELS -> "models/" + normalized;
+            case WIKI_ARTICLES -> "pages/" + normalized;
             case TRANSLATIONS -> normalized;
             case ANIMATIONS -> "animations/" + normalized;
             case BLOCKS -> "blocks/" + normalized;

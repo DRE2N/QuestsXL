@@ -47,7 +47,7 @@ export function VisualWorkspace({ graph, selectedItem, onRefreshItems, onOpenPat
     return <DaedalusModelsWorkspace selectedPath={selectedPath} selectedItem={selectedItem} disabled={disabled} onRefreshItems={onRefreshItems} onOpenPath={onOpenPath} onChecks={onChecks} />;
   }
   const Workspace = WORKSPACES[selectedType] ?? RawWorkspace;
-  return <Workspace key={selectedType === 'dialogues' ? selectedPath : selectedType} {...props} />;
+  return <Workspace key={selectedType === 'dialogues' ? selectedPath : selectedType} {...props} onOpenPath={onOpenPath} />;
 }
 
 function GraphWorkspace({ doc, contentId, selection, issues, sourceJump, changed, onSelect, onMutate, onPublish, notify, selectedType, selectedPath, yaml, catalog, assets, disabled, onYamlChange }: WorkspaceProps & GraphProps) {
