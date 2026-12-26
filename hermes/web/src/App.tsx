@@ -53,6 +53,7 @@ import { EditPanel } from './components/qxl/EditPanel';
 import { issuesByStep, stepAtPath } from './model/steps';
 import { ConnectionList, ProblemList, SidePanel, type PanelTab } from './components/qxl/SidePanel';
 import { GRAPH_TYPES } from './components/workspaces';
+import { MapUpdatesPage } from './components/mapUpdates/MapUpdatesPage';
 import { ServerControlPage } from './components/server/ServerControlPage';
 import { NamedLocationsWorkspace } from './components/locations/NamedLocationsWorkspace';
 import { BalanceWorkspace } from './components/balance/BalanceWorkspace';
@@ -129,11 +130,11 @@ const scopedMessages = (messages: CheckMessage[], type: string, path: string) =>
   location: message.location && message.location !== 'draft' ? message.location : path
 }));
 
-type View = 'dashboard' | 'content' | 'locations' | 'balance' | 'server';
-const PAGES: Array<[View, string]> = [['dashboard', 'Overview'], ['content', 'Content'], ['locations', 'Locations'], ['balance', 'Balance'], ['server', 'Server']];
+type View = 'dashboard' | 'content' | 'locations' | 'balance' | 'maps' | 'server';
+const PAGES: Array<[View, string]> = [['dashboard', 'Overview'], ['content', 'Content'], ['locations', 'Locations'], ['balance', 'Balance'], ['maps', 'Map updates'], ['server', 'Server']];
 
 function viewOf({ view, type, path }: { view: string; type: string; path: string }): View {
-  if (view === 'server' || view === 'locations' || view === 'balance') return view;
+  if (view === 'server' || view === 'locations' || view === 'balance' || view === 'maps') return view;
   return type || path ? 'content' : 'dashboard';
 }
 
@@ -1067,6 +1068,8 @@ export default function App() {
         <AppShell.Main className="workspace">
           {view === 'server'
             ? <ServerControlPage />
+            : view === 'maps'
+            ? <MapUpdatesPage role={me.role} onOpenServer={() => openPage('server')} notify={showToast} />
             : view === 'locations'
             ? <NamedLocationsWorkspace canEdit={canEdit} worlds={assets.worlds} />
             : view === 'balance'

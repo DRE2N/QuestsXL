@@ -11,10 +11,17 @@ public final class Hermes extends JavaPlugin {
     private HermesWebServer webServer;
     private InGameLink inGameLink;
     private WorldMap worldMap;
+    private MapUpdates mapUpdates;
+
+    @Override
+    public void onLoad() {
+        ensureConfigDefaults();
+        mapUpdates = new MapUpdates(this);
+        mapUpdates.install();
+    }
 
     @Override
     public void onEnable() {
-        ensureConfigDefaults();
         if (Hecate.getInstance() == null || Hecate.getInstance().getDatabaseManager() == null) {
             getLogger().warning("Hecate database is unavailable; Hermes is disabled for this startup.");
             getServer().getPluginManager().disablePlugin(this);
@@ -29,6 +36,7 @@ public final class Hermes extends JavaPlugin {
             return;
         }
         gitExportService = new HermesGitExportService(this);
+        mapUpdates.exportContent();
         getServer().getPluginManager().registerEvents(new HermesNamedLocationListener(this), this);
         if (getServer().getPluginManager().isPluginEnabled("Ariadne")) {
             getServer().getPluginManager().registerEvents(new HermesDungeons.ChamberListener(this), this);
@@ -53,6 +61,7 @@ public final class Hermes extends JavaPlugin {
             webServer = null;
         }
         if (worldMap != null) worldMap.close();
+        if (mapUpdates != null) mapUpdates.close();
     }
 
     public HermesRoleService getRoleService() {
@@ -65,6 +74,10 @@ public final class Hermes extends JavaPlugin {
 
     InGameLink getInGameLink() {
         return inGameLink;
+    }
+
+    MapUpdates getMapUpdates() {
+        return mapUpdates;
     }
 
     WorldMap getWorldMap() {
@@ -104,6 +117,10 @@ public final class Hermes extends JavaPlugin {
         config.addDefault("debug.playerName", "");
         config.addDefault("staticPath", "");
         config.addDefault("maxModelUploadBytes", 26214400);
+        config.addDefault("mapUpdates.world", "Erethon");
+        config.addDefault("mapUpdates.tool", "");
+        config.addDefault("mapUpdates.memory", "4g");
+        config.addDefault("mapUpdates.exportMemory", "6g");
         config.addDefault("git.enabled", false);
         config.addDefault("git.repoUrl", "");
         config.addDefault("git.branch", "dev");

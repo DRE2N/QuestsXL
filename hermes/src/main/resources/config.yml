@@ -11,6 +11,13 @@ debug:
   playerName: ""
 staticPath: ""
 maxModelUploadBytes: 26214400
+# Merges new versions of the WorldPainter map into the world.
+mapUpdates:
+  world: "Erethon"
+  # The folder with Penelope and, in the folder worldpainter, the libraries of WorldPainter. Empty means penelope in this folder.
+  tool: ""
+  memory: "4g"
+  exportMemory: "6g"
 git:
   enabled: false
   repoUrl: ""

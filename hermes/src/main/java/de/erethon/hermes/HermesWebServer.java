@@ -354,6 +354,10 @@ public class HermesWebServer {
             handleWorldApi(exchange, path.substring("/api/world/".length()));
             return;
         }
+        if (path.startsWith("/api/map-updates/")) {
+            handleMapUpdateApi(exchange, path.substring("/api/map-updates/".length()));
+            return;
+        }
         if (path.startsWith("/api/ingame/")) {
             handleInGameApi(exchange, path.substring("/api/ingame/".length()));
             return;
@@ -456,6 +460,45 @@ public class HermesWebServer {
         routes.put("incidentPreview", "/api/incidents/preview");
         result.put("routes", routes);
         return result;
+    }
+
+    private void handleMapUpdateApi(HttpExchange exchange, String path) throws IOException {
+        MapUpdates updates = plugin.getMapUpdates();
+        Map<String, String> query = query(exchange);
+        switch (path) {
+            case "status" -> requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.VIEWER, user -> sendJson(exchange, 200, updates.status())));
+            case "regions" -> requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.VIEWER, user -> sendJson(exchange, 200, updates.regions())));
+            case "result" -> requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.VIEWER, user ->
+                    sendBytes(exchange, 200, "application/json; charset=utf-8", Files.readAllBytes(updates.result(query.get("id"))))));
+            case "picture" -> requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.VIEWER, user ->
+                    sendBytes(exchange, 200, "image/png", Files.readAllBytes(updates.picture(query.get("id"), query.getOrDefault("name", ""))))));
+            case "upload" -> requireMethod(exchange, "PUT", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> sendJson(exchange, 200, Map.of("received",
+                    updates.upload(query.get("name"), Long.parseLong(query.getOrDefault("offset", "")), Long.parseLong(query.getOrDefault("total", "")),
+                            exchange.getRequestBody(), user.playerName())))));
+            case "start" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
+                JsonObject body = readJson(exchange);
+                List<String> regions = new ArrayList<>();
+                if (body.has("regions")) body.getAsJsonArray("regions").forEach(region -> regions.add(region.getAsString()));
+                List<MapUpdateStore.Zone> zones = new ArrayList<>();
+                if (body.has("zones")) body.getAsJsonArray("zones").forEach(zone -> zones.add(GSON.fromJson(zone, MapUpdateStore.Zone.class)));
+                sendJson(exchange, 200, updates.start(optionalString(body, "id"), regions, optionalString(body, "newMap"), zones, user.playerName()));
+            }));
+            case "delete" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
+                updates.delete(requiredString(readJson(exchange), "id"));
+                sendJson(exchange, 200, Map.of("success", true));
+            }));
+            case "schedule", "unschedule", "undo", "keep", "origin", "delete-map" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.ADMIN, user -> {
+                JsonObject body = readJson(exchange);
+                switch (path) {
+                    case "schedule", "unschedule" -> updates.schedule(requiredString(body, "id"), path.equals("schedule"), user.playerName());
+                    case "undo", "keep" -> updates.scheduleUndo(requiredString(body, "id"), path.equals("undo"), user.playerName());
+                    case "origin" -> updates.setOrigin(requiredString(body, "map"));
+                    default -> updates.deleteMap(requiredString(body, "map"));
+                }
+                sendJson(exchange, 200, Map.of("success", true));
+            }));
+            default -> sendJson(exchange, 404, Map.of("error", "Not found"));
+        }
     }
 
     private void handleWorldApi(HttpExchange exchange, String path) throws IOException {
