@@ -3,17 +3,58 @@ import type { IndexEntry } from '../../model/contentIndex';
 /** What Argus records, with the type of the files that define it. */
 const TYPES = { skills: 'spellbookSpells', disciplines: 'hecateTraitlines', enemies: 'aetherMobs', quests: 'quests', events: 'events' } as const;
 
+/** Only named in the insights, without values of their own. */
+const FILE_TYPES = { ...TYPES, items: 'hephaestusItems', effects: 'spellbookEffects' } as const;
+
+/** Where the server keeps the files of a type. Longer folders come first. */
+const FOLDERS: Array<[string, string]> = [
+  ['Spellbook/spells/', 'spellbookSpells'], ['Spellbook/traits/', 'spellbookTraits'], ['Spellbook/effects/', 'spellbookEffects'],
+  ['Aether/creatures/', 'aetherMobs'], ['Hephaestus/items/', 'hephaestusItems'], ['Hephaestus/upgrades/', 'hephaestusUpgrades'],
+  ['Hephaestus/recipes/', 'hephaestusJobRecipes'], ['Hephaestus/shops/', 'hephaestusShops'], ['Hecate/classes/', 'hecateClasses'], ['Hecate/traitlines/', 'hecateTraitlines'],
+  ['QuestsXL/quests/', 'quests'], ['QuestsXL/events/', 'events'], ['QuestsXL/interactions/', 'interactions'], ['QuestsXL/macros/', 'macros'], ['QuestsXL/dialogues/', 'dialogues'],
+  ['Factions/buildings/', 'factionsBuildings'], ['Factions/palettes/', 'factionsPalettes'], ['Ariadne/dungeons/', 'ariadneDungeons'], ['Ariadne/chambers/', 'ariadneChambers']
+];
+
+/** Types that are a single file. */
+const SINGLE_FILES: Record<string, string> = {
+  'Aether/mob-attribute-curves.yml': 'aetherCurves', 'Hephaestus/cosmetics.yml': 'hephaestusCosmetics', 'Hephaestus/silk_drops.yml': 'hephaestusSilkDrops',
+  'Hecate/combat.yml': 'hecateCombat', 'Hecate/masteries.yml': 'hecateMasteries', 'Hecate/trials.yml': 'hecateTrials', 'Hecate/travelLooks.yml': 'hecateTravelLooks',
+  'QuestsXL/worldPoints.yml': 'worldPoints', 'Factions/buildingTags.yml': 'factionsBuildingTags', 'Factions/home/home.yml': 'factionsHome', 'Factions/titles.yml': 'factionsTitles',
+  'Factions/hunger.yml': 'factionsHunger', 'Ariadne/powers.yml': 'ariadnePowers',
+  ...Object.fromEntries(['upgrades:WarUpgrades', 'logistics', 'campaign', 'scoring', 'edicts', 'population', 'gear', 'metas', 'landsturm', 'economy', 'charters', 'quarter'].map((entry) => {
+    const [file, type = file[0].toUpperCase() + file.slice(1)] = entry.split(':');
+    return [`Factions/war/${file}.yml`, `factions${type}`];
+  }))
+};
+
 export type InsightKind = keyof typeof TYPES;
+export type FileKind = keyof typeof FILE_TYPES;
 export type ContentFileRef = { type: string; path: string };
 
 export const nameOf = (path: string) => path.split('/').at(-1)!.replace(/\.ya?ml$/i, '');
 export const kindOf = (type: string) => (Object.keys(TYPES) as InsightKind[]).find((kind) => TYPES[kind] === type);
 
 /** The file behind a recorded name. Variants of an event have the name of its file in front. */
-export function findInsightFile(index: IndexEntry[], kind: InsightKind, name: string): ContentFileRef | undefined {
-  const files = index.filter((entry) => entry.type === TYPES[kind]);
+export function findInsightFile(index: IndexEntry[], kind: FileKind, name: string): ContentFileRef | undefined {
+  const files = index.filter((entry) => entry.type === FILE_TYPES[kind]);
+  if (kind === 'items') {
+    // Two namespaces can have an item with the same name.
+    const [namespace, key] = name.includes(':') ? name.split(':') : ['erethon', name];
+    const same = files.filter((file) => nameOf(file.path) === key);
+    return same.find((file) => file.path.split('/').includes(namespace)) ?? (namespace === 'minecraft' ? undefined : same[0]);
+  }
   return files.find((file) => nameOf(file.path) === name) ?? (kind === 'events'
     ? files.filter((file) => name.startsWith(`${nameOf(file.path)}_`)).sort((left, right) => nameOf(right.path).length - nameOf(left.path).length)[0] : undefined);
+}
+
+/** The editor for a file of the server, if there is one. */
+export function findChangedFile(index: IndexEntry[], path: string): ContentFileRef | undefined {
+  // The list of a single file has nothing else, so its editor opens it without a path.
+  if (SINGLE_FILES[path]) return { type: SINGLE_FILES[path], path: '' };
+  const folder = FOLDERS.find(([start]) => path.startsWith(start));
+  if (!folder) return undefined;
+  const rest = path.slice(folder[0].length);
+  return index.find((entry) => entry.type === folder[1] && entry.path === rest);
 }
 
 /** The part of the address that shows something, such as `skill=fireball`. */

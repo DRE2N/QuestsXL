@@ -1,5 +1,5 @@
 import { expect, test } from 'bun:test';
-import { describeInsight, findInsightFile, insightHash } from '../src/components/insights/insightFiles';
+import { describeInsight, findChangedFile, findInsightFile, insightHash } from '../src/components/insights/insightFiles';
 
 const index = [
   { type: 'spellbookSpells', path: 'mage/Fireball.yml', id: 'Fireball' },
@@ -12,6 +12,21 @@ test('finds the file behind a recorded name', () => {
   expect(findInsightFile(index, 'enemies', 'Fireball')).toBeUndefined();
   expect(findInsightFile(index, 'events', 'camp_north_3')?.path).toBe('camp_north.yml');
   expect(findInsightFile(index, 'events', 'campfire')).toBeUndefined();
+});
+
+test('keeps items of different namespaces apart', () => {
+  const items = ['factions/bread.yml', 'erethon/bread.yml', 'salt.yml'].map((path) => ({ type: 'hephaestusItems', path, id: path }));
+  expect(findInsightFile(items, 'items', 'factions:bread')?.path).toBe('factions/bread.yml');
+  expect(findInsightFile(items, 'items', 'erethon:bread')?.path).toBe('erethon/bread.yml');
+  expect(findInsightFile(items, 'items', 'erethon:salt')?.path).toBe('salt.yml');
+  expect(findInsightFile(items, 'items', 'minecraft:bread')).toBeUndefined();
+});
+
+test('finds the editor for a changed file', () => {
+  expect(findChangedFile(index, 'Spellbook/spells/mage/Fireball.yml')).toEqual(expect.objectContaining({ type: 'spellbookSpells', path: 'mage/Fireball.yml' }));
+  expect(findChangedFile(index, 'Factions/war/upgrades.yml')).toEqual({ type: 'factionsWarUpgrades', path: '' });
+  expect(findChangedFile(index, 'Factions/war/edicts.yml')).toEqual({ type: 'factionsEdicts', path: '' });
+  expect(findChangedFile(index, 'plugin:Hermes')).toBeUndefined();
 });
 
 test('links only to what is recorded', () => {

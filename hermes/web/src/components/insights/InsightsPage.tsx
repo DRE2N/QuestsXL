@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import type { IndexEntry } from '../../model/contentIndex';
-import { findInsightFile } from './insightFiles';
+import { findChangedFile, findInsightFile } from './insightFiles';
 import { showInsights } from './page.js';
 import './insights.css';
 
@@ -12,6 +12,7 @@ export function InsightsPage({ index, onOpenFile }: { index: IndexEntry[]; onOpe
   const ready = index.length > 0;
   useEffect(() => showInsights(root.current!, {
     findFile: (kind, name) => findInsightFile(latest.current.index, kind, name),
+    findChangedFile: (path) => findChangedFile(latest.current.index, path),
     openFile: (type, path) => latest.current.onOpenFile(type, path)
   }), [ready]);
   return <div className="insights" ref={root} />;

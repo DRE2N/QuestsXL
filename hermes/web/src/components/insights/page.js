@@ -119,7 +119,7 @@ const markup = `<nav aria-label="Views"><a href="#overview">Overview</a><a href=
 <div id="tip" hidden></div>`
 
 /** Fills the element with the pages about what Argus has recorded. The hash of the address says which one. */
-export function showInsights(root, {findFile, openFile}) {
+export function showInsights(root, {findFile, findChangedFile, openFile}) {
   root.innerHTML = markup
   const $ = id => root.querySelector('#' + id)
   const form = $('filter')
@@ -192,19 +192,30 @@ export function showInsights(root, {findFile, openFile}) {
     return made
   }
   const link = (view, name, text) => element('a', text, null, {href:`#${view}=${encodeURIComponent(name)}`})
-  const skillLink = name => link('skill', name, readable(name))
-  const enemyLink = name => link('enemy', name, readable(name))
-  const questLink = name => link('quest', name, readable(name))
-  /** A link to the file in the editor, or only the text if there is no such file. */
-  function fileLink(kind, name, text = readable(name)) {
+  const skillLink = name => withEdit(link('skill', name, readable(name)), 'skills', name)
+  const enemyLink = name => withEdit(link('enemy', name, readable(name)), 'enemies', name)
+  const questLink = name => withEdit(link('quest', name, readable(name)), 'quests', name)
+  /** A link with a pencil to a file in the editor, or only the text if there is no such file. */
+  const fileLink = (kind, name, text = readable(name)) => editLink(findFile(kind, name), text)
+  /** Something with details of its own, and a pencil next to it that leads to its file. */
+  function withEdit(details, kind, name) {
     const file = findFile(kind, name)
+    if (!file) return details
+    const both = element('span', null, null, {class:'named'}), edit = editLink(file, '')
+    edit.setAttribute('aria-label', `Open ${details.textContent} in the editor`)
+    both.append(details, edit)
+    return both
+  }
+  function editLink(file, text) {
     if (!file) return text
-    const made = element('a', text, null, {href:`?${new URLSearchParams({type:file.type, path:file.path})}`})
+    const made = element('a', text, null, {class:'file', title:'Open in the editor', href:`?${new URLSearchParams({type:file.type, path:file.path})}`})
     made.onclick = event => {
       if (event.ctrlKey || event.metaKey || event.shiftKey) return
       event.preventDefault()
       openFile(file.type, file.path)
     }
+    const icon = element('svg', null, made, {viewBox:'0 0 24 24', 'aria-hidden':'true'})
+    element('path', null, icon, {d:'M4 20h4L18.5 9.5a2.8 2.8 0 0 0-4-4L4 16v4M13.5 6.5l4 4'})
     return made
   }
   /** The heading of a single thing with a way to its file. */
@@ -212,7 +223,7 @@ export function showInsights(root, {findFile, openFile}) {
     $(id).textContent = readable(name)
     const edit = fileLink(kind, name, 'Open in editor')
     if (edit instanceof Element) {
-      edit.className = 'edit'
+      edit.classList.add('edit')
       $(id).append(edit)
     }
   }
@@ -288,7 +299,11 @@ export function showInsights(root, {findFile, openFile}) {
 
   /** Everything far away from the usual value, as [link, title, values as text, value, most, usual]. */
   function findings({skills, disciplines, enemies, duels, quests, events}) {
-    const found = [], add = (href, title, why, ...values) => found.push({href, title, why, values})
+    const found = [], add = (href, title, why, ...values) => {
+      const entry = {href, title, why, values}
+      found.push(entry)
+      return entry
+    }
     const dealing = sure.dealing(skills), damage = usual(dealing.map(perUse)), hitting = usual(dealing.map(landing)), all = sum(skills, row => row.damage)
     const at = (view, name) => `#${view}=${encodeURIComponent(name)}`, against = (what, value, normal) => facts(`${what} ${value}`, `median ${normal}`)
     if (damage) {
@@ -303,8 +318,8 @@ export function showInsights(root, {findFile, openFile}) {
     const known = sure.disciplines(disciplines), falls = usual(known.map(row => row.falls)), dealt = usual(known.map(row => row.dealt))
     if (falls !== null) {
       const strong = best(known, row => row.dealt), losing = best(known, row => row.falls)
-      if (strong.dealt >= dealt * 1.3) add('#disciplines', discipline(strong.discipline), against('Damage per second', rough(strong.dealt), rough(dealt)), strong.dealt, strong.dealt, dealt)
-      if (losing.falls >= .05 && losing.falls >= falls * 1.4) add('#disciplines', discipline(losing.discipline), against('Fights lost', percent(losing.falls), percent(falls)), losing.falls, losing.falls, falls)
+      if (strong.dealt >= dealt * 1.3) add('#disciplines', discipline(strong.discipline), against('Damage per second', rough(strong.dealt), rough(dealt)), strong.dealt, strong.dealt, dealt).file = ['disciplines', strong.discipline]
+      if (losing.falls >= .05 && losing.falls >= falls * 1.4) add('#disciplines', discipline(losing.discipline), against('Fights lost', percent(losing.falls), percent(falls)), losing.falls, losing.falls, falls).file = ['disciplines', losing.discipline]
     }
     const uneven = best(pairs(duels).filter(pair => pair.kills + pair.lost >= enoughKills), pair => pair.kills / (pair.kills + pair.lost))
     if (uneven && uneven.kills / (uneven.kills + uneven.lost) >= .7) {
@@ -319,15 +334,22 @@ export function showInsights(root, {findFile, openFile}) {
     const tried = quests.filter(row => !fewRuns(row)), finishing = usual(tried.map(finished)), hard = best(tried, row => -finished(row))
     if (finishing && finished(hard) <= finishing * .6) add(at('quest', hard.quest), readable(hard.quest), against('Completed', percent(finished(hard)), percent(finishing)), finished(hard), 1, finishing)
     const seen = events.filter(row => row.runs >= enoughRuns && row.present > 0), joining = usual(seen.map(joined)), ignored = best(seen, row => -joined(row))
-    if (joining && joined(ignored) <= joining * .6) add('#events', readable(ignored.event), against('Joined', percent(joined(ignored)), percent(joining)), joined(ignored), 1, joining)
+    if (joining && joined(ignored) <= joining * .6) add('#events', readable(ignored.event), against('Joined', percent(joined(ignored)), percent(joining)), joined(ignored), 1, joining).file = ['events', ignored.event]
     return found
   }
 
   function overview(data) {
     const target = $('findings'), found = findings(data), {characters, hours, fights, deaths} = data.summary
     target.replaceChildren()
-    for (const {href, title, why, values} of found) {
-      const row = element('a', null, element('li', null, target), {href}), words = element('span', null, row)
+    const kinds = {skill:'skills', enemy:'enemies', quest:'quests'}
+    for (const {href, title, why, values, file} of found) {
+      const item = element('li', null, target), row = element('a', null, item, {href}), words = element('span', null, row)
+      const [kind, name] = file || [kinds[href.slice(1, href.indexOf('='))], decodeURIComponent(href.slice(href.indexOf('=') + 1))]
+      const edit = kind && editLink(findFile(kind, name), '')
+      if (edit) {
+        edit.setAttribute('aria-label', `Open ${title} in the editor`)
+        item.append(edit)
+      }
       element('strong', title, words)
       element('span', why, words)
       bar(row, ...values)
@@ -492,12 +514,12 @@ export function showInsights(root, {findFile, openFile}) {
     const targetName = row => row.player ? discipline(row.name) : readable(row.name)
     if (data.targets.length) {
       const box = fact(more, 'Targets', targetName(data.targets[0]))
-      table(wide(box), data.targets, [['Target', targetName, row => targetName(row) + (row.player ? ' (player)' : '')], ['Hits', row => row.hits], ['Damage', row => row.damage],
+      table(wide(box), data.targets, [['Target', targetName, (row, cell) => void cell.append(row.player ? fileLink('disciplines', row.name, targetName(row)) : enemyLink(row.name), row.player ? ' (player)' : '')], ['Hits', row => row.hits], ['Damage', row => row.damage],
         ['Damage per hit', row => row.hits ? row.damage / row.hits : 0, row => row.hits ? number(row.damage / row.hits, 1) : '–'], ['Kills', row => row.kills], ['Blocked', row => row.stopped / (row.hits + row.stopped), row => percent(row.stopped / (row.hits + row.stopped))]], {weak:row => row.hits < enough})
     }
     if (data.disciplines.length) {
       const box = fact(more, 'Disciplines', discipline(best(data.disciplines, row => row.uses || row.hits).name))
-      table(wide(box), data.disciplines, [['Discipline', row => discipline(row.name), row => discipline(row.name)], ...usage, ['Characters', row => row.characters]], {weak:few})
+      table(wide(box), data.disciplines, [['Discipline', row => discipline(row.name), row => fileLink('disciplines', row.name, discipline(row.name))], ...usage, ['Characters', row => row.characters]], {weak:few})
     }
     if (data.levels.length) {
       const level = row => row.level === null ? 'Unknown' : `${row.level}–${row.level + 4}`
@@ -515,7 +537,7 @@ export function showInsights(root, {findFile, openFile}) {
     }
     if (data.effects.length) {
       const box = fact(more, 'Effects', facts(...data.effects.slice(0, 3).map(row => `${readable(row.effect)} ${number(row.seconds, 1)} s`)))
-      table(wide(box), data.effects, [['Effect', row => readable(row.effect), row => readable(row.effect)], ['Times', row => row.amount], ['Average seconds', row => row.seconds, row => number(row.seconds, 1)], ['Main end', row => row.ended || '', row => row.ended ? reason(row.ended) : '–']])
+      table(wide(box), data.effects, [['Effect', row => readable(row.effect), row => fileLink('effects', row.effect)], ['Times', row => row.amount], ['Average seconds', row => row.seconds, row => number(row.seconds, 1)], ['Main end', row => row.ended || '', row => row.ended ? reason(row.ended) : '–']])
     }
   }
 
@@ -560,7 +582,7 @@ export function showInsights(root, {findFile, openFile}) {
       for (const [color, text] of [['good2', 'Left wins'], ['even', 'Even'], ['bad2', 'Top wins']]) element('i', null, element('span', null, legend), {class:color}).after(text)
       element('span', `? under ${enoughKills} kills`, legend)
     }
-    table($('duels-all'), [...all, ...same], [['Discipline', row => discipline(row.attacker), row => discipline(row.attacker)], ['Against', row => discipline(row.target), row => discipline(row.target)], ['Kills', row => row.kills], ['Deaths', row => row.lost],
+    table($('duels-all'), [...all, ...same], [['Discipline', row => discipline(row.attacker), row => fileLink('disciplines', row.attacker, discipline(row.attacker))], ['Against', row => discipline(row.target), row => fileLink('disciplines', row.target, discipline(row.target))], ['Kills', row => row.kills], ['Deaths', row => row.lost],
       ['Damage dealt', row => row.damage], ['Damage taken', row => row.taken], ['Pairs of characters', row => row.characters]], {weak:row => row.kills + row.lost < enoughKills, sorted:2})
   }
 
@@ -571,7 +593,7 @@ export function showInsights(root, {findFile, openFile}) {
       measure('Damage per second', rows, row => row.dealt, row => rough(row.dealt), {normal:normal(row => row.dealt), most}),
       measure('Healing per second', rows, row => row.healed, row => row.healed >= .05 ? rough(row.healed) : 'None', {most, has:row => row.healed >= .05}),
       measure('Fights lost', rows, row => row.falls, row => percent(row.falls), {normal:normal(row => row.falls)})], {weak:fewFights})
-    table($('disciplines-all'), rows, [['Discipline', row => readable(row.discipline), row => readable(row.discipline)], ['Damage per second', row => row.dealt, row => number(row.dealt, 1)], ['Damage taken per second', row => row.taken, row => number(row.taken, 1)],
+    table($('disciplines-all'), rows, [['Discipline', row => readable(row.discipline), row => fileLink('disciplines', row.discipline)], ['Damage per second', row => row.dealt, row => number(row.dealt, 1)], ['Damage taken per second', row => row.taken, row => number(row.taken, 1)],
       ['Healing per second', row => row.healed, row => number(row.healed, 1)], ['Fights lost', row => row.falls, row => percent(row.falls)], ['Fights', row => row.fights], ['Characters', row => row.characters]], {weak:fewFights})
     duels(fought)
   }
@@ -581,7 +603,7 @@ export function showInsights(root, {findFile, openFile}) {
   const each = value => row => value(row) / row.fights
   const huntColumns = [['Fights lost', each(row => row.deaths), row => percent(row.deaths / row.fights)], ['Damage taken per fight', each(row => row.taken), row => number(row.taken / row.fights, 1)],
     ['Damage dealt per fight', each(row => row.dealt), row => number(row.dealt / row.fights, 1)], ['Kills per fight', each(row => row.kills), row => number(row.kills / row.fights, 1)], ['Fights', row => row.fights]]
-  const against = ['Discipline', row => discipline(row.discipline), row => discipline(row.discipline)]
+  const against = ['Discipline', row => discipline(row.discipline), row => fileLink('disciplines', row.discipline, discipline(row.discipline))]
   const fewHunts = row => row.fights < enough
 
   function enemies({enemies:rows, hunts}) {
@@ -673,7 +695,7 @@ export function showInsights(root, {findFile, openFile}) {
     const hourly = row => row.created / row.hours, spent = row => row.removed / row.hours, peak = Math.max(highest(levels, hourly), highest(levels, spent))
     table($('levels'), levels, [['Level', row => -row.level, row => `${row.level}–${row.level + 4}`], measure('Earned per hour', levels, hourly, row => rough(hourly(row)), {most:peak}), measure('Spent per hour', levels, spent, row => rough(spent(row)), {most:peak, type:'measure out'}),
       ['Hours', row => row.hours, row => number(row.hours, 1)]], {weak:row => row.characters < enoughCharacters, sorted:0})
-    table($('traded'), traded, [['Item', row => readable(row.item.replace(/^erethon:/, '')), row => readable(row.item.replace(/^erethon:/, ''))], ['Type', row => label(row.source), row => label(row.source)], ['Trades', row => row.trades], ['Characters', row => row.characters], ['Money', row => row.money]], {sorted:4, limit:10, things:'items'})
+    table($('traded'), traded, [['Item', row => readable(row.item.replace(/^erethon:/, '')), row => fileLink('items', row.item, readable(row.item.replace(/^erethon:/, '')))], ['Type', row => label(row.source), row => label(row.source)], ['Trades', row => row.trades], ['Characters', row => row.characters], ['Money', row => row.money]], {sorted:4, limit:10, things:'items'})
   }
 
   // Before and after
@@ -764,7 +786,7 @@ export function showInsights(root, {findFile, openFile}) {
       for (const [[start, kind], paths] of groups) {
         const shows = path => {
           const name = path.slice(start.startsWith('plugin') ? start.length : path.lastIndexOf('/') + 1).replace(/\.yml$/, '')
-          return kind === 'Skills' ? skillLink(name) : kind === 'Enemies' ? enemyLink(name) : kind === 'Quests' ? questLink(name) : kind === 'Traits' ? fileLink('disciplines', name) : path.startsWith('QuestsXL/events/') ? fileLink('events', name) : readable(name)
+          return kind === 'Skills' ? skillLink(name) : kind === 'Enemies' ? enemyLink(name) : kind === 'Quests' ? questLink(name) : editLink(findChangedFile(path), readable(name))
         }
         const join = (parent, some) => some.forEach((path, place) => parent.append(place ? ', ' : '', shows(path)))
         const row = element('p', null, changes)
