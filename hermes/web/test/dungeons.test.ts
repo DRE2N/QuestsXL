@@ -20,6 +20,8 @@ describe('dungeons', () => {
   test('the strength of the enemies has limits', () => {
     const fights = (strength: number) => dungeonProblems({ ...dungeon(), hordes: { ...dungeon().hordes, strength } }).fights.length;
     expect([fights(1.5), fights(2), fights(0), fights(11)]).toEqual([0, 0, 1, 1]);
+    const powers = (hordes: Record<string, unknown>) => dungeonProblems({ ...dungeon(), hordes: { ...dungeon().hordes, ...hordes } }).fights.length;
+    expect([powers({ boonsPerChamber: 0, boonEvery: 0 }), powers({ boonsPerChamber: 6 }), powers({ boonEvery: -1 })]).toEqual([0, 1, 1]);
     const solo = (soloStrength: number) => dungeonProblems({ ...dungeon(), hordes: { ...dungeon().hordes, soloStrength } }).fights.length;
     expect([solo(0.6), solo(1), solo(0), solo(1.5)]).toEqual([0, 0, 1, 1]);
   });

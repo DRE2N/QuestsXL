@@ -118,6 +118,8 @@ export function dungeonProblems(data: Record<string, any>): Problems {
   if (!Array.isArray(atOnce) || atOnce.length === 0 || atOnce.some((amount) => !between(amount, 1, 150))) problems.fights.push('There can be 1 to 150 enemies at once.');
   if (data.hordes?.strength != null && !(data.hordes.strength >= 0.1 && data.hordes.strength <= 10)) problems.fights.push('The strength of all enemies must be from 10 % to 1000 %.');
   if (data.hordes?.soloStrength != null && !(data.hordes.soloStrength >= 0.1 && data.hordes.soloStrength <= 1)) problems.fights.push('The strength for a single player must be from 10 % to 100 %.');
+  if (data.hordes?.boonsPerChamber != null && !between(data.hordes.boonsPerChamber, 0, 5)) problems.fights.push('There can be 0 to 5 powers after each chamber.');
+  if (!(data.hordes?.boonEvery >= 0)) problems.fights.push('Choose whether defeated enemies give extra powers.');
   if (!Array.isArray(data.mixes) || data.mixes.length === 0 || data.mixes.some((mix) => !mix || Object.keys(mix).length === 0)) problems.fights.push('There must be at least one group, and no group can be empty.');
   for (const { id, label } of BLOCKS) if (!(data.blocks?.[id]?.length > 0)) problems.look.push(`${label}: choose at least one block.`);
   for (const [name, floors] of Object.entries(data.handmade?.floors ?? {})) {

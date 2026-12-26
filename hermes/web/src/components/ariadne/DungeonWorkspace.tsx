@@ -158,6 +158,7 @@ function Fights({ data, disabled, update }: SectionProps) {
   const floors = Math.max(1, Number(data.floors ?? 1));
   const atOnce: number[] = Array.isArray(hordes.atOnce) ? hordes.atOnce : [];
   const amount = (floor: number) => atOnce[Math.min(floor, atOnce.length - 1)] ?? 25;
+  const extraPowers = Number(hordes.boonEvery ?? 0) > 0;
   const doors = asRecord(data.doors);
   const mixes: Array<Record<string, number>> = Array.isArray(data.mixes) ? data.mixes : [];
   const saveMix = (index: number, mix: Record<string, number>) => update('mixes', mixes.map((old, other) => other === index ? mix : old));
@@ -178,11 +179,14 @@ function Fights({ data, disabled, update }: SectionProps) {
         <FieldLabel label="A single player gets" hint="Groups of two and three are in between." />
         <Slider mt={6} mb={18} maw={420} min={10} max={100} step={5} label={(value) => `${value} %`} marks={[{ value: 10, label: '10 %' }, { value: 50, label: 'half' }, { value: 100, label: 'all' }]} value={Math.round(Number(hordes.soloShare ?? 0.5) * 100)} disabled={disabled} onChange={(value) => update('hordes.soloShare', value / 100)} />
       </div>
-      <div>
-        <FieldLabel label="Extra boon" hint="Defeating many enemies gives everyone another boon after the fight." />
-        <NumberInput aria-label="Extra boon after this many defeated enemies" prefix="after " suffix=" enemies" maw={220} min={1} allowDecimal={false} value={Math.round(Number(hordes.boonEvery ?? 1) * amount(0))} disabled={disabled}
-          onChange={(value) => Number(value) > 0 && update('hordes.boonEvery', Math.round((Number(value) / amount(0)) * 100) / 100)} />
+    </Card>
+    <Card title="Powers" hint="What players may choose during a run. More powers make the dungeon easier.">
+      <div className="fieldRow">
+        <Whole label="Powers after each chamber" hint="Trials give twice as many." min={0} max={5} value={hordes.boonsPerChamber ?? 1} disabled={disabled} onChange={(value) => update('hordes.boonsPerChamber', value)} />
       </div>
+      <Switch label="Extra powers for defeating many enemies" checked={extraPowers} disabled={disabled} onChange={(event) => update('hordes.boonEvery', event.currentTarget.checked ? 3 : 0)} />
+      {extraPowers && <NumberInput label="One extra power" description="For four players on the first floor. Smaller groups and other floors follow their number of enemies." prefix="after " suffix=" enemies" maw={420} min={1} allowDecimal={false} value={Math.round(Number(hordes.boonEvery) * amount(0))} disabled={disabled}
+        onChange={(value) => Number(value) > 0 && update('hordes.boonEvery', Math.max(0.01, Math.round((Number(value) / amount(0)) * 100) / 100))} />}
     </Card>
     <Card title="Groups" hint="Each wave is one of these groups. The numbers say how the enemies are split.">
       {mixes.map((mix, index) => (
