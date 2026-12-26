@@ -2,6 +2,7 @@ package de.erethon.questsxl.livingworld;
 
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.error.FriendlyError;
+import de.erethon.questsxl.event.QEventRunEndEvent;
 import de.erethon.questsxl.livingworld.incident.IncidentManager;
 import de.erethon.questsxl.livingworld.chain.EventChainManager;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -152,6 +153,8 @@ public class QEventManager {
                 event.getRunStartedAt() <= 0 ? 0 : (System.currentTimeMillis() - event.getRunStartedAt()) / 1000L,
                 event.getParticipants().size(),
                 event.getCurrentStage() == null ? "" : Integer.toString(event.getCurrentStage().getId()));
+        new QEventRunEndEvent(event, site == null ? event.getId() : site.recipe(), site == null ? "" : site.center(), outcome,
+                event.getPresentInRun(), event.getContributors()).callEvent();
     }
 
     public EventChainManager chains() {

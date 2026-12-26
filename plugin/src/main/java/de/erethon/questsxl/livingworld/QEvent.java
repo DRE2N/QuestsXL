@@ -85,6 +85,8 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
 
     // State - runtime stuff
     private final Set<QPlayer> playersInRange = new HashSet<>();
+    /** Characters who were in range at any time of this run. */
+    private final Set<UUID> presentInRun = new HashSet<>();
     private final Map<UUID, Integer> eventParticipation = new HashMap<>();
     private final Map<UUID, Runnable> ownedMobs = new LinkedHashMap<>();
     private RuntimeScope stageTasks;
@@ -285,6 +287,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     }
 
     private boolean beginRun(boolean skipConditions, boolean force) {
+        presentInRun.clear();
         refreshPlayersInRange();
         QStage first = stages.getFirst();
         if (!skipConditions) {
@@ -331,6 +334,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
             QPlayer qPlayer = databaseManager.getCurrentPlayer(player);
             if (qPlayer != null && qPlayer.isDataLoaded() && !qPlayer.isClosed()) {
                 playersInRange.add(qPlayer);
+                presentInRun.add(qPlayer.getCharacterId());
                 if (state == EventState.ACTIVE) Hints.show(player, Hint.EVENT);
             }
         }
@@ -604,6 +608,16 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
 
     public int getEventParticipation(@NotNull QPlayer player) {
         return eventParticipation.getOrDefault(player.getCharacterId(), 0);
+    }
+
+    /** @return the characters who were in range at any time of the current run */
+    public Set<UUID> getPresentInRun() {
+        return Set.copyOf(presentInRun);
+    }
+
+    /** @return the characters who contributed to the current run, also those who are offline by now */
+    public Set<UUID> getContributors() {
+        return Set.copyOf(eventParticipation.keySet());
     }
 
     public Map<QPlayer, Integer> getParticipants() {

@@ -2,6 +2,7 @@ package de.erethon.questsxl.quest;
 
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.common.QStage;
+import de.erethon.questsxl.event.QQuestProgressEvent;
 import de.erethon.questsxl.player.QPlayer;
 
 public class ActiveQuest {
@@ -37,6 +38,7 @@ public class ActiveQuest {
 
     public void start() {
         QStage first = currentStage;
+        report(QQuestProgressEvent.Step.STARTED, player.getActiveQuests().get(this));
         quest.runStartActions(player);
         if (first.isCurrent(player)) activate(first);
     }
@@ -98,8 +100,15 @@ public class ActiveQuest {
         currentStage = nextStage;
         completedStage = null;
         objectiveDisplayText = null;
+        report(QQuestProgressEvent.Step.STAGE, player.getActiveQuests().get(this));
         activate(nextStage);
         return true;
+    }
+
+    /** @param startedAt null if the player does not have the quest anymore */
+    public void report(QQuestProgressEvent.Step step, Long startedAt) {
+        if (startedAt == null) return;
+        new QQuestProgressEvent(player, quest, step, quest.getStages().indexOf(currentStage), startedAt).callEvent();
     }
 
     private void activate(QStage stage) {

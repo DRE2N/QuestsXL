@@ -15,6 +15,7 @@ import de.erethon.questsxl.livingworld.PlayerExplorer;
 import de.erethon.questsxl.livingworld.QEvent;
 import de.erethon.questsxl.component.objective.ActiveObjective;
 import de.erethon.questsxl.component.objective.QObjective;
+import de.erethon.questsxl.event.QQuestProgressEvent;
 import de.erethon.questsxl.quest.ActiveQuest;
 import de.erethon.questsxl.quest.QQuest;
 import de.erethon.questsxl.livingworld.region.QRegion;
@@ -324,7 +325,8 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     }
 
     private boolean endQuest(ActiveQuest quest, Long completedAt) {
-        if (activeQuests.remove(quest) == null) return false;
+        Long startedAt = activeQuests.remove(quest);
+        if (startedAt == null) return false;
         if (trackedQuest == quest) setTrackedQuest(null, 99);
         for (ActiveObjective objective : new ArrayList<>(currentObjectives)) {
             if (objective.getCompletable() == quest.getQuest()) {
@@ -334,6 +336,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
         }
         if (completedAt != null) completedQuests.put(quest.getQuest(), completedAt);
         plugin.getDatabaseManager().endQuest(characterId, quest.getQuest(), completedAt);
+        quest.report(completedAt == null ? QQuestProgressEvent.Step.DROPPED : QQuestProgressEvent.Step.COMPLETED, startedAt);
         return true;
     }
 
