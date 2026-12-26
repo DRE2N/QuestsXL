@@ -116,3 +116,6 @@ build/
 node_modules/
 web/qxl-editor/dist/
 web/qxl-editor/package-lock.json
+
+# Real values for the cluster
+hermes/deploy/secret.yaml
