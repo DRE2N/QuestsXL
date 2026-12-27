@@ -64,7 +64,7 @@ it('pages learn who is logged in', async () => {
     expect(answer.headers.get('x-erethon-player')).toBe(player)
     expect(answer.headers.get('x-erethon-name')).toBe('Steve')
   }
-  expect(await (await call('/_auth/me', {cookie})).json()).toEqual({player:{id:player, name:'Steve'}})
+  expect(await (await call('/_auth/me', {cookie})).json()).toEqual({player:{id:player, name:'Steve', team:false}})
 })
 
 it('without a login', async () => {
@@ -86,6 +86,7 @@ it('the docs want a role and a login from today', async () => {
   expect((await call('/_auth/login?next=/docs/a', {cookie})).status).toBe(403)
   const team = await login(editor, 'EDITOR22')
   expect((await call('/check', {...uri, cookie:team})).status).toBe(204)
+  expect((await (await call('/_auth/me', {cookie:team})).json()).player.team).toBe(true)
   await sql`update auth_site.sessions set created_at = now() - interval '13 hours' where player_id = ${editor}`
   expect((await call('/check', {...uri, cookie:team})).status).toBe(303)
   expect((await call('/check?need=player', {cookie:team})).status).toBe(204)

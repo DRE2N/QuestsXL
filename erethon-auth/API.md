@@ -69,7 +69,7 @@ They exist on both hosts. Logins are separate per host: whoever is logged in on 
 Who is logged in. Always status 200 if the service works.
 
 ```json
-{"player": {"id": "069a79f4-44e9-4726-a5be-fca90e38aaf5", "name": "Notch"}}
+{"player": {"id": "069a79f4-44e9-4726-a5be-fca90e38aaf5", "name": "Notch", "team": false}}
 ```
 
 ```json
@@ -79,6 +79,8 @@ Who is logged in. Always status 200 if the service works.
 ```js
 const { player } = await fetch('/_auth/me').then(answer => answer.json())
 ```
+
+`team` says whether the player can open the pages for the team, like `/docs`. They may still have to log in again if the login is older than 12 hours.
 
 It only works from pages on the same host. Use it to show a name or a button, not to protect anything: visitors control what runs in their browser.
 

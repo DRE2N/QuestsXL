@@ -177,7 +177,7 @@ export const server = Bun.serve({
     if (req.method === 'GET') {
       if (url.pathname === '/_auth/me') {
         const session = await readSession(req)
-        return Response.json({player:session ? {id:session.id, name:session.name} : null}, {headers:{'Cache-Control':'private, no-store'}})
+        return Response.json({player:session ? {id:session.id, name:session.name, team:session.docs} : null}, {headers:{'Cache-Control':'private, no-store'}})
       }
       if (url.pathname === '/_auth/go') {
         // Only shows whose code it is. Chat programs and browsers open links in advance, which must not use it up.
