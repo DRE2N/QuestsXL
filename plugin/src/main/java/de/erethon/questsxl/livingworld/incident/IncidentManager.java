@@ -28,6 +28,8 @@ import java.util.stream.Collectors;
 public final class IncidentManager {
 
     private static final int MAX_ACTIVE = 4;
+    /** For those that other plugins start in the regions, which are spread over the whole map. */
+    private static final int MAX_REGIONAL = 32;
     private static final long ABANDONED_MILLIS = 45_000;
 
     private final QuestsXL plugin;
@@ -56,8 +58,9 @@ public final class IncidentManager {
         nextRecipe = 0;
     }
 
+    /** The recipes for named locations. Those for regions are in {@link #regionalRecipes()}. */
     public List<RecipeSummary> recipes() {
-        return catalog.recipes().values().stream()
+        return catalog.recipes().values().stream().filter(recipe -> recipe.regional() == null)
                 .sorted(Comparator.comparing(IncidentRecipe::id))
                 .map(recipe -> new RecipeSummary(recipe.id(), recipe.automatic(), recipe.slots().keySet().stream().sorted().toList()))
                 .toList();
@@ -109,6 +112,40 @@ public final class IncidentManager {
         return active.values().stream().anyMatch(run -> run.siteIds.contains(key));
     }
 
+    /** A recipe for the regions of the living world. */
+    public record RegionalRecipe(String id, String name, int range, Set<String> centerTags, RegionalRules rules) {}
+
+    /** A place another plugin offers for an incident. */
+    public record OfferedSite(NamedLocation location, Set<String> tags) {}
+
+    public List<RegionalRecipe> regionalRecipes() {
+        return catalog.recipes().values().stream().filter(recipe -> recipe.regional() != null).sorted(Comparator.comparing(IncidentRecipe::id))
+                .map(recipe -> new RegionalRecipe(recipe.id(), String.valueOf(recipe.event().getOrDefault("displayName", recipe.id())), recipe.eventRange(),
+                        recipe.slots().get(IncidentRecipe.CENTER).tags(), recipe.regional())).toList();
+    }
+
+    /**
+     * Starts a recipe at places that are not named locations.
+     *
+     * @param sites the center and the places around it
+     * @return the id of the event, or null if it does not fit there now
+     */
+    public String startRegional(String recipeId, List<OfferedSite> sites, String centerId, Map<String, String> variables) {
+        IncidentRecipe recipe = requireRecipe(catalog, recipeId);
+        if (recipe.regional() == null) throw new IllegalArgumentException("Recipe '" + recipeId + "' has no regional section.");
+        List<IncidentSelector.Site> offered = sites.stream().map(site -> new IncidentSelector.Site(site.location(), site.tags())).toList();
+        return start(recipe, offered, variables, ThreadLocalRandom.current().nextLong(), centerId, false, false, System.currentTimeMillis());
+    }
+
+    public boolean isRegional(QEvent event) {
+        Run run = active.get(event);
+        return run != null && run.recipe.regional() != null;
+    }
+
+    private long active(boolean regional) {
+        return active.values().stream().filter(run -> (run.recipe.regional() != null) == regional).count();
+    }
+
     public record RunSite(String recipe, String center) {}
 
     public RunSite runSite(QEvent event) {
@@ -128,17 +165,17 @@ public final class IncidentManager {
                 run.lastOccupied = now;
             }
             if (event.getState() != EventState.ACTIVE || now >= run.expiresAt
-                    || now - run.lastOccupied >= ABANDONED_MILLIS) {
+                    || now - run.lastOccupied >= run.abandonedMillis()) {
                 if (event.getState() == EventState.ACTIVE) {
                     events.recordRun(event, now >= run.expiresAt ? "timed_out" : "abandoned");
                 }
                 events.removeIncident(event);
                 active.remove(event);
-                if (!event.isPlaytest()) run.sites.values().forEach(site ->
+                if (!event.isPlaytest() && run.recipe.regional() == null) run.sites.values().forEach(site ->
                         refillAt.put(site.lookupKey(), now + run.recipe.cooldownSeconds() * 1000L));
             }
         }
-        if (active.size() >= MAX_ACTIVE || Bukkit.getOnlinePlayers().isEmpty()) {
+        if (active(false) >= MAX_ACTIVE || Bukkit.getOnlinePlayers().isEmpty()) {
             return;
         }
         List<IncidentRecipe> automatic = catalog.recipes().values().stream().filter(IncidentRecipe::automatic)
@@ -154,11 +191,20 @@ public final class IncidentManager {
 
     private String start(IncidentRecipe recipe, long seed, String centerId,
                          boolean requireNearbyPlayer, boolean playtest, long now) {
-        if (active.size() >= MAX_ACTIVE) {
+        if (recipe.regional() != null) {
+            throw new IllegalArgumentException("Recipe '" + recipe.id() + "' needs a region. Start it with /living start.");
+        }
+        return start(recipe, sites(catalog), Map.of(), seed, centerId, requireNearbyPlayer, playtest, now);
+    }
+
+    private String start(IncidentRecipe recipe, List<IncidentSelector.Site> sites, Map<String, String> variables, long seed, String centerId,
+                         boolean requireNearbyPlayer, boolean playtest, long now) {
+        boolean regional = recipe.regional() != null;
+        if (active(regional) >= (regional ? MAX_REGIONAL : MAX_ACTIVE)) {
             return null;
         }
 
-        IncidentSelector.Selection selection = IncidentSelector.select(recipe, sites(catalog), seed, centerId,
+        IncidentSelector.Selection selection = IncidentSelector.select(recipe, sites, seed, centerId,
                 site -> centerAvailable(site, recipe, requireNearbyPlayer),
                 site -> siteAvailable(site, now), false);
         NamedLocation center = selection.sites().get(IncidentRecipe.CENTER);
@@ -170,11 +216,12 @@ public final class IncidentManager {
         QEvent event = null;
         boolean started = false;
         try {
-            event = QEvent.incident(eventId, recipe.bind(selection.sites()), center.toBukkitLocation());
+            event = QEvent.incident(eventId, recipe.bind(selection.sites(), variables), center.toBukkitLocation());
             if (!event.isValid()) {
                 throw new IllegalArgumentException("The bound event is invalid.");
             }
             event.setPlaytest(playtest);
+            event.setCreditProgress(regional);
             events.addEvent(event);
             active.put(event, new Run(recipe, selection.sites(), now));
             started = event.startFromAction(false);
@@ -299,6 +346,10 @@ public final class IncidentManager {
             siteIds = sites.values().stream().map(NamedLocation::lookupKey).collect(Collectors.toUnmodifiableSet());
             expiresAt = now + recipe.durationSeconds() * 1000L;
             lastOccupied = now;
+        }
+
+        private long abandonedMillis() {
+            return recipe.regional() == null ? ABANDONED_MILLIS : recipe.regional().abandonSeconds() * 1000L;
         }
     }
 }

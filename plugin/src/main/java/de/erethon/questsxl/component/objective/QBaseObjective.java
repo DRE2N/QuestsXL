@@ -174,6 +174,7 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
                 if (!event.acceptSignal(active, signal, entity, instigator)) return;
             }
             event.setLastInstigator(instigator instanceof QPlayer player ? player : null);
+            event.creditProgress(instigator);
         }
         active.addProgress(1);
         if (active.getHolder() instanceof QEvent event) {

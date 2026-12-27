@@ -5,6 +5,7 @@ import de.erethon.questsxl.language.ComponentSyntax;
 import de.erethon.questsxl.content.QxlDocuments;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.jetbrains.annotations.Nullable;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
@@ -16,7 +17,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 record IncidentRecipe(String id, boolean automatic, int activationRange, int durationSeconds, int cooldownSeconds,
-                      int eventRange, Map<String, Slot> slots, Map<String, Object> event) {
+                      int eventRange, Map<String, Slot> slots, Map<String, Object> event, @Nullable RegionalRules regional) {
 
     static final String CENTER = "center";
     private static final Pattern KEY = Pattern.compile("[a-z][a-z0-9_-]{0,47}");
@@ -49,17 +50,25 @@ record IncidentRecipe(String id, boolean automatic, int activationRange, int dur
         if (!(stages instanceof Map<?, ?> map) || map.isEmpty()) {
             throw new IllegalArgumentException("An incident needs at least one event stage.");
         }
-        validateSites(template, parsed.keySet());
+        RegionalRules regional = config.contains("regional") ? RegionalRules.read(requiredSection(config, "regional")) : null;
+        if (regional != null && config.getBoolean("automatic", false)) {
+            throw new IllegalArgumentException("A recipe for regions cannot be automatic as well.");
+        }
+        validateSites(template, parsed.keySet(), regional != null);
         return new IncidentRecipe(id, config.getBoolean("automatic", false),
                 bounded(config, "activationRange", range, 1, range),
                 bounded(config, "durationSeconds", 300, 10, 1800),
                 bounded(config, "cooldownSeconds", 180, 15, 3600),
-                range, Map.copyOf(parsed), template);
+                range, Map.copyOf(parsed), template, regional);
     }
 
     YamlConfiguration bind(Map<String, NamedLocation> sites) {
+        return bind(sites, Map.of());
+    }
+
+    YamlConfiguration bind(Map<String, NamedLocation> sites, Map<String, String> variables) {
         YamlConfiguration result = new YamlConfiguration();
-        Map<String, Object> bound = bindSection(event, sites);
+        Map<String, Object> bound = bindSection(event, sites, variables);
         bound.put("startLocation", coordinates(sites.get(CENTER)));
         QxlDocuments.populate(result, bound);
         return result;
@@ -70,12 +79,12 @@ record IncidentRecipe(String id, boolean automatic, int activationRange, int dur
                 "yaw", site.yaw(), "pitch", site.pitch());
     }
 
-    private static Map<String, Object> bindSection(Map<?, ?> section, Map<String, NamedLocation> sites) {
+    private static Map<String, Object> bindSection(Map<?, ?> section, Map<String, NamedLocation> sites, Map<String, String> variables) {
         Map<String, Object> bound = new LinkedHashMap<>();
         for (var entry : section.entrySet()) {
             String key = entry.getKey().toString();
             if (!key.equals("incidentSite")) {
-                bound.put(key, bindValue(entry.getValue(), sites));
+                bound.put(key, bindValue(entry.getValue(), sites, variables));
             }
         }
         if (section.get("incidentSite") instanceof String role) {
@@ -84,17 +93,17 @@ record IncidentRecipe(String id, boolean automatic, int activationRange, int dur
         return bound;
     }
 
-    private static Object bindValue(Object value, Map<String, NamedLocation> sites) {
+    private static Object bindValue(Object value, Map<String, NamedLocation> sites, Map<String, String> variables) {
         if (value instanceof Map<?, ?> map) {
-            return bindSection(map, sites);
+            return bindSection(map, sites, variables);
         }
         if (value instanceof List<?> list) {
-            return list.stream().map(element -> bindValue(element, sites)).toList();
+            return list.stream().map(element -> bindValue(element, sites, variables)).toList();
         }
-        return value;
+        return value instanceof String text ? RegionalRules.fill(text, variables) : value;
     }
 
-    private static void validateSites(Object value, Set<String> roles) {
+    private static void validateSites(Object value, Set<String> roles, boolean regional) {
         if (value instanceof Map<?, ?> map) {
             if (map.containsKey("incidentSite")) {
                 Object role = map.get("incidentSite");
@@ -105,9 +114,11 @@ record IncidentRecipe(String id, boolean automatic, int activationRange, int dur
                     throw new IllegalArgumentException("incidentSite cannot be combined with coordinates or another location reference.");
                 }
             }
-            map.values().forEach(child -> validateSites(child, roles));
+            map.values().forEach(child -> validateSites(child, roles, regional));
         } else if (value instanceof List<?> list) {
-            list.forEach(child -> validateSites(child, roles));
+            list.forEach(child -> validateSites(child, roles, regional));
+        } else if (value instanceof String text) {
+            RegionalRules.requireKnown(text, regional);
         }
     }
 
@@ -158,7 +169,7 @@ record IncidentRecipe(String id, boolean automatic, int activationRange, int dur
         return section;
     }
 
-    private static int bounded(ConfigurationSection section, String key, int fallback, int min, int max) {
+    static int bounded(ConfigurationSection section, String key, int fallback, int min, int max) {
         int value = section.getInt(key, fallback);
         if ((section.contains(key) && !section.isInt(key)) || value < min || value > max) {
             throw new IllegalArgumentException("'" + key + "' must be an integer between " + min + " and " + max + ".");

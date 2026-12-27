@@ -88,6 +88,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     /** Characters who were in range at any time of this run. */
     private final Set<UUID> presentInRun = new HashSet<>();
     private final Map<UUID, Integer> eventParticipation = new HashMap<>();
+    private boolean creditProgress;
     private final Map<UUID, Runnable> ownedMobs = new LinkedHashMap<>();
     private RuntimeScope stageTasks;
     private EventParticipationProfile participationProfile = EventParticipationProfile.NONE;
@@ -487,6 +488,17 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
 
     public Set<QPlayer> getActionContributors() {
         return objectiveContributors == null ? Set.copyOf(playersInRange) : objectiveContributors;
+    }
+
+    /** Everyone who helps with an objective takes part, without a scoring profile. */
+    public void setCreditProgress(boolean creditProgress) {
+        this.creditProgress = creditProgress;
+    }
+
+    public void creditProgress(ObjectiveHolder instigator) {
+        if (!creditProgress) return;
+        if (objectiveContributors != null) objectiveContributors.forEach(player -> participate(player, 1));
+        else if (instigator instanceof QPlayer player) participate(player, 1);
     }
 
     public void withObjectiveInstigator(ObjectiveHolder instigator, Runnable action) {

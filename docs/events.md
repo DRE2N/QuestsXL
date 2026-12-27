@@ -94,6 +94,33 @@ Set `automatic: true` after testing. Automatic incidents require a nearby public
 
 The preview checks tags and layout. Live starts also check availability, and Aether validates terrain and local population when a mob action executes.
 
+### Incidents in living regions
+
+A recipe with a `regional` section happens in the regions of Factions that nobody can claim, and can appear on the contract boards. Factions picks the region, the place and the enemies, so the recipe is not tied to named locations. It cannot be `automatic` as well.
+
+```yaml
+recipes:
+  living_example:
+    regional:
+      task: hunt          # hunt, escort, rescue, scout, repair, recover, defend
+      side: any           # any, home (the alliance of the region) or foreign (the others)
+      group: any          # any, solo or group
+      minThreat: 0        # 0 calm, 1 uneasy, 2 threatened, 3 occupied
+      maxThreat: 3
+      minutes: 8
+      leader: false       # true if it needs a named leader
+      themes: [bandits]   # empty for all enemies
+      weight: 10
+      abandonSeconds: 180
+      reason: "en=Enemies were seen in {{region}}.; de=In {{region}} wurden Feinde gesehen."
+```
+
+`center` uses the tag `site`, all other slots the tag `spot`. These texts are filled in anywhere in the event: `{{enemy}}`, `{{archer}}`, `{{friend}}`, `{{level}}`, `{{count}}`, `{{few}}`, `{{region}}`, `{{theme_en}}`, `{{theme_de}}`, and with a leader `{{leader}}`, `{{leader_name}}`, `{{leader_name_en}}`, `{{leader_name_de}}`, `{{leader_health}}`, `{{leader_damage}}`, `{{leader_speed}}`, `{{leader_traits}}`. Anything else is an error.
+
+The objective `use_prop` shows a block that is not part of the world and is done when someone right-clicks it, with `holdTime` after some seconds. It suits places that are picked at random. `escort_mob` lets a mob walk to a place while someone is with it.
+
+Edit recipes in Hermes under **Incidents**. Regions, contracts and leaders are in **Factions → Living Regions**.
+
 ## Timed defense in Hermes
 
 In **Events → New → Timed defense**, choose a named event center, approved attacker

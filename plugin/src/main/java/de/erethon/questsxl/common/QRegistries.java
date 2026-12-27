@@ -272,6 +272,7 @@ public class QRegistries {
         OBJECTIVES.register("sneak", SneakObjective::new);
         OBJECTIVES.register("take_damage", TakeDamageObjective::new);
         OBJECTIVES.register("timer", TimerObjective::new);
+        OBJECTIVES.register("use_prop", de.erethon.questsxl.component.objective.UsePropObjective::new);
         OBJECTIVES.register("wait", WaitObjective::new);
         if (qxl.isHephaestusEnabled()) {
             QuestsXL.log("Found Hephaestus, enabling Hephaestus objectives.");
