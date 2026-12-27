@@ -7,6 +7,7 @@ import { AssetSelect, assetChoices } from '../fields/AssetSelect';
 import { craftingItems } from './HephaestusWorkspace';
 
 type Props = { data: Record<string, any>; disabled: boolean; assets: AssetCatalog; onFieldChange: FieldChange };
+const DEFAULT_BLOCK = 'minecraft:smithing_table';
 const COLORS = [{ id: 'red', label: 'Red shards' }, { id: 'blue', label: 'Blue shards' }, { id: 'green', label: 'Green shards' }];
 
 /** Reinforcing gear and working with orbs. Mirrors RefiningConfig.validate. */
@@ -29,9 +30,13 @@ export function HephaestusRefiningEditor({ data, disabled, assets, onFieldChange
   );
   return (
     <>
+      <Card title="Block">
+        <AssetSelect label="Block that opens the window" hint="Smiths and goldsmiths right-click it. Do not use the workbench of a job." choices={assetChoices(assets.materials)} value={data.block ?? DEFAULT_BLOCK} disabled={disabled} onChange={(block) => onFieldChange('block', block || DEFAULT_BLOCK)} />
+      </Card>
       <Card title="Reinforcing" hint={`An item takes ${steps.reduce((sum, ingots) => sum + ingots, 0)} ingots to the last step and then has ${Math.round(steps.length * Number(reinforcing.bonusPerStep ?? 0) * 100)} % more base stats.`}>
         <div className="fieldRow">
           <NumberInput label="Base stats for each step" suffix=" %" min={1} max={25} value={Math.round(Number(reinforcing.bonusPerStep ?? 0) * 100)} disabled={disabled} onChange={(value) => setGear({ bonusPerStep: Number(value || 1) / 100 })} />
+          {whole('Orb limit for each step', reinforcing.orbLevelsPerStep ?? 2, 0, (orbLevelsPerStep) => setGear({ orbLevelsPerStep }), 'Levels above the item that its orbs may have.')}
           {whole('Job experience for each ingot', reinforcing.experience, 0, (experience) => setGear({ experience }))}
         </div>
         <Group align="end">
@@ -86,7 +91,10 @@ export function validateRefining(data: Record<string, any>): string[] {
   const reinforcing = asRecord(data.reinforcing);
   const orbs = asRecord(data.orbs);
   const steps = Array.isArray(reinforcing.steps) ? reinforcing.steps.map(Number) : [];
+  if (!/^minecraft:[a-z0-9_]+$/.test(String(data.block ?? DEFAULT_BLOCK))) problems.push('Choose the block that opens the reinforcing window.');
   if (!(Number(reinforcing.bonusPerStep) > 0) || Number(reinforcing.bonusPerStep) > 0.25) problems.push('Each step of reinforcing must give more than 0 % and at most 25 %.');
+  const orbLevels = Number(reinforcing.orbLevelsPerStep ?? 2);
+  if (!Number.isInteger(orbLevels) || orbLevels < 0 || orbLevels > 10) problems.push('Each step of reinforcing can raise the orb limit by 0 to 10 levels.');
   if (steps.length < 1 || steps.length > 10 || steps.some((ingots) => !Number.isInteger(ingots) || ingots < 1 || ingots > 256)) problems.push('Reinforcing needs 1 to 10 steps with 1 to 256 ingots each.');
   const materials = Object.entries(asRecord(reinforcing.materials));
   if (materials.length === 0) problems.push('Reinforcing needs a material.');
