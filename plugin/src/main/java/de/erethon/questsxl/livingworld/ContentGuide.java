@@ -12,14 +12,17 @@ import de.erethon.questsxl.quest.ActiveQuest;
 import de.erethon.questsxl.livingworld.respawn.RespawnPoint;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextColor;
+import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Sound;
+import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitRunnable;
 import org.bukkit.util.Vector;
 
 import java.util.Locale;
 import java.util.Set;
+import java.util.UUID;
 
 public class ContentGuide {
 
@@ -330,9 +333,19 @@ public class ContentGuide {
     private Target closestObjective(Set<ActiveObjective> objectives, Completable owner, Kind kind, String id, QTranslatable name) {
         Location from = player.getPlayer().getLocation();
         Location best = null;
+        // Nobody knows the places of incidents, so their mobs are shown as well.
+        QEvent mobs = kind == Kind.EVENT && player.getTrackedEvent() != null && player.getTrackedEvent().isIncident() ? player.getTrackedEvent() : null;
         for (ActiveObjective active : objectives) {
             if (active.isCompleted() || owner != null && active.getCompletable() != owner || active.getObjective().isHidden()) {
                 continue;
+            }
+            if (mobs != null) {
+                for (UUID mobId : mobs.getOwnedMobIds()) {
+                    Entity mob = Bukkit.getEntity(mobId);
+                    if (mob == null || mob.isDead() || mob.getWorld() != from.getWorld() || !active.getObjective().leadsTo(mob)) continue;
+                    Location location = mob.getLocation();
+                    if (best == null || location.distanceSquared(from) < best.distanceSquared(from)) best = location;
+                }
             }
             QLocation goal = active.getObjective().guideLocation();
             if (goal == null || !goal.isFixed()) {

@@ -27,6 +27,8 @@ public class CommonMessages {
         registerMessage("guide.respawn", Locale.GERMAN, "Wegpunkt <arg:0>");
         registerMessage("guide.chest", Locale.ENGLISH, "A hidden chest");
         registerMessage("guide.chest", Locale.GERMAN, "Eine versteckte Truhe");
+        registerMessage("incident.left", Locale.ENGLISH, "Time left: <arg:0>");
+        registerMessage("incident.left", Locale.GERMAN, "Restzeit: <arg:0>");
         registerMessage("qxl.explorable.poi.discovered", Locale.ENGLISH, "<gray>You discovered a point of interest: <white><arg:0><gray>!");
         registerMessage("qxl.explorable.poi.discovered", Locale.GERMAN, "<gray>Du hast eine Sehenswürdigkeit entdeckt: <white><arg:0><gray>!");
         registerMessage("explorable.respawn.unlocked", Locale.ENGLISH, "<gray>Unlocked waypoint: <yellow>⌂<gray> <arg:0>");

@@ -91,6 +91,11 @@ public class QuestScoreboardLines implements ScoreboardLines {
             for (Component component : objectiveComponents) {
                 lines.add(ScoreboardComponent.of((p) -> component));
             }
+            long left = plugin.getEventManager().getIncidentManager().timeLeft(player.getTrackedEvent());
+            if (left >= 0) {
+                Component time = GlobalTranslator.render(Component.translatable("qxl.incident.left", Component.text(clock(left))), ePlayer.getPlayer().locale());
+                lines.add(ScoreboardComponent.of(p -> Component.text(" ").append(time.colorIfAbsent(TextColor.color(0xA8ADA9)))));
+            }
             lines.add(ScoreboardComponent.of(p -> SidebarFont.separator(SidebarFont.available(p.getPlayer())), true));
         }
 
@@ -111,6 +116,11 @@ public class QuestScoreboardLines implements ScoreboardLines {
         }
 
         return lines;
+    }
+
+    static String clock(long millis) {
+        long seconds = (millis + 999) / 1000;
+        return String.format(java.util.Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
     }
 
     /**

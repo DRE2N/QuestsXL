@@ -137,6 +137,12 @@ public final class IncidentManager {
         return start(recipe, offered, variables, ThreadLocalRandom.current().nextLong(), centerId, false, false, System.currentTimeMillis());
     }
 
+    /** How long an incident still runs in milliseconds, or -1 if the event is none. */
+    public long timeLeft(QEvent event) {
+        Run run = active.get(event);
+        return run == null ? -1 : Math.max(0, run.expiresAt - System.currentTimeMillis());
+    }
+
     public boolean isRegional(QEvent event) {
         Run run = active.get(event);
         return run != null && run.recipe.regional() != null;
