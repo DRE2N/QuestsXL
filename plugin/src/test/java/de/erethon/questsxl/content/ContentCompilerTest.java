@@ -287,6 +287,28 @@ class ContentCompilerTest {
     }
 
     @Test
+    void incidentRecipesMayLeaveNumbersToTheRegion() {
+        ContentValidatorRegistry registry = new ContentValidatorRegistry();
+        registry.registerComponent(new ComponentDescriptor("metadata_probe",
+                ComponentValidationIntrospector.validators(MetadataProbe.class)));
+        ContentCompiler compiler = new ContentCompiler(registry);
+        String yaml = """
+                onStart:
+                  known: {type: metadata_probe, amount: "{{level}}", mode: fast}
+                  typo: {type: metadata_probe, amount: "{{levle}}", mode: fast}
+                """;
+
+        List<String> incidents = invalidNumbers(compiler.compile(List.of(source(ContentKind.INCIDENTS, "incidents", "incidents.yml", yaml))));
+        assertEquals(1, incidents.size(), incidents.toString());
+        assertTrue(incidents.getFirst().contains("typo"));
+        assertEquals(2, invalidNumbers(compiler.compile(List.of(source(ContentKind.EVENT, "event", "events/event.yml", yaml)))).size());
+    }
+
+    private static List<String> invalidNumbers(ContentCompilation compilation) {
+        return compilation.diagnostics().stream().filter(value -> value.code().equals("QXL-INVALID-NUMBER")).map(ContentDiagnostic::path).toList();
+    }
+
+    @Test
     void interchangeableRequiredParametersProduceOneUsefulDiagnostic() {
         ContentValidatorRegistry registry = new ContentValidatorRegistry();
         List<List<String>> groups = List.of(List.of("mob", "id"));

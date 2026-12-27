@@ -1,6 +1,7 @@
 package de.erethon.questsxl.content;
 
 import de.erethon.questsxl.common.doc.QParamDoc;
+import de.erethon.questsxl.livingworld.incident.RegionalRules;
 
 import java.lang.reflect.Field;
 import java.util.ArrayList;
@@ -103,10 +104,16 @@ public final class ComponentValidationIntrospector {
                 || type == float.class || type == double.class || Number.class.isAssignableFrom(type);
     }
 
+    /** Incident recipes get some of their values only when they start in a region. */
+    private static boolean filledLater(ComponentNode node, String value) {
+        return node.source().kind() == ContentKind.INCIDENTS && value.startsWith("{{") && value.endsWith("}}")
+                && RegionalRules.VARIABLES.contains(value.substring(2, value.length() - 2).strip());
+    }
+
     private static ContentValidator<ComponentNode> literalNumber(String parameter, Class<?> type) {
         return (node, context, diagnostics) -> {
             String value = node.parameter(parameter);
-            if (value == null || value.isBlank() || value.contains("%")) return;
+            if (value == null || value.isBlank() || value.contains("%") || filledLater(node, value)) return;
             try {
                 if (type == byte.class || type == Byte.class) Byte.parseByte(value);
                 else if (type == short.class || type == Short.class) Short.parseShort(value);
@@ -127,7 +134,7 @@ public final class ComponentValidationIntrospector {
     private static ContentValidator<ComponentNode> enumValue(String parameter, Class<?> enumType) {
         return (node, context, diagnostics) -> {
             String value = node.parameter(parameter);
-            if (value == null || value.isBlank() || value.contains("%")) return;
+            if (value == null || value.isBlank() || value.contains("%") || filledLater(node, value)) return;
             for (Object constant : enumType.getEnumConstants()) {
                 if (((Enum<?>) constant).name().equalsIgnoreCase(value.replace('-', '_'))) return;
             }
@@ -142,7 +149,7 @@ public final class ComponentValidationIntrospector {
     private static ContentValidator<ComponentNode> minimum(String parameter, double minimum, boolean inclusive) {
         return (node, context, diagnostics) -> {
             String value = node.parameter(parameter);
-            if (value == null || value.isBlank() || value.contains("%")) return;
+            if (value == null || value.isBlank() || value.contains("%") || filledLater(node, value)) return;
             try {
                 double number = Double.parseDouble(value);
                 if (inclusive ? number >= minimum : number > minimum) return;
