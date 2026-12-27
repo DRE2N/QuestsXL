@@ -8,6 +8,7 @@ import de.erethon.questsxl.component.objective.ActiveObjective;
 import de.erethon.questsxl.livingworld.explorables.PointOfInterest;
 import de.erethon.questsxl.livingworld.explorables.LootChest;
 import de.erethon.questsxl.player.QPlayer;
+import de.erethon.questsxl.scoreboard.SidebarFont;
 import de.erethon.questsxl.quest.ActiveQuest;
 import de.erethon.questsxl.livingworld.respawn.RespawnPoint;
 import net.kyori.adventure.text.Component;
@@ -278,7 +279,7 @@ public class ContentGuide {
 
     private void arrive(Target place) {
         stopTracking();
-        arrived = Component.text("✓ ", ARROW).append(place.name().colorIfAbsent(NAME));
+        arrived = SidebarFont.symbol(SidebarFont.Symbol.DONE, SidebarFont.available(player.getPlayer())).append(Component.space()).append(place.name().colorIfAbsent(NAME));
         arrivedTicks = ARRIVED_TICKS;
         Player arriving = player.getPlayer();
         arriving.playSound(arriving.getLocation(), Sound.BLOCK_AMETHYST_BLOCK_CHIME, 0.9f, 1.2f);
