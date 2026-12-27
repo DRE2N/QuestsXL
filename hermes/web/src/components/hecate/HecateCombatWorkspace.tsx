@@ -93,15 +93,15 @@ export function HecateCombatWorkspace({ selectedPath, yaml, disabled, onYamlChan
             <Tabs.Panel value="editor" pt="md">
               <Stack gap="md">
                 {hints.length > 0 && <Alert color="red" variant="light" title="Problems">{hints.map((hint) => <Text key={hint} size="sm">{hint}</Text>)}</Alert>}
-                <Alert variant="light" title="How it works">In combat mode, double-tapping the dodge key rolls the player and opens a short evade window. During it, all entity damage and negative effects are ignored, so every skill can be dodged. Each dodge spends endurance. Ultimates wind up audibly first; a stun or fear during the windup cancels them without starting the cooldown.</Alert>
+                <Alert variant="light" title="How it works">In combat mode, the dodge key rolls the player and opens a short evade window. During it, all entity damage and negative effects are ignored, so every skill can be dodged. Each dodge spends endurance. Ultimates wind up audibly first; a stun or fear during the windup cancels them without starting the cooldown.</Alert>
                 <Paper p="md" withBorder className="slotBox">
                   <Stack gap="sm">
                     <Switch label="Dodge enabled" checked={data.dodge?.enabled !== false} disabled={disabled} onChange={(event) => setIn(['dodge', 'enabled'], event.currentTarget.checked)} />
                     <Text size="sm" fw={500}>Default dodge key</Text>
                     <Text size="xs" c="dimmed">The key, dodging backwards and the double-tap window are defaults. Players can choose their own with /settings.</Text>
-                    <SegmentedControl value={key} disabled={disabled} data={[{ value: 'STRAFE', label: 'Double-tap A or D' }, { value: 'SNEAK', label: 'Double-tap sneak' }, { value: 'SPRINT', label: 'Double-tap sprint' }]}
+                    <SegmentedControl value={key} disabled={disabled} data={[{ value: 'STRAFE', label: 'Double-tap A or D' }, { value: 'SNEAK', label: 'Double-tap sneak' }, { value: 'SPRINT', label: 'Double-tap sprint' }, { value: 'SNEAK_DIRECTION', label: 'Sneak + direction' }]}
                       onChange={(value) => setIn(['dodge', 'key'], value)} />
-                    <Text size="xs" c="dimmed">{key === 'STRAFE' ? 'Double-tap left or right to dodge sideways, even while moving forward or backward. W never triggers a dodge.' : 'Use hold mode for the selected key. A or D dodges sideways even while holding W.'}</Text>
+                    <Text size="xs" c="dimmed">{key === 'STRAFE' ? 'Double-tap left or right to dodge sideways, even while moving forward or backward. W never triggers a dodge.' : key === 'SNEAK_DIRECTION' ? 'Press sneak once together with W, A, S or D to dodge that way. Sneak alone does nothing. With W held, A or D dodges sideways.' : 'Use hold mode for the selected key. A or D dodges sideways even while holding W.'}</Text>
                     {key === 'STRAFE' && <Switch label="Double-tap S dodges backwards by default" checked={data.dodge?.back !== false} disabled={disabled} onChange={(event) => setIn(['dodge', 'back'], event.currentTarget.checked)} />}
                     <Switch label="Stun or fear interrupts an ultimate windup" checked={data.ultimate?.interruptOnHardCC !== false} disabled={disabled} onChange={(event) => setIn(['ultimate', 'interruptOnHardCC'], event.currentTarget.checked)} />
                     <Switch label="A dodge or dash skill readies the next weapon hit" checked={data.flow?.swingCancel !== false} disabled={disabled} onChange={(event) => setIn(['flow', 'swingCancel'], event.currentTarget.checked)} />
@@ -146,7 +146,7 @@ function validate(data: Data): string[] {
   if (dodge.enabled !== undefined && typeof dodge.enabled !== 'boolean') hints.push('dodge.enabled must be true or false.');
   if (dodge.back !== undefined && typeof dodge.back !== 'boolean') hints.push('dodge.back must be true or false.');
   if (dodge.key === undefined) hints.push("Missing 'dodge.key'.");
-  else if (!['STRAFE', 'SNEAK', 'SPRINT'].includes(String(dodge.key).toUpperCase())) hints.push('dodge.key must be STRAFE, SNEAK or SPRINT.');
+  else if (!['STRAFE', 'SNEAK', 'SPRINT', 'SNEAK_DIRECTION'].includes(String(dodge.key).toUpperCase())) hints.push('dodge.key must be STRAFE, SNEAK, SPRINT or SNEAK_DIRECTION.');
   const interrupt = data.ultimate?.interruptOnHardCC;
   if (interrupt !== undefined && typeof interrupt !== 'boolean') hints.push('ultimate.interruptOnHardCC must be true or false.');
   if (data.flow !== undefined && (!data.flow || typeof data.flow !== 'object' || Array.isArray(data.flow))) hints.push("'flow' must be a section.");
