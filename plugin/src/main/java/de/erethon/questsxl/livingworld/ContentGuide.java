@@ -27,13 +27,13 @@ import java.util.UUID;
 public class ContentGuide {
 
     static char LEFT = '←';
-    static char FORWARD_RIGHT = '⬈';
+    static char FORWARD_RIGHT = '↗';
     static char RIGHT = '→';
-    static char FORWARD_LEFT = '⬉';
+    static char FORWARD_LEFT = '↖';
     static char BACKWARD = '↓';
-    static char BACKWARD_RIGHT = '⬊';
+    static char BACKWARD_RIGHT = '↘';
     static char FORWARD = '↑';
-    static char BACKWARD_LEFT = '⬋';
+    static char BACKWARD_LEFT = '↙';
     static char UNKNOWN = '-';
     static char UP = '▲';
     static char DOWN = '▼';

@@ -11,13 +11,13 @@ import org.bukkit.util.Vector;
 public abstract class AbstractLocationBasedObjective extends QBaseObjective {
 
     char LEFT = '←';
-    char FORWARD_RIGHT = '⬈';
+    char FORWARD_RIGHT = '↗';
     char RIGHT = '→';
-    char FORWARD_LEFT = '⬉';
+    char FORWARD_LEFT = '↖';
     char BACKWARD = '↓';
-    char BACKWARD_RIGHT = '⬊';
+    char BACKWARD_RIGHT = '↘';
     char FORWARD = '↑';
-    char BACKWARD_LEFT = '⬋';
+    char BACKWARD_LEFT = '↙';
     char UNKNOWN = '-';
     char UP = '▲';
     char DOWN = '▼';
