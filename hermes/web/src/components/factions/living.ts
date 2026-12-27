@@ -100,6 +100,7 @@ function bandProblems(bands: unknown[]): string[] {
     if (band.from !== next) return [`Pay: a range of levels must start at ${next}, not ${band.from}.`];
     next = band.to + 1;
     if (![band.xp, band.supplies].every((amount) => Number.isInteger(amount) && amount >= 0)) return [`Pay from level ${band.from}: experience and supplies must be whole numbers.`];
+    if (band.xp > 100) return [`Pay from level ${band.from}: experience is a part of a level, 100 % at most.`];
     if (Object.values(asRecord(band.items)).some((amount) => !Number.isInteger(amount) || (amount as number) < 1)) return [`Pay from level ${band.from}: each item needs an amount of 1 or more.`];
   }
   return [];

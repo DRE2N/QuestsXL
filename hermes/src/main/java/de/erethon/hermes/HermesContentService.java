@@ -3,6 +3,8 @@ package de.erethon.hermes;
 import de.erethon.hecate.Hecate;
 import de.erethon.aether.Aether;
 import de.erethon.factions.Factions;
+import de.erethon.hephaestus.refining.RefiningConfig;
+import de.erethon.hephaestus.supplies.ItemBonus;
 import de.erethon.hephaestus.Hephaestus;
 import de.erethon.hephaestus.blocks.HBlockLibrary;
 import de.erethon.hephaestus.cosmetics.CosmeticWardrobe;
@@ -476,6 +478,10 @@ public class HermesContentService {
         if (rank != null && Bukkit.getPluginManager().getPlugin("Aether") instanceof Aether aether
                 && aether.isEnabled() && !aether.getMobRanks().hasRank(rank)) {
             errors.add(error("Unknown mob rank", "Rank '" + rank + "' is not defined in Mob Curves.", itemPath));
+        }
+        String weakness = configuration.getString("weakness");
+        if (weakness != null && de.erethon.aether.combat.Weakness.byName(weakness) == null) {
+            errors.add(error("Unknown weakness", "'" + weakness + "' is not an element. Use fire, water, earth or air.", itemPath));
         }
         return new BalanceValidation(errors, warnings);
     }
@@ -1244,7 +1250,7 @@ public class HermesContentService {
             case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, RESPAWNS, EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, INCIDENTS, WORLD_POINTS -> "QuestsXL";
             case AETHER_MOBS, AETHER_CURVES -> "Aether";
             case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES, HEPHAESTUS_JOBS, HEPHAESTUS_VANILLA_RECIPES,
-                    HEPHAESTUS_JOB_RECIPES, HEPHAESTUS_SHOPS, HEPHAESTUS_COSMETICS, HEPHAESTUS_SILK_DROPS -> "Hephaestus";
+                    HEPHAESTUS_JOB_RECIPES, HEPHAESTUS_SHOPS, HEPHAESTUS_COSMETICS, HEPHAESTUS_SILK_DROPS, HEPHAESTUS_REFINING -> "Hephaestus";
             case HECATE_CLASSES, HECATE_TRAITLINES, HECATE_COMBAT, HECATE_MASTERIES, HECATE_TRIALS, HECATE_TRAVEL_LOOKS -> "Hecate";
             case SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> "Spellbook";
             case BALANCE_PROFILES -> "HermesBalance";
@@ -1795,6 +1801,7 @@ public class HermesContentService {
                 case HEPHAESTUS_SHOPS -> reloadHephaestusShops();
                 case HEPHAESTUS_COSMETICS -> reloadHephaestusCosmetics();
                 case HEPHAESTUS_SILK_DROPS -> reloadHephaestusSilkDrops();
+                case HEPHAESTUS_REFINING -> reloadHephaestusRefining();
                 case HECATE_CLASSES, HECATE_TRAITLINES, SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> reloadHecate();
                 case HECATE_COMBAT -> reloadHecateCombat();
                 case HECATE_MASTERIES -> reloadHecateMasteries();
@@ -1879,6 +1886,14 @@ public class HermesContentService {
         } catch (Exception e) {
             return List.of(exceptionError("Reload failed", e, "Cosmetics"));
         }
+    }
+
+    private List<Map<String, Object>> reloadHephaestusRefining() {
+        if (!(Bukkit.getPluginManager().getPlugin("Hephaestus") instanceof Hephaestus hephaestus) || !hephaestus.isEnabled()) {
+            return List.of(error("Reload skipped", "Hephaestus is not enabled on this server.", "Reinforcing and Orbs"));
+        }
+        return hephaestus.getRefining().reload() ? List.of()
+                : List.of(error("Reload failed", "refining.yml is not valid. The old rules are still in use.", "Reinforcing and Orbs"));
     }
 
     private List<Map<String, Object>> reloadHephaestusSilkDrops() {
@@ -2225,6 +2240,7 @@ public class HermesContentService {
             YamlConfiguration configuration = new YamlConfiguration();
             configuration.loadFromString(yaml == null ? "" : yaml);
             BlockDropEntry.validateDrops(configuration);
+            requireValid(ItemBonus.validate(configuration));
             for (String key : List.of("vanilla", "patch")) {
                 String json = configuration.getString(key);
                 if (json == null || json.isBlank()) {
@@ -2258,6 +2274,7 @@ public class HermesContentService {
                 case HEPHAESTUS_JOB_RECIPES -> JobRecipe.deserialize(virtualKey(type, itemPath), configuration);
                 case HEPHAESTUS_SHOPS -> validateHephaestusShop(configuration);
                 case HEPHAESTUS_COSMETICS -> CosmeticWardrobe.validateDefinitions(configuration);
+                case HEPHAESTUS_REFINING -> requireValid(RefiningConfig.validate(configuration));
                 case HEPHAESTUS_SILK_DROPS -> HBlockLibrary.validateSilkDrops(configuration);
                 default -> {
                 }
@@ -2265,6 +2282,12 @@ public class HermesContentService {
             return new ValidationResult(true, List.of());
         } catch (Exception e) {
             return new ValidationResult(false, List.of(error("Invalid " + type.label(), e.getMessage(), displayPath(type, itemPath))));
+        }
+    }
+
+    private static void requireValid(List<String> problems) {
+        if (!problems.isEmpty()) {
+            throw new IllegalArgumentException(String.join(" ", problems));
         }
     }
 
@@ -2413,7 +2436,7 @@ public class HermesContentService {
     private static boolean isFactionsWarConfig(HermesContentType type) {
         return type == HermesContentType.FACTIONS_LOGISTICS || type == HermesContentType.FACTIONS_CAMPAIGN
                 || type == HermesContentType.FACTIONS_SCORING || type == HermesContentType.FACTIONS_EDICTS || type == HermesContentType.FACTIONS_POPULATION
-                || type == HermesContentType.FACTIONS_GEAR || type == HermesContentType.FACTIONS_METAS || type == HermesContentType.FACTIONS_LANDSTURM || type == HermesContentType.FACTIONS_ECONOMY || type == HermesContentType.FACTIONS_CHARTERS || type == HermesContentType.FACTIONS_QUARTER || type == HermesContentType.FACTIONS_HOME || type == HermesContentType.FACTIONS_TITLES || type == HermesContentType.FACTIONS_HUNGER || type == HermesContentType.FACTIONS_LIVING || type == HermesContentType.HECATE_COMBAT || type == HermesContentType.HECATE_MASTERIES || type == HermesContentType.HECATE_TRIALS || type == HermesContentType.HECATE_CLASSES || type == HermesContentType.HECATE_TRAITLINES || type == HermesContentType.WORLD_POINTS || type == HermesContentType.HECATE_TRAVEL_LOOKS || type == HermesContentType.AETHER_CURVES;
+                || type == HermesContentType.FACTIONS_GEAR || type == HermesContentType.FACTIONS_METAS || type == HermesContentType.FACTIONS_LANDSTURM || type == HermesContentType.FACTIONS_ECONOMY || type == HermesContentType.FACTIONS_CHARTERS || type == HermesContentType.FACTIONS_QUARTER || type == HermesContentType.FACTIONS_HOME || type == HermesContentType.FACTIONS_TITLES || type == HermesContentType.FACTIONS_HUNGER || type == HermesContentType.FACTIONS_LIVING || type == HermesContentType.HECATE_COMBAT || type == HermesContentType.HECATE_MASTERIES || type == HermesContentType.HECATE_TRIALS || type == HermesContentType.HECATE_CLASSES || type == HermesContentType.HECATE_TRAITLINES || type == HermesContentType.SPELLBOOK_SPELLS || type == HermesContentType.WORLD_POINTS || type == HermesContentType.HECATE_TRAVEL_LOOKS || type == HermesContentType.AETHER_CURVES;
     }
 
     /** Validates a single-file Factions war config with the plugin's own validator. */
@@ -2438,6 +2461,7 @@ public class HermesContentService {
             case HECATE_CLASSES -> validateFactionsConfig(type, itemPath, yaml, "Invalid class stat curves", config -> ClassCurveValidator.validate(config,
                     key -> org.bukkit.Registry.ATTRIBUTE.get(key) != null, de.erethon.hecate.progression.LevelUtil.MAX_CHARACTER_LEVEL));
             case HECATE_TRAITLINES -> validateFactionsConfig(type, itemPath, yaml, "Invalid traitline", this::validateTraitline);
+            case SPELLBOOK_SPELLS -> validateFactionsConfig(type, itemPath, yaml, "Skill description has mistakes", de.erethon.hecate.ui.SkillText::validate);
             case HECATE_TRIALS -> validateFactionsConfig(type, itemPath, yaml, "Invalid trials", de.erethon.hecate.trait.TrialConfig::validate);
             case WORLD_POINTS -> validateFactionsConfig(type, itemPath, yaml, "Watchtowers and courses have mistakes", WorldPointsConfig::validate);
             case HECATE_TRAVEL_LOOKS -> validateFactionsConfig(type, itemPath, yaml, "Invalid travel looks", de.erethon.hecate.mastery.TravelLookConfig::validate);
@@ -2926,7 +2950,8 @@ public class HermesContentService {
                 || type == HermesContentType.HEPHAESTUS_JOB_RECIPES
                 || type == HermesContentType.HEPHAESTUS_SHOPS
                 || type == HermesContentType.HEPHAESTUS_COSMETICS
-                || type == HermesContentType.HEPHAESTUS_SILK_DROPS;
+                || type == HermesContentType.HEPHAESTUS_SILK_DROPS
+                || type == HermesContentType.HEPHAESTUS_REFINING;
     }
 
     private static boolean isVirtualHephaestusType(HermesContentType type) {

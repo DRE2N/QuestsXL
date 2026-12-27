@@ -16,7 +16,7 @@ export type Template = {
 const both = (en: string, de: string) => `en=${en}; de=${de}`;
 const message = (en: string, de: string, key = 'message') => ({ key, type: 'message', message: both(en, de) });
 const money = (amount: number) => ({ key: 'money', type: 'give_currency', currency: 'herone', amount });
-const experience = (amount: number) => ({ key: 'experience', type: 'give_currency', currency: 'xp_character', amount });
+const experience = (size: string) => ({ key: 'experience', type: 'give_experience', size });
 const credit = (amount = 1) => ({ key: 'participation', type: 'event_participation', amount });
 /** A place that moves along when the start of the event is moved. */
 const near = (x: number, z: number, spread = 0) => ({ x: `~${x}`, y: '~0', z: `~${z}`, ...(spread > 0 ? { randomxz: spread } : {}) });
@@ -43,7 +43,7 @@ const EVENTS: Template[] = [
       };
       const fight = (mob: unknown, goal: number, en: string, de: string) => ({ key: 'fight', type: 'kill_mob', display: both(en, de), mobs: [mob], goal, onProgress: [credit()] });
       return event(name, place, {
-        rewards: { 1: [money(50), experience(100)], 5: [money(100), experience(150)] },
+        rewards: { 1: [money(50), experience('small')], 5: [money(100), experience('event')] },
         onFail: [message('<red>Too many villagers have died. The attackers win.', '<red>Zu viele Dorfbewohner sind gefallen. Die Angreifer siegen.'), cleanup(mobs)],
         stages: [
           {
@@ -78,7 +78,7 @@ const EVENTS: Template[] = [
       const fight = (goal: number) => ({ key: 'fight', type: 'kill_mob', display: both('Defeat the ambushers', 'Besiegt die Wegelagerer'), mobs: [enemy], goal, onProgress: [credit()] });
       return event(name, place, {
         range: 60,
-        rewards: { 1: [money(50), experience(100)], 5: [money(100), experience(150)] },
+        rewards: { 1: [money(50), experience('small')], 5: [money(100), experience('event')] },
         onFail: [message('<red>You could not protect them.', '<red>Ihr konntet sie nicht beschützen.'), cleanup([npc, enemy])],
         stages: [
           { id: 0, onStart: [message('<yellow>Come with me! The road is not safe.', '<yellow>Kommt mit mir! Die Straße ist nicht sicher.'), spawn('traveler', npc, near(0, 0), { tag }), walk(20), ambush('ambush', 26, 4)], objectives: [fight(4), alive] },
@@ -91,7 +91,7 @@ const EVENTS: Template[] = [
     id: 'collect', label: 'Bring items to somebody', description: 'Somebody needs things, and everybody can help to bring them.', place: true,
     questions: [{ id: 'npc', label: 'Who needs them', kind: 'mob' }, { id: 'item', label: 'Item', kind: 'item' }, { id: 'amount', label: 'How many in total', kind: 'number', value: 10 }],
     build: (_id, name, { npc, item, amount }, place) => event(name, place, {
-      rewards: { 1: [money(30), experience(60)], 5: [money(60), experience(100)] },
+      rewards: { 1: [money(30), experience('small')], 5: [money(60), experience('event')] },
       stages: [{
         id: 0,
         onStart: [message('<yellow>Can you help me? I need a few things.', '<yellow>Könnt ihr mir helfen? Ich brauche ein paar Dinge.'), spawn('helper', npc, near(0, 0))],
@@ -112,7 +112,7 @@ const QUESTS: Template[] = [
       stages: [{
         id: 0,
         objectives: [{ key: 'talk', type: 'interact_mob', display: both('Talk to them', 'Sprich mit ihnen'), mob: npc, ...(dialogue ? { onComplete: [{ key: 'dialogue', type: 'play_dialogue', dialogue }] } : {}) }],
-        onFinish: [message('<green>Thank you for coming!', '<green>Danke, dass du gekommen bist!'), money(25), experience(50)]
+        onFinish: [message('<green>Thank you for coming!', '<green>Danke, dass du gekommen bist!'), money(25), experience('small')]
       }]
     })
   },
@@ -123,7 +123,7 @@ const QUESTS: Template[] = [
       stages: [{
         id: 0,
         objectives: [{ key: 'deliver', type: 'deliver_item', display: both('Bring the items', 'Bringe die Gegenstände'), mob: npc, item, amount }],
-        onFinish: [message('<green>Just what I needed!', '<green>Genau, was ich brauchte!'), money(40), experience(75)]
+        onFinish: [message('<green>Just what I needed!', '<green>Genau, was ich brauchte!'), money(40), experience('side_quest')]
       }]
     })
   },
@@ -136,7 +136,7 @@ const QUESTS: Template[] = [
       stages: [{
         id: 0,
         objectives: [{ key: 'defeat', type: 'kill_mob', display: both('Enemies defeated', 'Feinde besiegt'), mobs: [enemy], goal: amount }],
-        onFinish: [message('<green>Daily quest completed!', '<green>Tägliche Quest abgeschlossen!'), money(20), experience(50)]
+        onFinish: [message('<green>Daily quest completed!', '<green>Tägliche Quest abgeschlossen!'), money(20), experience('small')]
       }]
     }, { lineWidth: 0 })
   }

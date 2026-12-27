@@ -301,10 +301,10 @@ function Rewards({ data, assets, disabled, update }: SectionProps) {
   const rewards = asRecord(data.rewards);
   const list = (name: string): Array<Record<string, any>> => Array.isArray(rewards[name]) ? rewards[name] : [];
   return <>
-    <Card title="Experience" hint="For the character of every player. At the highest level it counts towards masteries.">
+    <Card title="Experience" hint="For the character of every player. As a part of a level, so it fits every level. A whole run should give about 40 %.">
       <div className="fieldRow">
-        <Whole label="XP for each cleared chamber" hint="Also if the run fails." min={0} max={10000} value={asRecord(rewards.xp).chamber ?? 0} disabled={disabled} onChange={(value) => update('rewards.xp.chamber', value)} />
-        <Whole label="XP for winning" hint="On top of the chambers." min={0} max={100000} value={asRecord(rewards.xp).win ?? 0} disabled={disabled} onChange={(value) => update('rewards.xp.win', value)} />
+        <Whole label="% of a level for each cleared chamber" hint="Also if the run fails." min={0} max={100} value={asRecord(rewards.xp).chamber ?? 0} disabled={disabled} onChange={(value) => update('rewards.xp.chamber', value)} />
+        <Whole label="% of a level for winning" hint="On top of the chambers." min={0} max={100} value={asRecord(rewards.xp).win ?? 0} disabled={disabled} onChange={(value) => update('rewards.xp.win', value)} />
       </div>
     </Card>
     <Card title="Items" hint="Every player gets their own.">

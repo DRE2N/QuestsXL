@@ -35,6 +35,7 @@ public enum HermesContentType {
     HEPHAESTUS_SHOPS("hephaestusShops", "Shops", true, () -> pluginDataFolder("Hephaestus", "shops")),
     HEPHAESTUS_COSMETICS("hephaestusCosmetics", "Cosmetics", false, () -> pluginDataFolder("Hephaestus", "cosmetics.yml")),
     HEPHAESTUS_SILK_DROPS("hephaestusSilkDrops", "Silk Drops", false, () -> pluginDataFolder("Hephaestus", "silk_drops.yml")),
+    HEPHAESTUS_REFINING("hephaestusRefining", "Reinforcing and Orbs", false, () -> pluginDataFolder("Hephaestus", "refining.yml")),
     HECATE_CLASSES("hecateClasses", "Classes", true, () -> pluginDataFolder("Hecate", "classes")),
     HECATE_TRAITLINES("hecateTraitlines", "Traitlines", true, () -> pluginDataFolder("Hecate", "traitlines")),
     HECATE_COMBAT("hecateCombat", "Combat Tuning", false, () -> pluginDataFolder("Hecate", "combat.yml")),
@@ -117,7 +118,7 @@ public enum HermesContentType {
             case LOCATIONS -> "QuestsXL";
             case AETHER_MOBS, AETHER_CURVES -> "Aether";
             case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES, HEPHAESTUS_JOBS, HEPHAESTUS_VANILLA_RECIPES,
-                    HEPHAESTUS_JOB_RECIPES, HEPHAESTUS_SHOPS, HEPHAESTUS_COSMETICS, HEPHAESTUS_SILK_DROPS -> "Hephaestus";
+                    HEPHAESTUS_JOB_RECIPES, HEPHAESTUS_SHOPS, HEPHAESTUS_COSMETICS, HEPHAESTUS_SILK_DROPS, HEPHAESTUS_REFINING -> "Hephaestus";
             case HECATE_CLASSES, HECATE_TRAITLINES, HECATE_COMBAT, HECATE_MASTERIES, HECATE_TRIALS, HECATE_TRAVEL_LOOKS -> "Hecate";
             case SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> "Spellbook";
             case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS, FACTIONS_PALETTES, FACTIONS_WAR_UPGRADES, FACTIONS_LOGISTICS, FACTIONS_CAMPAIGN, FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME, FACTIONS_TITLES, FACTIONS_HUNGER, FACTIONS_LIVING -> "Factions";
@@ -153,6 +154,7 @@ public enum HermesContentType {
             case HEPHAESTUS_SHOPS -> "shops/" + normalized;
             case HEPHAESTUS_COSMETICS -> "cosmetics.yml";
             case HEPHAESTUS_SILK_DROPS -> "silk_drops.yml";
+            case HEPHAESTUS_REFINING -> "refining.yml";
             case HECATE_CLASSES -> "classes/" + normalized;
             case HECATE_TRAITLINES -> "traitlines/" + normalized;
             case HECATE_COMBAT -> "combat.yml";

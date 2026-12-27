@@ -17,7 +17,7 @@ const FOLDERS: Array<[string, string]> = [
 
 /** Types that are a single file. */
 const SINGLE_FILES: Record<string, string> = {
-  'Aether/mob-attribute-curves.yml': 'aetherCurves', 'Hephaestus/cosmetics.yml': 'hephaestusCosmetics', 'Hephaestus/silk_drops.yml': 'hephaestusSilkDrops',
+  'Aether/mob-attribute-curves.yml': 'aetherCurves', 'Hephaestus/cosmetics.yml': 'hephaestusCosmetics', 'Hephaestus/silk_drops.yml': 'hephaestusSilkDrops', 'Hephaestus/refining.yml': 'hephaestusRefining',
   'Hecate/combat.yml': 'hecateCombat', 'Hecate/masteries.yml': 'hecateMasteries', 'Hecate/trials.yml': 'hecateTrials', 'Hecate/travelLooks.yml': 'hecateTravelLooks',
   'QuestsXL/worldPoints.yml': 'worldPoints', 'Factions/buildingTags.yml': 'factionsBuildingTags', 'Factions/home/home.yml': 'factionsHome', 'Factions/titles.yml': 'factionsTitles',
   'Factions/hunger.yml': 'factionsHunger', 'Ariadne/powers.yml': 'ariadnePowers', 'Ariadne/trials.yml': 'ariadneTrials', 'Factions/living/living.yml': 'factionsLiving', 'QuestsXL/incidents.yml': 'incidents',

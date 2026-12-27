@@ -20,10 +20,8 @@ const defaults = {
   defenderCount: 3,
   lossLimit: 2,
   baseCurrency: 50,
-  baseXp: 100,
   bonusThreshold: 3,
-  bonusCurrency: 100,
-  bonusXp: 150
+  bonusCurrency: 100
 };
 type NumericField = keyof typeof defaults;
 
@@ -41,20 +39,18 @@ const fields: { key: NumericField; label: string; min: number; max: number }[] =
   { key: 'defenderCount', label: 'Defenders', min: 1, max: 24 },
   { key: 'lossLimit', label: 'Defender losses that trigger failure', min: 1, max: 24 },
   { key: 'baseCurrency', label: 'Base Herone', min: 0, max: 1000000 },
-  { key: 'baseXp', label: 'Base character XP', min: 0, max: 1000000 },
   { key: 'bonusThreshold', label: 'Higher tier participation', min: 2, max: 128 },
-  { key: 'bonusCurrency', label: 'Higher tier Herone', min: 0, max: 1000000 },
-  { key: 'bonusXp', label: 'Higher tier character XP', min: 0, max: 1000000 }
+  { key: 'bonusCurrency', label: 'Higher tier Herone', min: 0, max: 1000000 }
 ];
 
 function options(assets: AssetOption[] = []) {
   return assets.map(({ id, label }) => ({ value: id, label: label && label !== id ? `${label} (${id})` : id }));
 }
 
-function reward(currency: number, xp: number) {
+function reward(currency: number, size: string) {
   return [
     ...(currency > 0 ? [{ type: 'give_currency', currency: 'herone', amount: currency }] : []),
-    ...(xp > 0 ? [{ type: 'give_currency', currency: 'xp_character', amount: xp }] : [])
+    { type: 'give_experience', size }
   ].map((action, index) => ({ key: `reward_${index + 1}`, ...action }));
 }
 
@@ -104,8 +100,8 @@ export function TimedDefenseWizard({ path, assets, pathError, onCreate }: {
   const ready = Boolean(!error && !pathError && path && name.trim() && center && attackers.length && approaches.length
     && defenders.length && defensePoints.length);
   const rewards = profile === 'none' ? {} : {
-    1: reward(n.baseCurrency, n.baseXp),
-    ...(profile === 'tiered' ? { [n.bonusThreshold]: reward(n.bonusCurrency, n.bonusXp) } : {})
+    1: reward(n.baseCurrency, profile === 'tiered' ? 'small' : 'event'),
+    ...(profile === 'tiered' ? { [n.bonusThreshold]: reward(n.bonusCurrency, 'event') } : {})
   };
   const followup = (event: string) => [{ key: 'next', type: 'start_event', event }];
   const yaml = ready ? stringify({

@@ -11,9 +11,10 @@ import { LocalizedText } from '../fields/LocalizedText';
 import { TranslationPairField } from '../fields/TranslationField';
 import { ValueField } from '../fields/ValueField';
 import type { WorkspaceProps } from '../workspaces';
+import { SkillTooltipCard } from './SkillTooltipCard';
 
 type SpellPlaceholder = { index: string; name: string };
-const COMMON = ['class', 'name', 'description', 'cooldown', 'duration', 'coefficients', 'availablePlaceholders'];
+const COMMON = ['class', 'name', 'description', 'tooltip', 'cooldown', 'duration', 'coefficients', 'availablePlaceholders'];
 
 /** Spells, traits and effects. Their code decides which other values they have. */
 export function SpellbookWorkspace({ selectedType, selectedPath, yaml, assets, disabled, onYamlChange }: WorkspaceProps) {
@@ -26,8 +27,9 @@ export function SpellbookWorkspace({ selectedType, selectedPath, yaml, assets, d
         id: 'about', label: 'About', problems: data.class ? [] : ['The code of this file is missing. A developer has to set it under Advanced.'], render: () => <>
           <Card title="About">
             <LocalizedText label="Name" value={data.name} disabled={disabled} onChange={(value) => update('name', value)} />
-            <SpellDescription data={data} disabled={disabled} onChange={update} />
+            {(!spell || data.description != null) && <SpellDescription data={data} label={spell ? 'Old description, replaced by the short text' : 'Description'} disabled={disabled} onChange={update} />}
           </Card>
+          {spell && <SkillTooltipCard data={data} disabled={disabled} onChange={update} />}
           <Advanced>
             <ValueField label="Code" description="The Java class that runs this. It must exist in the plugin." value={data.class} disabled={disabled} onChange={(value) => update('class', value)} />
             {data.availablePlaceholders != null && <ValueField label="Values for the description" value={data.availablePlaceholders} kind="raw" disabled={disabled} onChange={(value) => update('availablePlaceholders', value)} />}
@@ -55,10 +57,10 @@ function isStructure(value: unknown) {
   return isPlainObject(value) || Array.isArray(value);
 }
 
-function SpellDescription({ data, disabled, onChange }: { data: Record<string, any>; disabled: boolean; onChange: (field: string, value: unknown) => void }) {
+function SpellDescription({ data, label, disabled, onChange }: { data: Record<string, any>; label: string; disabled: boolean; onChange: (field: string, value: unknown) => void }) {
   const placeholders = useMemo(() => spellPlaceholders(data.availablePlaceholders), [data.availablePlaceholders]);
   const description = asRecord(data.description);
-  return <TranslationPairField label="Description" en={spellDescriptionText(description.en, placeholders)} de={spellDescriptionText(description.de, placeholders)} disabled={disabled}
+  return <TranslationPairField label={label} en={spellDescriptionText(description.en, placeholders)} de={spellDescriptionText(description.de, placeholders)} disabled={disabled}
     placeholders={placeholders.map(({ name }) => `{${name}}`)} onChange={(language, text) => onChange(`description.${language}`, serializeSpellDescription(text, placeholders))} />;
 }
 

@@ -4,6 +4,8 @@ import { ActionIcon, Alert, Badge, Box, Button, Group, MultiSelect, NumberInput,
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 import type { AssetCatalog } from '../../api/types';
+import { AssetSelect } from '../fields/AssetSelect';
+import { craftingItems } from '../hephaestus/HephaestusWorkspace';
 
 type Data = Record<string, any>;
 
@@ -41,7 +43,7 @@ const EFFECTS = [
 ];
 
 /**
- * Editor for plugins/Hecate/masteries.yml: account-wide movement masteries fed by XP above the level cap.
+ * Editor for plugins/Hecate/masteries.yml: account-wide movement masteries, paid with points from places, quests and challenges.
  * Mirrors MasteryConfig.validate.
  */
 export function HecateMasteriesWorkspace({ selectedPath, yaml, assets, disabled, onYamlChange }: { selectedPath: string; yaml: string; assets?: AssetCatalog; disabled: boolean; onYamlChange: (yaml: string) => void }) {
@@ -49,7 +51,10 @@ export function HecateMasteriesWorkspace({ selectedPath, yaml, assets, disabled,
   const data = parsed.data;
   const tracks: Record<string, Data> = isMap(data.tracks) ? data.tracks : {};
   const masteries: Record<string, Data> = isMap(data.masteries) ? data.masteries : {};
-  const hints = validate(data);
+  const places: Record<string, Data> = isMap(data.places) ? data.places : {};
+  const pouchItems: Data[] = Array.isArray(data.pouch?.items) ? data.pouch.items.filter(isMap) : [];
+  const [newPlace, setNewPlace] = useState('');
+  const hints = validateMasteries(data);
   const serverWorlds = (assets?.worlds ?? []).map((world) => world.id);
   const unknownWorlds = unknownWorldNotes(data, serverWorlds);
   const [newTrack, setNewTrack] = useState('');
@@ -87,6 +92,8 @@ export function HecateMasteriesWorkspace({ selectedPath, yaml, assets, disabled,
           <Tabs defaultValue="masteries" className="centerTabs">
             <Tabs.List>
               <Tabs.Tab value="masteries">Masteries</Tabs.Tab>
+              <Tabs.Tab value="points">Points</Tabs.Tab>
+              <Tabs.Tab value="pouch">Highest level</Tabs.Tab>
               <Tabs.Tab value="tracks">Tracks</Tabs.Tab>
               <Tabs.Tab value="movement">Movement tuning</Tabs.Tab>
               <Tabs.Tab value="yaml">Raw YAML</Tabs.Tab>
@@ -97,16 +104,14 @@ export function HecateMasteriesWorkspace({ selectedPath, yaml, assets, disabled,
             <Tabs.Panel value="masteries" pt="md">
               <Stack gap="md">
                 <Alert variant="light" title="How it works">
-                  Characters at the level cap keep earning XP. That XP goes to the track of the world the player is in. Every {num(['xpPerPoint'], 2000)} XP gives one point
-                  on that track. Players spend points in /mastery. Progress is shared by all characters of an account. Every mastery grants the permission
-                  hecate.mastery.&lt;id&gt;, so quests and explorables can check for it.
+                  Points come from places, quests, dungeons, bosses, trials and riding challenges. Each counts once for the whole account.
+                  Players spend them in /mastery. Every mastery grants the permission hecate.mastery.&lt;id&gt;, so quests and explorables can check for it.
                 </Alert>
                 <Paper p="md" withBorder className="slotBox">
                   <SimpleGrid cols={{ base: 1, md: 3 }}>
                     <Switch label="Masteries active" description="While off, no mastery abilities work." checked={data.enabled === true} disabled={disabled}
                       onChange={(event) => setIn(['enabled'], event.currentTarget.checked)} />
-                    <NumberInput label="XP per point" value={num(['xpPerPoint'], 2000)} min={1} allowDecimal={false} disabled={disabled}
-                      onChange={(value) => setIn(['xpPerPoint'], Math.max(1, Math.floor(Number(value || 1))))} />
+                    <Text size="sm">{pointCount(places)} points to find · {costSum(masteries)} needed for everything</Text>
                   </SimpleGrid>
                 </Paper>
                 {Object.entries(masteries).map(([id, mastery]) => (
@@ -148,6 +153,53 @@ export function HecateMasteriesWorkspace({ selectedPath, yaml, assets, disabled,
                   }}>Add mastery</Button>
                 </Group>
               </Stack>
+            </Tabs.Panel>
+
+            <Tabs.Panel value="points" pt="md">
+              <Stack gap="md">
+                <Alert variant="light">Tells players in /mastery where points are left, for example “Arvisburg: 2 of 3”. A point that is not listed here still counts, but nobody is told about it.</Alert>
+                {Object.entries(places).map(([id, place]) => (
+                  <Paper key={id} p="md" withBorder className="slotBox">
+                    <Stack gap="sm">
+                      <Group justify="space-between">
+                        <Group gap="xs"><Text fw={700}>{place?.name?.en || id}</Text><Badge variant="light" color="gray">{listOf(place?.sources).length} points</Badge></Group>
+                        <Tooltip label="Remove place"><ActionIcon color="red" variant="subtle" disabled={disabled} onClick={() => setIn(['places', id], undefined)}>✕</ActionIcon></Tooltip>
+                      </Group>
+                      <PlainTranslationField label="Name" value={place?.name} disabled={disabled} onChange={(language, text) => setIn(['places', id, 'name', language], text)} />
+                      <TagsInput label="Points" description="What gives the point and its ID, for example quest:first_flight, exploration:Greel, dungeon:buried_halls or tower:1. Press Enter after each." value={listOf(place?.sources)}
+                        disabled={disabled} onChange={(value) => setIn(['places', id, 'sources'], value)} />
+                    </Stack>
+                  </Paper>
+                ))}
+                <Group>
+                  <TextInput placeholder="new_place_id" value={newPlace} disabled={disabled} onChange={(event) => setNewPlace(event.currentTarget.value.toLowerCase())}
+                    error={newPlace && !ID.test(newPlace) ? 'Lowercase letters, digits and underscores' : newPlace && places[newPlace] ? 'Already exists' : undefined} />
+                  <Button disabled={disabled || !ID.test(newPlace) || Boolean(places[newPlace])} onClick={() => {
+                    setIn(['places', newPlace], { name: { en: newPlace, de: '' }, sources: [] });
+                    setNewPlace('');
+                  }}>Add place</Button>
+                </Group>
+              </Stack>
+            </Tabs.Panel>
+
+            <Tabs.Panel value="pouch" pt="md">
+              <Paper p="md" withBorder className="slotBox">
+                <Stack gap="sm">
+                  <Text size="sm" c="dimmed">Characters at the highest level get crafting materials instead of more levels.</Text>
+                  <NumberInput label="Experience for each pouch" description="About 13,000 an hour." maw={260} value={num(['pouch', 'xp'], 10000)} min={1} allowDecimal={false} disabled={disabled}
+                    onChange={(value) => setIn(['pouch', 'xp'], Math.max(1, Math.floor(Number(value || 1))))} />
+                  {pouchItems.map((entry, index) => {
+                    const change = (fields: Data | null) => setIn(['pouch', 'items'], pouchItems.flatMap((other, at) => at !== index ? [other] : fields ? [{ ...other, ...fields }] : []));
+                    return <Group key={index} align="end">
+                      <Box flex={1}><AssetSelect label="Item" choices={craftingItems(assets ?? {} as AssetCatalog)} value={entry.item} disabled={disabled} onChange={(value) => change({ item: value || '' })} /></Box>
+                      <NumberInput label="Amount" w={110} min={1} max={64} allowDecimal={false} value={Number(entry.amount ?? 1)} disabled={disabled} onChange={(value) => change({ amount: Math.max(1, Number(value || 1)) })} />
+                      <NumberInput label="Chance" w={110} suffix=" %" min={1} max={100} value={Math.round(Number(entry.chance ?? 1) * 100)} disabled={disabled} onChange={(value) => change({ chance: Math.max(1, Number(value || 1)) / 100 })} />
+                      <ActionIcon color="red" variant="subtle" disabled={disabled} aria-label="Remove item" onClick={() => change(null)}>✕</ActionIcon>
+                    </Group>;
+                  })}
+                  <Group><Button variant="light" disabled={disabled} onClick={() => setIn(['pouch', 'items'], [...pouchItems, { item: '', amount: 1, chance: 1 }])}>Add item</Button></Group>
+                </Stack>
+              </Paper>
             </Tabs.Panel>
 
             <Tabs.Panel value="tracks" pt="md">
@@ -243,10 +295,32 @@ function unknownWorldNotes(data: Data, serverWorlds: string[]): string[] {
   return notes;
 }
 
-function validate(data: Data): string[] {
+const SOURCE = /^(exploration|quest|riding|tower|course|dungeon|boss|trial):[A-Za-z0-9_.-]+(:time)?$/;
+const listOf = (value: unknown): string[] => Array.isArray(value) ? value.map(String) : [];
+const pointCount = (places: Record<string, Data>) => new Set(Object.values(places).flatMap((place) => listOf(place?.sources))).size;
+const costSum = (masteries: Record<string, Data>) => Object.values(masteries).filter((mastery) => mastery?.hidden !== true).reduce((sum, mastery) => sum + Number(mastery?.cost ?? 1), 0);
+
+export function validateMasteries(data: Data): string[] {
   const hints: string[] = [];
   if (typeof data.enabled !== 'boolean') hints.push('enabled must be true or false.');
-  if (!Number.isInteger(data.xpPerPoint) || data.xpPerPoint < 1) hints.push('xpPerPoint must be a whole number of at least 1.');
+  if (data.pouch !== undefined) {
+    if (!Number.isInteger(data.pouch?.xp) || data.pouch.xp < 1) hints.push('The experience for each pouch must be a whole number of at least 1.');
+    for (const entry of Array.isArray(data.pouch?.items) ? data.pouch.items : []) {
+      if (!String(entry?.item ?? '').trim()) hints.push('Every entry of the pouch needs an item.');
+      if (entry?.amount !== undefined && (!Number.isInteger(entry.amount) || entry.amount < 1 || entry.amount > 64)) hints.push('Amounts in the pouch must be from 1 to 64.');
+      if (entry?.chance !== undefined && !(Number(entry.chance) > 0 && Number(entry.chance) <= 1)) hints.push('Chances in the pouch must be above 0 % and at most 100 %.');
+    }
+  }
+  const seen = new Set<string>();
+  for (const [id, place] of Object.entries(isMap(data.places) ? data.places as Record<string, Data> : {})) {
+    if (!ID.test(id)) hints.push(`Place id '${id}' may only use a-z, 0-9 and _.`);
+    if (!String(place?.name?.en ?? '').trim()) hints.push(`Place '${id}' needs an English name.`);
+    for (const source of listOf(place?.sources)) {
+      if (!SOURCE.test(source)) hints.push(`'${source}' is not a point, for example quest:first_flight.`);
+      else if (seen.has(source)) hints.push(`'${source}' is listed twice.`);
+      seen.add(source);
+    }
+  }
   const tracks: Record<string, Data> = isMap(data.tracks) ? data.tracks : {};
   const trackIds = Object.keys(tracks);
   if (trackIds.length === 0) hints.push('At least one track is needed.');

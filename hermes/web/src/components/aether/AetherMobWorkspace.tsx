@@ -49,6 +49,7 @@ export function AetherMobWorkspace({ selectedPath, yaml, catalog, assets, disabl
   );
 }
 
+const ELEMENTS = [{ value: 'fire', label: 'Fire' }, { value: 'water', label: 'Water' }, { value: 'earth', label: 'Earth' }, { value: 'air', label: 'Air' }];
 const RANKS = ['trash', 'veteran', 'elite', 'boss'];
 
 function AboutSection({ data, assets, disabled, update, replace }: SectionProps) {
@@ -60,6 +61,8 @@ function AboutSection({ data, assets, disabled, update, replace }: SectionProps)
         <AssetSelect label="Looks like" choices={entityChoices(assets)} value={stripMinecraft(data.displayType || 'pig')} disabled={disabled} onChange={(value) => update('displayType', value || 'pig')} />
         <Select label="Rank" description="Stronger ranks have more health and damage at the same level." placeholder="Trash" clearable data={[...new Set([...RANKS, ...(data.rank ? [String(data.rank)] : [])])].map((rank) => ({ value: rank, label: humanize(rank) }))}
           value={data.rank ? String(data.rank) : null} disabled={disabled} onChange={(value) => replace('rank', value || undefined)} />
+        <Select label="Weak to" description="Players with a coating of this element deal more damage to it." placeholder="Nothing" clearable data={ELEMENTS}
+          value={data.weakness ? String(data.weakness).toLowerCase() : null} disabled={disabled} onChange={(value) => replace('weakness', value || undefined)} />
       </div>
       {(isPlayer || data.skin) && <TextInput label="Skin" description="The ID or address of a skin on mineskin.org." value={String(data.skin ?? '')} disabled={disabled} onChange={(event) => replace('skin', event.currentTarget.value || undefined)} />}
       {(isPlayer || data.skins) && <TagsInput label="More skins" description="Each mob gets one of them at random." value={listValue(data.skins)} disabled={disabled} onChange={(value) => replace('skins', value.length > 0 ? value : undefined)} />}
@@ -85,7 +88,7 @@ function EquipmentSection({ data, assets, disabled, update }: SectionProps) {
 }
 
 const FLAGS: Array<[string, string]> = [['nametagVisible', 'Name is always visible'], ['collision', 'Can be pushed'], ['gravity', 'Falls down'], ['glowing', 'Glows'], ['invulnerable', 'Cannot take damage'], ['invulnerableToPlayers', 'Players cannot hurt it'], ['persistent', 'Stays after a restart']];
-const KNOWN = ['class', 'displayType', 'version', 'team', 'rank', 'name', 'model', 'modelId', 'modelScale', 'skin', 'skins', 'equipment', 'attributes', 'spells', 'instancable', 'mobCategory', 'naturalSpawnType', 'config', 'homeLocation', 'boss', 'qxl', 'ai', 'loot', 'leveling'];
+const KNOWN = ['class', 'displayType', 'version', 'team', 'rank', 'weakness', 'name', 'model', 'modelId', 'modelScale', 'skin', 'skins', 'equipment', 'attributes', 'spells', 'instancable', 'mobCategory', 'naturalSpawnType', 'config', 'homeLocation', 'boss', 'qxl', 'ai', 'loot', 'leveling'];
 
 function AdvancedSection({ data, assets, disabled, update, replace }: SectionProps) {
   const config = asRecord(data.config);
@@ -328,7 +331,7 @@ function LootSection({ data, assets, disabled, update }: SectionProps) {
   return (
     <Stack gap="sm">
       <Paper p="md" withBorder className="slotBox">
-        <ValueField label="Experience" value={loot.xp ?? 0} kind="number" disabled={disabled} onChange={(value) => update('loot.xp', value)} />
+        <Checkbox label="Gives experience" description="How much depends on its level and health." checked={Number(loot.xp ?? 0) > 0} disabled={disabled} onChange={(event) => update('loot.xp', event.currentTarget.checked ? 1 : 0)} />
       </Paper>
       <LootItemsEditor value={listValue(loot.items).map(parseLootItem)} assets={assets} disabled={disabled} onChange={(rows) => update('loot.items', rows.map(serializeLootItem))} />
     </Stack>
@@ -554,9 +557,8 @@ function LevelCard({ level, levels, index, assets, disabled, onChange, onDelete,
           }}
         />
         <NumberInput label="How often" value={level.weight} disabled={disabled} min={0} onChange={(value) => onChange({ ...level, weight: Number(value || 0) })} />
-        <Select label="Experience" data={[{ value: 'range', label: 'Random' }, { value: 'value', label: 'Fixed' }]} value={level.xpMode} disabled={disabled} onChange={(value) => onChange({ ...level, xpMode: value === 'value' ? 'value' : 'range', xpMax: value === 'value' ? level.xpMin : level.xpMax })} />
-        <NumberInput label={level.xpMode === 'value' ? 'Amount' : 'From'} value={level.xpMin} disabled={disabled} min={0} onChange={(value) => onChange({ ...level, xpMin: Number(value || 0), xpMax: level.xpMode === 'value' ? Number(value || 0) : level.xpMax })} />
-        {level.xpMode === 'range' && <NumberInput label="To" value={level.xpMax} disabled={disabled} min={0} onChange={(value) => onChange({ ...level, xpMax: Number(value || 0) })} />}
+        <Checkbox label="Gives experience" description="How much depends on its level and health." checked={level.xpMax > 0} disabled={disabled}
+          onChange={(event) => { const xp = event.currentTarget.checked ? 1 : 0; onChange({ ...level, xpMode: 'value', xpMin: xp, xpMax: xp }); }} />
       </Group>
       <Box mt="md">
         <LootItemsEditor value={level.items} assets={assets} disabled={disabled} onChange={(items) => onChange({ ...level, items })} />

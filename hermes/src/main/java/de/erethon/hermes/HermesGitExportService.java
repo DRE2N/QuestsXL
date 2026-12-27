@@ -263,7 +263,7 @@ public class HermesGitExportService {
                 // Without this, the first pull would delete the dungeons or wiki articles of a server that never exported them.
                 continue;
             }
-            if (type == HermesContentType.HEPHAESTUS_COSMETICS || type == HermesContentType.HEPHAESTUS_SILK_DROPS
+            if (type == HermesContentType.HEPHAESTUS_COSMETICS || type == HermesContentType.HEPHAESTUS_SILK_DROPS || type == HermesContentType.HEPHAESTUS_REFINING
                     || type == HermesContentType.FACTIONS_WAR_UPGRADES || type == HermesContentType.FACTIONS_LOGISTICS || type == HermesContentType.FACTIONS_CAMPAIGN
                     || type == HermesContentType.FACTIONS_SCORING || type == HermesContentType.FACTIONS_EDICTS || type == HermesContentType.FACTIONS_POPULATION
                     || type == HermesContentType.FACTIONS_GEAR || type == HermesContentType.FACTIONS_METAS || type == HermesContentType.FACTIONS_LANDSTURM || type == HermesContentType.FACTIONS_ECONOMY || type == HermesContentType.FACTIONS_CHARTERS || type == HermesContentType.FACTIONS_QUARTER || type == HermesContentType.FACTIONS_HOME || type == HermesContentType.FACTIONS_TITLES || type == HermesContentType.FACTIONS_HUNGER || type == HermesContentType.FACTIONS_LIVING || type == HermesContentType.INCIDENTS || type == HermesContentType.HECATE_COMBAT || type == HermesContentType.HECATE_MASTERIES || type == HermesContentType.HECATE_TRIALS || type == HermesContentType.WORLD_POINTS || type == HermesContentType.HECATE_TRAVEL_LOOKS || type == HermesContentType.AETHER_CURVES) {

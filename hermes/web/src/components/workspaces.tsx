@@ -103,6 +103,7 @@ export const WORKSPACES: Record<string, ComponentType<WorkspaceProps>> = {
   hephaestusJobRecipes: HephaestusWorkspace,
   hephaestusJobs: HephaestusWorkspace,
   hephaestusShops: HephaestusWorkspace,
+  hephaestusRefining: HephaestusWorkspace,
   hephaestusSilkDrops: HephaestusWorkspace,
   hephaestusUpgrades: HephaestusWorkspace,
   hephaestusVanillaRecipes: HephaestusWorkspace,

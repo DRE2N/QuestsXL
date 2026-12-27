@@ -72,7 +72,7 @@ function Pay({ data, disabled, update, items }: Props & { items: Choice[] }) {
         const write = (next: Array<[string, unknown]>) => change(index, { items: Object.fromEntries(next) });
         return <div key={index} className="listBox">
           <div className="listRow">
-            {number(band, index, 'from', 'From level')}{number(band, index, 'to', 'To level')}{number(band, index, 'xp', 'Experience')}{number(band, index, 'supplies', 'Repair supplies')}
+            {number(band, index, 'from', 'From level')}{number(band, index, 'to', 'To level')}{number(band, index, 'xp', '% of a level')}{number(band, index, 'supplies', 'Repair supplies')}
             <RemoveButton label="Remove range" disabled={disabled} onClick={() => update('contracts.bands', bands.filter((_, at) => at !== index))} />
           </div>
           {paid.map(([id, amount], at) => <div key={at} className="listRow">
@@ -83,7 +83,7 @@ function Pay({ data, disabled, update, items }: Props & { items: Choice[] }) {
           {!paid.some(([id]) => !id) && <AddButton disabled={disabled} onClick={() => write([...paid, ['', 1]])}>Item</AddButton>}
         </div>;
       })}
-      <AddButton disabled={disabled} onClick={() => update('contracts.bands', [...bands, { from: last + 1, to: last + 5, xp: 25, supplies: 1, items: {} }])}>Range of levels</AddButton>
+      <AddButton disabled={disabled} onClick={() => update('contracts.bands', [...bands, { from: last + 1, to: last + 5, xp: 3, supplies: 1, items: {} }])}>Range of levels</AddButton>
     </Card>
   );
 }

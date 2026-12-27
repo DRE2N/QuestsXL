@@ -154,6 +154,7 @@ public class QRegistries {
         ACTIONS.register("hide_ibc", HideIBCAction::new);
         ACTIONS.register("modify_attribute", ModifyAttributeAction::new);
         ACTIONS.register("objective_display", ObjectiveDisplayTextAction::new);
+        ACTIONS.register("give_experience", de.erethon.questsxl.component.action.GiveExperienceAction::new);
         ACTIONS.register("mastery_point", de.erethon.questsxl.component.action.MasteryPointAction::new);
         ACTIONS.register("trait_trial", de.erethon.questsxl.component.action.TraitTrialAction::new);
         ACTIONS.register("travel_look", de.erethon.questsxl.component.action.TravelLookAction::new);

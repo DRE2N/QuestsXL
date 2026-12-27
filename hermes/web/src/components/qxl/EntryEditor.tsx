@@ -13,7 +13,7 @@ import { TemplateArguments } from './TemplateArguments';
 /** Settings worth seeing even while they are not set. All other unset ones are behind "More settings". */
 const PROMINENT_PARAMS: Record<string, string[]> = {
   spawn_mob: ['mob', 'amount', 'level', 'location'], kill_mob: ['mobs', 'goal', 'display'], event_participation: ['amount'], give_item: ['item', 'amount'],
-  give_currency: ['currency', 'amount'], score: ['score', 'scope', 'operation', 'value'], event_score: ['score', 'mode', 'value'], global_score: ['score', 'mode', 'value'],
+  give_currency: ['currency', 'amount'], give_experience: ['size', 'level'], score: ['score', 'scope', 'operation', 'value'], event_score: ['score', 'mode', 'value'], global_score: ['score', 'mode', 'value'],
   player_score: ['score', 'mode', 'value'], repeat: ['repetitions', 'delay'], stop_event: ['event', 'failed'], run_as: ['mode', 'value'], message: ['message'],
   remove_mob: ['mobs', 'range'], location: ['location', 'range'], block_interact: ['location', 'display', 'holdTime'], interact_mob: ['mob', 'display'],
   use_prop: ['block', 'location', 'display', 'holdTime'], escort_mob: ['mob', 'location', 'destination', 'display'],

@@ -46,7 +46,7 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
   }
   if (type === 'spellbookSpells') {
     const id = idFromEditorPath(path);
-    return stringify({ class: '', cooldown: 0, name: { en: id, de: id }, description: { en: [], de: [] }, coefficients: {} });
+    return stringify({ class: '', cooldown: 0, name: { en: id, de: id }, coefficients: {} });
   }
   if (type === 'spellbookTraits') {
     const id = idFromEditorPath(path);
@@ -202,7 +202,7 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
     return stringify({ enabled: true, announceMinutes: 10, skipWarNights: true, metas: {} });
   }
   if (type === 'factionsGear') {
-    return stringify({ enabled: true, baselineItemLevel: 30, liftLowerGear: true, capOrbs: true });
+    return stringify({ enabled: true, baselineItemLevel: 20, liftLowerGear: true, capOrbs: true });
   }
   if (type === 'factionsHunger') {
     return stringify({ rate: 0.25, offInWarZones: true });

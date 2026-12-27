@@ -23,7 +23,7 @@ const SECTIONS: Array<{ title: string; help: string; fields: Field[] }> = [
     help: 'The carrier players escort and raid while it travels.',
     fields: [
       { path: ['caravan', 'blocksPerMinute'], label: 'Blocks per minute', help: 'Speed while no player is near. Where players are, it walks.', min: 10, max: 1000, step: 10, fallback: 120 },
-      { path: ['caravan', 'health'], label: 'Health', help: 'Minecraft caps health at 1024.', min: 1, max: 1024 },
+      { path: ['caravan', 'health'], label: 'Health', help: 'A player at level 20 has about 4,000.', min: 1, max: 100000 },
       { path: ['caravan', 'strongerCaravansHealthBonus'], label: '"Stronger caravans" bonus', help: '0.5 = +50% health for alliances with the policy.', min: 0, max: 10, decimal: true, step: 0.05 }
     ]
   },

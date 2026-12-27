@@ -1,20 +1,21 @@
-import { Checkbox, NumberInput, TagsInput } from '@mantine/core';
+import { Checkbox, NumberInput, Select, Table, TagsInput } from '@mantine/core';
 import type { AssetCatalog } from '../../api/types';
 import { asRecord, isPlainObject } from '../../lib/values';
-import { Advanced, Card, OtherFields, type EditorSection, type FieldChange } from '../editor/EditorFrame';
+import { Advanced, Card, OtherFields, RemoveButton, type EditorSection, type FieldChange } from '../editor/EditorFrame';
 import { AssetSelect, assetChoices } from '../fields/AssetSelect';
 import { LocalizedText } from '../fields/LocalizedText';
+import { attributeLabel } from '../../lib/statCurve';
 import { ValueField } from '../fields/ValueField';
 import { HephaestusBlockDropsEditor } from './HephaestusDropAndCosmeticEditors';
 import { craftingItems } from './HephaestusWorkspace';
 
 type Props = { data: Record<string, any>; disabled: boolean; assets: AssetCatalog; onFieldChange: FieldChange };
-const KNOWN = ['key', 'baseItem', 'model', 'tags', 'name', 'category', 'flavour', 'patch', 'vanilla', 'random', 'interactions', 'blockDrops'];
+const KNOWN = ['key', 'baseItem', 'model', 'tags', 'name', 'category', 'flavour', 'patch', 'vanilla', 'random', 'interactions', 'blockDrops', 'baseAttributes', 'bonus', 'warSupplies'];
 
 export function itemSections(props: Props): EditorSection[] {
   const { data, disabled, assets, onFieldChange } = props;
   const errors = validateHephaestusItem(data, assets);
-  const about = Object.entries(errors).filter(([field]) => !field.startsWith('interactions')).map(([, message]) => message);
+  const about = Object.entries(errors).filter(([field]) => !field.startsWith('interactions') && !field.startsWith('bonus') && !field.startsWith('baseAttributes')).map(([, message]) => message);
   const tags = [...new Set(assets.items.flatMap((item) => item.tags ?? []))].sort();
   return [
     {
@@ -37,9 +38,84 @@ export function itemSections(props: Props): EditorSection[] {
         </Advanced>
       </>
     },
+    { id: 'stats', label: 'Stats', problems: problemsOf(errors, 'baseAttributes'), render: () => <BaseStats {...props} /> },
+    { id: 'use', label: 'Use', problems: problemsOf(errors, 'bonus'), render: () => <Use {...props} /> },
     { id: 'smelting', label: 'Smelting', problems: Object.entries(errors).filter(([field]) => field.startsWith('interactions')).map(([, message]) => message), render: () => <Smelting {...props} /> },
     { id: 'drops', label: 'Mining', render: () => <HephaestusBlockDropsEditor {...props} /> }
   ];
+}
+
+const problemsOf = (errors: Record<string, string>, prefix: string) => Object.entries(errors).filter(([field]) => field.startsWith(prefix)).map(([, message]) => message);
+const WEAPON_STRENGTH = 'hephaestus:weapon_strength';
+const statName = (id: string) => id === WEAPON_STRENGTH ? 'Weapon strength' : attributeLabel(id);
+
+function statChoices(assets: AssetCatalog, strength: boolean) {
+  return [...(strength ? [{ value: WEAPON_STRENGTH, label: 'Weapon strength' }] : []), ...(assets.attributes ?? []).map(({ id }) => ({ value: id.replace('minecraft:', ''), label: attributeLabel(id) }))];
+}
+
+/** Stats by item level. An item uses the last level that is not above its own. */
+function BaseStats({ data, disabled, assets, onFieldChange }: Props) {
+  const stats = asRecord(data.baseAttributes);
+  const simple = Object.entries(stats).filter(([, value]) => typeof value === 'number' || Object.values(asRecord(value)).every((entry) => typeof entry === 'number'));
+  const other = Object.entries(stats).filter(([id]) => !simple.some(([known]) => known === id));
+  const byLevel = (value: unknown): Record<string, number> => typeof value === 'number' ? { 0: value } : asRecord(value) as Record<string, number>;
+  const levels = [...new Set(simple.flatMap(([, value]) => Object.keys(byLevel(value)).map(Number)))].sort((left, right) => left - right);
+  const save = (next: Record<string, unknown>) => onFieldChange('baseAttributes', Object.keys(next).length > 0 ? next : undefined);
+  const set = (id: string, level: number, value: number | undefined) => {
+    const values = { ...byLevel(stats[id]) };
+    if (value === undefined) delete values[level]; else values[level] = value;
+    save({ ...stats, [id]: values });
+  };
+  return (
+    <Card title="Base stats" hint="Every item of a level has the same stats. Between two levels the lower one counts. A weapon strength of 200 doubles the power of the player.">
+      {simple.length > 0 && <Table>
+        <Table.Thead><Table.Tr><Table.Th>Stat</Table.Th>{levels.map((level) => <Table.Th key={level} w={95}>Level {level}</Table.Th>)}<Table.Th w={50} /></Table.Tr></Table.Thead>
+        <Table.Tbody>{simple.map(([id, value]) => (
+          <Table.Tr key={id}>
+            <Table.Td>{statName(id)}</Table.Td>
+            {levels.map((level) => <Table.Td key={level}><NumberInput aria-label={`${statName(id)} at level ${level}`} value={byLevel(value)[level] ?? ''} disabled={disabled} onChange={(next) => set(id, level, next === '' ? undefined : Number(next))} /></Table.Td>)}
+            <Table.Td><RemoveButton label="Remove this stat" disabled={disabled} onClick={() => save(Object.fromEntries(Object.entries(stats).filter(([known]) => known !== id)))} /></Table.Td>
+          </Table.Tr>
+        ))}</Table.Tbody>
+      </Table>}
+      {!disabled && <div className="fieldRow">
+        <AssetSelect label="Add a stat" choices={statChoices(assets, true).filter(({ value }) => !(value in stats) && !(`minecraft:${value}` in stats))} value="" disabled={disabled} onChange={(id) => id && save({ ...stats, [id]: Object.fromEntries((levels.length > 0 ? levels : [1]).map((level) => [level, 1])) })} />
+        {simple.length > 0 && <Select label="Add a level" placeholder="Level" searchable value={null} data={Array.from({ length: 50 }, (_, index) => String(index + 1)).filter((level) => !levels.includes(Number(level)))}
+          onChange={(level) => level && save({ ...stats, ...Object.fromEntries(simple.map(([id, value]) => { const values = byLevel(value); const lower = Object.keys(values).map(Number).filter((known) => known <= Number(level)).sort((left, right) => right - left)[0]; return [id, { ...values, [level]: values[lower] ?? 1 }]; })) })} />}
+      </div>}
+      {other.map(([id, value]) => <ValueField key={id} label={`${statName(id)} (random)`} value={value} kind="raw" disabled={disabled} onChange={(next) => save({ ...stats, [id]: next })} />)}
+    </Card>
+  );
+}
+
+const KINDS = [{ value: 'food', label: 'Meal' }, { value: 'potion', label: 'Potion' }, { value: 'coating', label: 'Weapon oil' }];
+
+function Use({ data, disabled, assets, onFieldChange }: Props) {
+  const enabled = isPlainObject(data.bonus);
+  const bonus = asRecord(data.bonus);
+  const attributes = asRecord(bonus.attributes);
+  const change = (fields: Record<string, unknown>) => onFieldChange('bonus', { ...bonus, ...fields });
+  return (
+    <>
+      <Card title="Bonus" hint="Stats the player has for a while after using the item. One meal, one potion and one weapon oil work at the same time.">
+        <Checkbox label="Gives a bonus when it is used" checked={enabled} disabled={disabled} onChange={(event) => onFieldChange('bonus', event.currentTarget.checked ? { kind: 'food', minutes: 30, attributes: { max_health: 100 } } : undefined)} />
+        {enabled && <>
+          <div className="fieldRow">
+            <Select label="Kind" allowDeselect={false} data={KINDS} value={String(bonus.kind ?? '')} disabled={disabled} onChange={(kind) => change({ kind })} />
+            <NumberInput label="Lasts" suffix=" min" min={1} max={240} allowDecimal={false} value={Number(bonus.minutes ?? 30)} disabled={disabled} onChange={(minutes) => change({ minutes: Math.max(1, Number(minutes || 1)) })} />
+          </div>
+          {Object.entries(attributes).map(([id, value]) => <div className="listRow" key={id}>
+            <div className="wide"><NumberInput label={attributeLabel(id)} value={Number(value)} disabled={disabled} onChange={(next) => change({ attributes: { ...attributes, [id]: Number(next || 0) } })} /></div>
+            <RemoveButton label="Remove this stat" disabled={disabled} onClick={() => change({ attributes: Object.fromEntries(Object.entries(attributes).filter(([known]) => known !== id)) })} />
+          </div>)}
+          {!disabled && <AssetSelect label="Add a stat" choices={statChoices(assets, false).filter(({ value }) => !(value in attributes))} value="" disabled={disabled} onChange={(id) => id && change({ attributes: { ...attributes, [id]: 10 } })} />}
+        </>}
+      </Card>
+      <Card title="War supplies">
+        <NumberInput label="Supplies for the war chest" description="Players hand it in with a right click on land of their alliance. 0 means it cannot be handed in." min={0} allowDecimal={false} value={Number(data.warSupplies ?? 0)} disabled={disabled} onChange={(value) => onFieldChange('warSupplies', Number(value || 0) || undefined)} />
+      </Card>
+    </>
+  );
 }
 
 const FURNACES = [{ id: 'furnace', label: 'Furnace' }, { id: 'blast_furnace', label: 'Blast furnace' }, { id: 'smoker', label: 'Smoker' }];
@@ -87,6 +163,15 @@ function validateHephaestusItem(data: Record<string, any>, assets: AssetCatalog)
   if (data.vanilla && !isJson(data.vanilla)) errors.vanilla = 'The generated components are not valid JSON.';
   if (data.patch && !isJson(data.patch)) errors.patch = 'The component changes are not valid JSON.';
   if (data.random != null && !isPlainObject(data.random)) errors.random = 'The random values must be a map.';
+  if (data.bonus != null) {
+    const bonus = asRecord(data.bonus);
+    if (!KINDS.some(({ value }) => value === bonus.kind)) errors['bonus.kind'] = 'Choose the kind of the bonus.';
+    if (!(Number(bonus.minutes) >= 1 && Number(bonus.minutes) <= 240)) errors['bonus.minutes'] = 'The bonus must last from 1 to 240 minutes.';
+    if (Object.keys(asRecord(bonus.attributes)).length === 0) errors['bonus.attributes'] = 'The bonus needs at least one stat.';
+  }
+  for (const [id, value] of Object.entries(asRecord(data.baseAttributes))) {
+    if (id === WEAPON_STRENGTH && (typeof value === 'number' ? [value] : Object.values(asRecord(value))).some((strength) => typeof strength === 'number' && strength <= 0)) errors['baseAttributes.strength'] = 'The weapon strength must be above 0.';
+  }
   const smelting = asRecord(data.interactions).smelting;
   if (smelting != null && !isPlainObject(smelting)) errors['interactions.smelting'] = 'The smelting recipe must be a map.';
   if (isPlainObject(smelting)) {

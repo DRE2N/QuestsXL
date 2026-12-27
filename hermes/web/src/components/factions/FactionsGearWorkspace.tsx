@@ -8,7 +8,7 @@ type Data = Record<string, any>;
 const FLAGS: Array<{ key: string; label: string; help: string }> = [
   { key: 'enabled', label: 'Normalize gear in war zones', help: 'Applies in regions that scale players to the PvP level.' },
   { key: 'liftLowerGear', label: 'Lift lower gear', help: 'Gear below the baseline is raised to it. Off: only better gear is lowered.' },
-  { key: 'capOrbs', label: 'Cap orbs', help: 'Orbs that need a higher item level than the baseline give no stats in war zones.' }
+  { key: 'capOrbs', label: 'Scale orbs', help: 'Orbs are scaled to the baseline in the same way as gear.' }
 ];
 const TIER_LEVELS: Array<[string, number]> = [['Copper', 1], ['Iron', 10], ['Steel', 20], ['Titanium', 30], ['Tier 5', 40], ['Tier 6', 50]];
 const MAX_LEVEL = 100;
