@@ -125,6 +125,7 @@ public class HermesContentService {
             issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_HOME));
             issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_TITLES));
             issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_HUNGER));
+            issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_LIVING));
             future.complete(issues);
         });
         return future;
@@ -434,7 +435,7 @@ public class HermesContentService {
                 return Map.of("valid", false, "errors", logisticsValidation.errors());
             }
         }
-        if (type == HermesContentType.ARIADNE_DUNGEONS || type == HermesContentType.ARIADNE_POWERS) {
+        if (type == HermesContentType.ARIADNE_DUNGEONS || type == HermesContentType.ARIADNE_POWERS || type == HermesContentType.ARIADNE_TRIALS) {
             ValidationResult dungeonValidation = validateDungeons(type, itemPath, yaml, false);
             if (!dungeonValidation.valid()) {
                 return Map.of("valid", false, "errors", dungeonValidation.errors());
@@ -607,7 +608,7 @@ public class HermesContentService {
                 return CompletableFuture.completedFuture(Map.of("success", false, "errors", logisticsValidation.errors()));
             }
         }
-        if (type == HermesContentType.ARIADNE_DUNGEONS || type == HermesContentType.ARIADNE_POWERS) {
+        if (type == HermesContentType.ARIADNE_DUNGEONS || type == HermesContentType.ARIADNE_POWERS || type == HermesContentType.ARIADNE_TRIALS) {
             ValidationResult dungeonValidation = validateDungeons(type, itemPath, yaml, true);
             if (!dungeonValidation.valid()) {
                 return CompletableFuture.completedFuture(Map.of("success", false, "errors", dungeonValidation.errors()));
@@ -1021,7 +1022,7 @@ public class HermesContentService {
                 return hephaestusValidation.errors();
             }
         }
-        if (type == HermesContentType.ARIADNE_DUNGEONS || type == HermesContentType.ARIADNE_POWERS) {
+        if (type == HermesContentType.ARIADNE_DUNGEONS || type == HermesContentType.ARIADNE_POWERS || type == HermesContentType.ARIADNE_TRIALS) {
             List<String> problems = HermesDungeons.problemsInBatch(type, yaml);
             if (!problems.isEmpty()) return problems.stream().map(problem -> error("Invalid dungeon", problem, displayPath(type, itemPath))).toList();
         }
@@ -1119,7 +1120,7 @@ public class HermesContentService {
     private List<ContentSource> qxlSources() throws IOException {
         List<ContentSource> sources = new ArrayList<>();
         Path qxlRoot = QuestsXL.get().getDataFolder().toPath();
-        for (String filename : List.of("incidents.yml", "eventChains.yml", "participationProfiles.yml")) {
+        for (String filename : List.of("eventChains.yml", "participationProfiles.yml")) {
             Path file = qxlRoot.resolve(filename);
             if (Files.isRegularFile(file)) sources.add(new ContentSource(ContentCompiler.worldConfigKind(filename),
                     idFromPath(filename), filename, Files.readString(file, StandardCharsets.UTF_8)));
@@ -1130,7 +1131,7 @@ public class HermesContentService {
         for (HermesContentType type : List.of(HermesContentType.QUESTS, HermesContentType.EVENTS,
                 HermesContentType.DIALOGUES, HermesContentType.INTERACTIONS, HermesContentType.MACROS,
                 HermesContentType.BLOCKS, HermesContentType.EXPLORABLES, HermesContentType.EXPLORATION_SETS,
-                HermesContentType.GLOBAL_OBJECTIVES, HermesContentType.PERIODIC_QUESTS)) {
+                HermesContentType.GLOBAL_OBJECTIVES, HermesContentType.PERIODIC_QUESTS, HermesContentType.INCIDENTS)) {
             File rootFile = type.root();
             if (rootFile == null) {
                 continue;
@@ -1161,7 +1162,7 @@ public class HermesContentService {
                 || type == HermesContentType.MACROS || type == HermesContentType.BLOCKS
                 || type == HermesContentType.EXPLORABLES
                 || type == HermesContentType.EXPLORATION_SETS || type == HermesContentType.GLOBAL_OBJECTIVES
-                || type == HermesContentType.PERIODIC_QUESTS;
+                || type == HermesContentType.PERIODIC_QUESTS || type == HermesContentType.INCIDENTS;
     }
 
     private static ContentKind qxlKind(HermesContentType type) {
@@ -1173,6 +1174,7 @@ public class HermesContentService {
             case MACROS -> ContentKind.MACRO;
             case BLOCKS -> ContentKind.BLOCK_COLLECTION;
             case EXPLORABLES -> ContentKind.EXPLORABLE;
+            case INCIDENTS -> ContentKind.INCIDENTS;
             case EXPLORATION_SETS -> ContentKind.EXPLORATION_SET;
             default -> ContentKind.OTHER;
         };
@@ -1239,15 +1241,15 @@ public class HermesContentService {
 
     private String reloadGroupFor(HermesContentType type, String itemPath) {
         return switch (type) {
-            case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, RESPAWNS, EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, WORLD_POINTS -> "QuestsXL";
+            case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, RESPAWNS, EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, INCIDENTS, WORLD_POINTS -> "QuestsXL";
             case AETHER_MOBS, AETHER_CURVES -> "Aether";
             case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES, HEPHAESTUS_JOBS, HEPHAESTUS_VANILLA_RECIPES,
                     HEPHAESTUS_JOB_RECIPES, HEPHAESTUS_SHOPS, HEPHAESTUS_COSMETICS, HEPHAESTUS_SILK_DROPS -> "Hephaestus";
             case HECATE_CLASSES, HECATE_TRAITLINES, HECATE_COMBAT, HECATE_MASTERIES, HECATE_TRIALS, HECATE_TRAVEL_LOOKS -> "Hecate";
             case SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> "Spellbook";
             case BALANCE_PROFILES -> "HermesBalance";
-            case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS, FACTIONS_PALETTES, FACTIONS_WAR_UPGRADES, FACTIONS_LOGISTICS, FACTIONS_CAMPAIGN, FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME, FACTIONS_TITLES, FACTIONS_HUNGER -> "Factions";
-            case ARIADNE_DUNGEONS, ARIADNE_POWERS, ARIADNE_CHAMBERS -> "Ariadne";
+            case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS, FACTIONS_PALETTES, FACTIONS_WAR_UPGRADES, FACTIONS_LOGISTICS, FACTIONS_CAMPAIGN, FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME, FACTIONS_TITLES, FACTIONS_HUNGER, FACTIONS_LIVING -> "Factions";
+            case ARIADNE_DUNGEONS, ARIADNE_POWERS, ARIADNE_TRIALS, ARIADNE_CHAMBERS -> "Ariadne";
             case WIKI_ARTICLES -> "Athena";
             case TRANSLATIONS -> translationPluginName(itemPath);
             default -> type.label();
@@ -1784,7 +1786,7 @@ public class HermesContentService {
         try {
             return switch (type) {
                 case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, RESPAWNS, EXPLORABLES,
-                        EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS -> reloadAllQxlContent();
+                        EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, INCIDENTS -> reloadAllQxlContent();
                 case AETHER_MOBS, AETHER_CURVES -> reloadAether();
                 case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES -> reloadHephaestusItems();
                 case HEPHAESTUS_JOBS -> reloadHephaestusJobs();
@@ -1799,7 +1801,7 @@ public class HermesContentService {
                 case HECATE_TRIALS -> reloadHecateTrials();
                 case WORLD_POINTS -> reloadWorldPoints();
                 case HECATE_TRAVEL_LOOKS -> reloadHecateTravelLooks();
-                case ARIADNE_DUNGEONS, ARIADNE_POWERS, ARIADNE_CHAMBERS -> reloadAriadne();
+                case ARIADNE_DUNGEONS, ARIADNE_POWERS, ARIADNE_TRIALS, ARIADNE_CHAMBERS -> reloadAriadne();
                 case WIKI_ARTICLES -> reloadWiki();
                 case BALANCE_PROFILES -> List.of();
                 case FACTIONS_BUILDINGS -> reloadFactionsBuildings();
@@ -1808,7 +1810,7 @@ public class HermesContentService {
                 case FACTIONS_WAR_UPGRADES -> reloadFactionsWarUpgrades();
                 case FACTIONS_LOGISTICS -> reloadFactionsLogistics();
                 case FACTIONS_CAMPAIGN -> reloadFactionsCampaign();
-                case FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME, FACTIONS_TITLES, FACTIONS_HUNGER -> reloadFactionsWarConfig(type);
+                case FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME, FACTIONS_TITLES, FACTIONS_HUNGER, FACTIONS_LIVING -> reloadFactionsWarConfig(type);
                 default -> List.of(error("Reload skipped", "No safe live reload is registered for this content type.", type.label()));
             };
         } catch (Throwable e) {
@@ -1951,7 +1953,7 @@ public class HermesContentService {
 
     private ValidationResult validateDungeons(HermesContentType type, String itemPath, String yaml, boolean publishing) {
         List<Map<String, Object>> issues = (publishing ? HermesDungeons.problemsBeforePublishing(type, yaml) : HermesDungeons.problems(type, yaml)).stream()
-                .map(problem -> error(type == HermesContentType.ARIADNE_POWERS ? "Invalid powers" : "Invalid dungeon", problem, displayPath(type, itemPath))).toList();
+                .map(problem -> error(type == HermesContentType.ARIADNE_POWERS ? "Invalid powers" : type == HermesContentType.ARIADNE_TRIALS ? "Invalid solo trials" : "Invalid dungeon", problem, displayPath(type, itemPath))).toList();
         return new ValidationResult(issues.isEmpty(), issues);
     }
 
@@ -1985,6 +1987,7 @@ public class HermesContentService {
                 case FACTIONS_HOME -> factions.loadHome();
                 case FACTIONS_TITLES -> factions.loadTitles();
                 case FACTIONS_HUNGER -> factions.loadHunger();
+                case FACTIONS_LIVING -> factions.loadLiving();
                 default -> throw new IllegalArgumentException("No reload for " + type.id());
             }
             return List.of();
@@ -2410,7 +2413,7 @@ public class HermesContentService {
     private static boolean isFactionsWarConfig(HermesContentType type) {
         return type == HermesContentType.FACTIONS_LOGISTICS || type == HermesContentType.FACTIONS_CAMPAIGN
                 || type == HermesContentType.FACTIONS_SCORING || type == HermesContentType.FACTIONS_EDICTS || type == HermesContentType.FACTIONS_POPULATION
-                || type == HermesContentType.FACTIONS_GEAR || type == HermesContentType.FACTIONS_METAS || type == HermesContentType.FACTIONS_LANDSTURM || type == HermesContentType.FACTIONS_ECONOMY || type == HermesContentType.FACTIONS_CHARTERS || type == HermesContentType.FACTIONS_QUARTER || type == HermesContentType.FACTIONS_HOME || type == HermesContentType.FACTIONS_TITLES || type == HermesContentType.FACTIONS_HUNGER || type == HermesContentType.HECATE_COMBAT || type == HermesContentType.HECATE_MASTERIES || type == HermesContentType.HECATE_TRIALS || type == HermesContentType.HECATE_CLASSES || type == HermesContentType.HECATE_TRAITLINES || type == HermesContentType.WORLD_POINTS || type == HermesContentType.HECATE_TRAVEL_LOOKS || type == HermesContentType.AETHER_CURVES;
+                || type == HermesContentType.FACTIONS_GEAR || type == HermesContentType.FACTIONS_METAS || type == HermesContentType.FACTIONS_LANDSTURM || type == HermesContentType.FACTIONS_ECONOMY || type == HermesContentType.FACTIONS_CHARTERS || type == HermesContentType.FACTIONS_QUARTER || type == HermesContentType.FACTIONS_HOME || type == HermesContentType.FACTIONS_TITLES || type == HermesContentType.FACTIONS_HUNGER || type == HermesContentType.FACTIONS_LIVING || type == HermesContentType.HECATE_COMBAT || type == HermesContentType.HECATE_MASTERIES || type == HermesContentType.HECATE_TRIALS || type == HermesContentType.HECATE_CLASSES || type == HermesContentType.HECATE_TRAITLINES || type == HermesContentType.WORLD_POINTS || type == HermesContentType.HECATE_TRAVEL_LOOKS || type == HermesContentType.AETHER_CURVES;
     }
 
     /** Validates a single-file Factions war config with the plugin's own validator. */
@@ -2429,6 +2432,7 @@ public class HermesContentService {
             case FACTIONS_HOME -> validateFactionsConfig(type, itemPath, yaml, "Invalid hearth settings", de.erethon.factions.home.HomeConfig::validate);
             case FACTIONS_TITLES -> validateFactionsConfig(type, itemPath, yaml, "Invalid faction titles", de.erethon.factions.faction.FactionTitles::validate);
             case FACTIONS_HUNGER -> validateFactionsConfig(type, itemPath, yaml, "Invalid hunger settings", de.erethon.factions.player.Hunger.Settings::validate);
+            case FACTIONS_LIVING -> validateFactionsConfig(type, itemPath, yaml, "Invalid living regions", de.erethon.factions.region.living.LivingConfig::validate);
             case HECATE_COMBAT -> validateFactionsConfig(type, itemPath, yaml, "Invalid combat settings", de.erethon.hecate.combat.CombatConfig::validate);
             case HECATE_MASTERIES -> validateFactionsConfig(type, itemPath, yaml, "Invalid masteries", de.erethon.hecate.mastery.MasteryConfig::validate);
             case HECATE_CLASSES -> validateFactionsConfig(type, itemPath, yaml, "Invalid class stat curves", config -> ClassCurveValidator.validate(config,
@@ -2505,7 +2509,7 @@ public class HermesContentService {
             errors.addAll(validateWorldPointRespawns(itemPath, yaml, batchItems));
         }
         if (type == HermesContentType.HECATE_TRIALS) {
-            warnings.addAll(validateTrialCrossReferences(itemPath, yaml, qxlOverlay));
+            warnings.addAll(validateTrialCrossReferences(itemPath, yaml, qxlOverlay, batchItems));
         }
         return Map.of("valid", errors.isEmpty(), "errors", errors, "warnings", warnings);
     }
@@ -2554,7 +2558,7 @@ public class HermesContentService {
         return ids;
     }
 
-    private List<Map<String, Object>> validateTrialCrossReferences(String itemPath, String yaml, ContentCompilation qxlOverlay) {
+    private List<Map<String, Object>> validateTrialCrossReferences(String itemPath, String yaml, ContentCompilation qxlOverlay, List<BatchItem> batchItems) {
         List<Map<String, Object>> warnings = new ArrayList<>();
         try {
             YamlConfiguration cfg = new YamlConfiguration();
@@ -2562,18 +2566,34 @@ public class HermesContentService {
             ConfigurationSection trials = cfg.getConfigurationSection("trials");
             if (trials == null) return warnings;
             Set<String> referenced = collectTraitTrialIds(qxlOverlay);
+            referenced.addAll(soloTrialIds(batchItems));
             String location = displayPath(HermesContentType.HECATE_TRIALS, itemPath);
             for (String trialId : trials.getKeys(false)) {
                 if ("dead_lands_source".equalsIgnoreCase(trialId)) continue;
                 if (!referenced.contains(trialId.toLowerCase(java.util.Locale.ROOT))) {
                     warnings.add(error("Unreferenced trial",
-                            "trials." + trialId + ": No QuestsXL quest, event, or interaction uses trait_trial for '" + trialId + "'.",
+                            "trials." + trialId + ": There is no solo trial with this ID, and no quest, event or interaction uses trait_trial for '" + trialId + "'.",
                             location));
                 }
             }
         } catch (Exception ignored) {
         }
         return warnings;
+    }
+
+    /** The trials that have a chamber of their own. */
+    private static Set<String> soloTrialIds(List<BatchItem> batchItems) {
+        YamlConfiguration cfg = new YamlConfiguration();
+        try {
+            String own = batchItems.stream().filter(item -> item.type() == HermesContentType.ARIADNE_TRIALS).map(BatchItem::yaml).findFirst().orElse(null);
+            File file = HermesContentType.ARIADNE_TRIALS.root();
+            if (own != null) cfg.loadFromString(own);
+            else if (file.isFile()) cfg.load(file);
+        } catch (IOException | InvalidConfigurationException e) {
+            return Set.of();
+        }
+        ConfigurationSection trials = cfg.getConfigurationSection("trials");
+        return trials == null ? Set.of() : trials.getKeys(false);
     }
 
     private Set<String> collectTraitTrialIds(ContentCompilation qxlOverlay) throws IOException {

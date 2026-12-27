@@ -10,7 +10,7 @@ const ICONS: Record<string, Icon> = {
   give_item: IconGift, give_starter_weapon: IconGift, remove_item: IconTrash, give_currency: IconCoin, remove_currency: IconCoin,
   event_participation: IconStar, score: IconScoreboard, repeat: IconRepeat, delay: IconClock, run_as: IconUsers,
   stop_event: IconPlayerStop, stage: IconArrowBigRightLines, play_sound: IconVolume, teleport: IconMapPin, track_location: IconMapPin, start_quest: IconFlag, start_event: IconFlag,
-  set_block: IconCube, set_instance_block: IconCube, kill_mob: IconSwords, kill_player: IconSkull, interact_mob: IconMessageCircle, block_interact: IconHandClick, entity_interact: IconHandClick,
+  set_block: IconCube, set_instance_block: IconCube, kill_mob: IconSwords, kill_player: IconSkull, interact_mob: IconMessageCircle, block_interact: IconHandClick, use_prop: IconHandClick, escort_mob: IconRun, entity_interact: IconHandClick,
   location: IconMapPin, enter_region: IconMapPin, wait: IconHourglass, timer: IconClock, timed_defense: IconShield, break_block: IconCube, place_item: IconCube,
   deliver_item: IconBox, pickup_item: IconBox, drop_item: IconBox, job_craft_item: IconBox, complete_event: IconChecklist, complete_quest: IconChecklist
 };

@@ -37,6 +37,8 @@ const COMPONENT_LABELS: Record<string, string> = {
   'objective:interact_mob': 'Talk to an NPC',
   'objective:deliver_item': 'Deliver items to an NPC',
   'objective:block_interact': 'Use a block',
+  'objective:use_prop': 'Use a shown block',
+  'objective:escort_mob': 'Escort a mob',
   'objective:entity_interact': 'Use an entity',
   'objective:location': 'Reach a place',
   'objective:enter_region': 'Enter a region',
@@ -54,6 +56,8 @@ const COMPONENT_LABELS: Record<string, string> = {
   'objective:complete_quest': 'Complete a quest',
   'objective:impossible': 'Never done by itself',
   'objective:instant': 'Done at once',
+  'condition:region_threat': 'Threat of the region',
+  'condition:region_standing': 'Standing of the alliance in the region',
   'condition:event_score': 'Score of this event',
   'condition:global_score': 'Score of the whole server',
   'condition:player_score': 'Score of the player',
@@ -100,6 +104,7 @@ const PARAM_LABELS: Record<string, string> = {
   startLocation: 'Location', range: 'Range', canActivateRange: 'Start range', displayName: 'Name', giveAllRewards: 'Give all reached reward tiers',
   autoStart: 'Starts by itself', autoNext: 'Continue by itself', npcId: 'NPC', canStartFromNPC: 'Starts when talking to the NPC', participationProfile: 'Participation rules',
   timeoutSeconds: 'Time limit (seconds)', startMessage: 'Message at the start', completeMessage: 'Message at the end', description: 'Description',
+  destination: 'Goes to', helper: 'Mob it calls', captiveOf: 'Held captive by', traits: 'Traits', health: 'Health', damage: 'Damage', speed: 'Speed',
   rawDelay: 'Duration', mode: 'Mode', repetitions: 'Times', delay: 'Time between', failed: 'Counts as failed'
 };
 

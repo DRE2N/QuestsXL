@@ -16,6 +16,7 @@ const PROMINENT_PARAMS: Record<string, string[]> = {
   give_currency: ['currency', 'amount'], score: ['score', 'scope', 'operation', 'value'], event_score: ['score', 'mode', 'value'], global_score: ['score', 'mode', 'value'],
   player_score: ['score', 'mode', 'value'], repeat: ['repetitions', 'delay'], stop_event: ['event', 'failed'], run_as: ['mode', 'value'], message: ['message'],
   remove_mob: ['mobs', 'range'], location: ['location', 'range'], block_interact: ['location', 'display', 'holdTime'], interact_mob: ['mob', 'display'],
+  use_prop: ['block', 'location', 'display', 'holdTime'], escort_mob: ['mob', 'location', 'destination', 'display'],
   deliver_item: ['item', 'mob', 'goal', 'display'], timer: ['time'], title: ['title', 'subtitle']
 };
 
@@ -82,7 +83,7 @@ export function EntryEditor({ entry, docType, catalog, assets, variables, templa
 }
 
 /** Steps whose location is a block. For all others it is a spot to stand on. */
-const BLOCK_STEPS = new Set(['set_block', 'set_instance_block', 'instance_block', 'looking_at', 'block_interact', 'place_item', 'use_item']);
+const BLOCK_STEPS = new Set(['set_block', 'set_instance_block', 'instance_block', 'looking_at', 'block_interact', 'use_prop', 'place_item', 'use_item']);
 
 function ParamField({ entry, param, assets, variables, templateParameters, disabled, onChange }: {
   entry: QxlEntry; param: ComponentParam; assets: AssetCatalog; variables: VariableOption[]; templateParameters: string[]; disabled: boolean; onChange: (value: unknown) => void;

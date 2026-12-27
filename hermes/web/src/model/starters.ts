@@ -112,6 +112,25 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
       watchtowers: {}, courses: {}
     });
   }
+  if (type === 'ariadneTrials') {
+    return stringify({ trials: { old_master: { dungeon: 'buried_halls', task: 'duel' } } });
+  }
+  if (type === 'incidents') {
+    return stringify({ sites: [], recipes: {} });
+  }
+  if (type === 'factionsLiving') {
+    return stringify({
+      enabled: false,
+      activeRegions: { minimum: 4, maximum: 6, playersPerRegion: 15 },
+      threat: { risePerHour: 1, occupiedNeighbour: 0.5, leader: 0.5, completed: 8, failed: 4, contract: 3, leaderDefeated: 25, caravanArrived: 3, lostBattle: 10, caravanLoss: 0.1 },
+      influence: { perPlayer: 0.5, maximumPerIncident: 2, homeShare: 60, driftPerDay: 2, tolerated: 25, present: 35, dominant: 50, presentBonus: 0.1, dominantSupplies: 5 },
+      incidents: { radius: 64, chance: 0.1, perRegion: 2, cooldownMinutes: 20, contractCooldownMinutes: 3, sitesPerRegion: 6 },
+      contracts: { enabled: true, home: 3, foreign: 2, solo: 2, group: 1, groupBonus: 0.5, bands: [{ from: 1, to: 20, xp: 25, supplies: 1, items: {} }] },
+      leaders: { maximumPerAlliance: 2, chance: 0.35, moveDays: 2, finaleAfterMoves: 3, finaleEvent: '' },
+      friends: ['Arvis_Village_Villager'],
+      themes: { bandits: { name: { en: 'Bandits', de: 'Banditen' }, minLevel: 1, maxLevel: 10, enemies: ['Bandit_Sword'], archers: [], leaders: ['Bandit_Leader'], names: ['Rudger'], epithets: [{ en: 'Redhand', de: 'Rothand' }] } }
+    });
+  }
   if (type === 'hecateTrials') {
     return stringify({
       trials: { old_master: { name: { en: 'The Old Master', de: 'Der alte Meister' }, hint: { en: 'Beat an old master of your discipline in a duel.', de: 'Besiege einen alten Meister deiner Disziplin im Duell.' } } }

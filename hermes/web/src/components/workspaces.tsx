@@ -4,6 +4,7 @@ import { AetherCurvesWorkspace } from './aether/AetherCurvesWorkspace';
 import { AetherMobWorkspace } from './aether/AetherMobWorkspace';
 import { DungeonWorkspace } from './ariadne/DungeonWorkspace';
 import { PowersWorkspace } from './ariadne/PowersWorkspace';
+import { SoloTrialsWorkspace } from './ariadne/SoloTrialsWorkspace';
 import { DialogueWorkspace } from './dialogue/DialogueWorkspace';
 import { ExplorablesWorkspace } from './exploration/ExplorablesWorkspace';
 import { WorldPointsWorkspace } from './exploration/WorldPointsWorkspace';
@@ -16,6 +17,7 @@ import { FactionsGearWorkspace } from './factions/FactionsGearWorkspace';
 import { FactionsHomeWorkspace } from './factions/FactionsHomeWorkspace';
 import { FactionsHungerWorkspace } from './factions/FactionsHungerWorkspace';
 import { FactionsLandsturmWorkspace } from './factions/FactionsLandsturmWorkspace';
+import { FactionsLivingWorkspace } from './factions/FactionsLivingWorkspace';
 import { FactionsLogisticsWorkspace } from './factions/FactionsLogisticsWorkspace';
 import { FactionsMetasWorkspace } from './factions/FactionsMetasWorkspace';
 import { FactionsPaletteWorkspace } from './factions/FactionsPaletteWorkspace';
@@ -33,6 +35,7 @@ import { HecateTrialsWorkspace } from './hecate/HecateTrialsWorkspace';
 import { EditorFrame } from './editor/EditorFrame';
 import { RawYamlEditor } from './fields/RawYamlEditor';
 import { HephaestusWorkspace } from './hephaestus/HephaestusWorkspace';
+import { IncidentsWorkspace } from './incidents/IncidentsWorkspace';
 import { SpellbookWorkspace } from './spellbook/SpellbookWorkspace';
 import { TranslationWorkspace } from './translations/TranslationWorkspace';
 import { WikiWorkspace } from './wiki/WikiWorkspace';
@@ -68,6 +71,7 @@ export const WORKSPACES: Record<string, ComponentType<WorkspaceProps>> = {
   aetherMobs: AetherMobWorkspace,
   ariadneDungeons: DungeonWorkspace,
   ariadnePowers: PowersWorkspace,
+  ariadneTrials: SoloTrialsWorkspace,
   dialogues: DialogueWorkspace,
   explorables: ExplorablesWorkspace,
   factionsBuildings: FactionsBuildingWorkspace,
@@ -79,6 +83,7 @@ export const WORKSPACES: Record<string, ComponentType<WorkspaceProps>> = {
   factionsHome: FactionsHomeWorkspace,
   factionsHunger: FactionsHungerWorkspace,
   factionsLandsturm: FactionsLandsturmWorkspace,
+  factionsLiving: FactionsLivingWorkspace,
   factionsLogistics: FactionsLogisticsWorkspace,
   factionsMetas: FactionsMetasWorkspace,
   factionsPalettes: FactionsPaletteWorkspace,
@@ -101,6 +106,7 @@ export const WORKSPACES: Record<string, ComponentType<WorkspaceProps>> = {
   hephaestusSilkDrops: HephaestusWorkspace,
   hephaestusUpgrades: HephaestusWorkspace,
   hephaestusVanillaRecipes: HephaestusWorkspace,
+  incidents: IncidentsWorkspace,
   spellbookEffects: SpellbookWorkspace,
   spellbookSpells: SpellbookWorkspace,
   spellbookTraits: SpellbookWorkspace,

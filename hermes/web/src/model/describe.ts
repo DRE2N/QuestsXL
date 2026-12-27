@@ -167,6 +167,8 @@ function describeObjective(entry: QxlEntry, names: Names): StepText | undefined 
     case 'interact_mob': return { title: s`Talk to ${listed(p.mob ?? p.mobs, names.mob)}` };
     case 'deliver_item': return { title: s`Bring ${goal} × ${names.item(p.item)} to ${listed(p.mob ?? p.mobs, names.mob)}` };
     case 'block_interact': return { title: s`Use the block at ${place(p.location) || '?'}`, detail: details(Number(p.holdTime ?? 0) > 0 && `hold for ${duration(p.holdTime)}`) };
+    case 'use_prop': return { title: s`Use ${names.item(p.block)}${place(p.location) ? ` at ${place(p.location)}` : ''}`, detail: details(Number(p.holdTime ?? 0) > 0 && `hold for ${duration(p.holdTime)}`) };
+    case 'escort_mob': return { title: s`Escort ${names.mob(p.mob)} to ${place(p.destination) || '?'}` };
     case 'break_block': return { title: s`Break ${goal} × ${listed(p.block ?? p.blocks, names.item)}` };
     case 'location': return { title: s`Reach ${place(p.location) || '?'}`, detail: details(p.range != null && `within ${p.range} blocks`) };
     case 'enter_region': return { title: s`Enter ${humanize(String(p.region ?? '?'))}` };
@@ -199,6 +201,8 @@ function describeCondition(entry: QxlEntry, names: Names): StepText | undefined 
     case 'location': return { title: s`Within ${p.range ?? 1} blocks of ${place(p.location ?? p) || '?'}` };
     case 'players_in_range': return { title: s`${p.min_players ?? 0} to ${p.max_players ?? 0} players ${String(p.mode).toLowerCase() === 'participating' ? 'take part' : 'are nearby'}` };
     case 'time': return { title: s`Between ${clock(p.minHour, p.minMinute)} and ${clock(p.maxHour, p.maxMinute)}` };
+    case 'region_threat': return { title: s`Region is ${String(p.min ?? 'calm')} to ${String(p.max ?? 'occupied')}` };
+    case 'region_standing': return { title: s`Alliance is at least ${String(p.min ?? '?')} in the region` };
     case 'inverted': return { title: ['None of these is true'] };
     case 'inventory_contains': return { title: s`Has ${p.amount ?? 1} × ${names.item(p.item)}` };
     default: return undefined;

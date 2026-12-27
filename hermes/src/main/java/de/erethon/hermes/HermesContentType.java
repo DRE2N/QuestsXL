@@ -23,6 +23,7 @@ public enum HermesContentType {
     LOCATIONS("locations", "Named Locations", false, () -> QuestsXL.LOCATIONS),
     GLOBAL_OBJECTIVES("globalObjectives", "Global Objectives", false, () -> QuestsXL.GLOBAL_OBJ),
     PERIODIC_QUESTS("periodicQuests", "Periodic Quests", false, () -> QuestsXL.PERIODIC_QUESTS),
+    INCIDENTS("incidents", "Incidents", false, () -> pluginDataFolder("QuestsXL", "incidents.yml")),
     WORLD_POINTS("worldPoints", "Watchtowers & Courses", false, () -> pluginDataFolder("QuestsXL", "worldPoints.yml")),
     AETHER_MOBS("aetherMobs", "Mobs", true, () -> pluginDataFolder("Aether", "creatures")),
     AETHER_CURVES("aetherCurves", "Mob Curves", false, () -> pluginDataFolder("Aether", "mob-attribute-curves.yml")),
@@ -62,8 +63,10 @@ public enum HermesContentType {
     FACTIONS_HOME("factionsHome", "Hearth & Residents", false, () -> pluginDataFolder("Factions", "home/home.yml")),
     FACTIONS_TITLES("factionsTitles", "Faction Titles", false, () -> pluginDataFolder("Factions", "titles.yml")),
     FACTIONS_HUNGER("factionsHunger", "Hunger", false, () -> pluginDataFolder("Factions", "hunger.yml")),
+    FACTIONS_LIVING("factionsLiving", "Living Regions", false, () -> pluginDataFolder("Factions", "living/living.yml")),
     ARIADNE_DUNGEONS("ariadneDungeons", "Dungeons", true, () -> pluginDataFolder("Ariadne", "dungeons")),
     ARIADNE_POWERS("ariadnePowers", "Powers", false, () -> pluginDataFolder("Ariadne", "powers.yml")),
+    ARIADNE_TRIALS("ariadneTrials", "Solo Trials", false, () -> pluginDataFolder("Ariadne", "trials.yml")),
     ARIADNE_CHAMBERS("ariadneChambers", "Dungeon Chambers", true, () -> pluginDataFolder("Ariadne", "chambers")),
     DAEDALUS_MODELS("daedalusModels", "Models", true, () -> pluginDataFolder("Daedalus", "models")),
     WIKI_ARTICLES("wikiArticles", "Wiki", true, () -> pluginDataFolder("Athena", "pages")),
@@ -97,7 +100,7 @@ public enum HermesContentType {
         return switch (this) {
             // Chambers are built in the game.
             case ANIMATIONS, BLOCKS, REGIONS, RESPAWNS, EXPLORATION_SETS, LOCATIONS, FACTIONS_BUILDING_TAGS, ARIADNE_CHAMBERS -> false;
-            case ARIADNE_DUNGEONS, ARIADNE_POWERS -> Bukkit.getPluginManager().isPluginEnabled("Ariadne");
+            case ARIADNE_DUNGEONS, ARIADNE_POWERS, ARIADNE_TRIALS -> Bukkit.getPluginManager().isPluginEnabled("Ariadne");
             case WIKI_ARTICLES -> Bukkit.getPluginManager().isPluginEnabled("Athena");
             default -> true;
         };
@@ -110,15 +113,15 @@ public enum HermesContentType {
     public String gitRootName() {
         return switch (this) {
             case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, ANIMATIONS, BLOCKS, REGIONS, RESPAWNS,
-                    EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, WORLD_POINTS -> "QuestsXL";
+                    EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, INCIDENTS, WORLD_POINTS -> "QuestsXL";
             case LOCATIONS -> "QuestsXL";
             case AETHER_MOBS, AETHER_CURVES -> "Aether";
             case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES, HEPHAESTUS_JOBS, HEPHAESTUS_VANILLA_RECIPES,
                     HEPHAESTUS_JOB_RECIPES, HEPHAESTUS_SHOPS, HEPHAESTUS_COSMETICS, HEPHAESTUS_SILK_DROPS -> "Hephaestus";
             case HECATE_CLASSES, HECATE_TRAITLINES, HECATE_COMBAT, HECATE_MASTERIES, HECATE_TRIALS, HECATE_TRAVEL_LOOKS -> "Hecate";
             case SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> "Spellbook";
-            case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS, FACTIONS_PALETTES, FACTIONS_WAR_UPGRADES, FACTIONS_LOGISTICS, FACTIONS_CAMPAIGN, FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME, FACTIONS_TITLES, FACTIONS_HUNGER -> "Factions";
-            case ARIADNE_DUNGEONS, ARIADNE_POWERS, ARIADNE_CHAMBERS -> "Ariadne";
+            case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS, FACTIONS_PALETTES, FACTIONS_WAR_UPGRADES, FACTIONS_LOGISTICS, FACTIONS_CAMPAIGN, FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME, FACTIONS_TITLES, FACTIONS_HUNGER, FACTIONS_LIVING -> "Factions";
+            case ARIADNE_DUNGEONS, ARIADNE_POWERS, ARIADNE_TRIALS, ARIADNE_CHAMBERS -> "Ariadne";
             case DAEDALUS_MODELS -> "Daedalus";
             case WIKI_ARTICLES -> "Athena";
             case BALANCE_PROFILES, TRANSLATIONS -> "";
@@ -135,6 +138,7 @@ public enum HermesContentType {
             case DIALOGUES -> "dialogues/" + normalized;
             case GLOBAL_OBJECTIVES -> "globalObjectives.yml";
             case PERIODIC_QUESTS -> "periodicQuests.yml";
+            case INCIDENTS -> "incidents.yml";
             case WORLD_POINTS -> "worldPoints.yml";
             case AETHER_MOBS -> "creatures/" + normalized;
             case AETHER_CURVES -> "mob-attribute-curves.yml";
@@ -175,10 +179,12 @@ public enum HermesContentType {
             case FACTIONS_HOME -> "home/home.yml";
             case FACTIONS_TITLES -> "titles.yml";
             case FACTIONS_HUNGER -> "hunger.yml";
+            case FACTIONS_LIVING -> "living/living.yml";
             case FACTIONS_EDICTS -> "war/edicts.yml";
             case FACTIONS_POPULATION -> "war/population.yml";
             case ARIADNE_DUNGEONS -> "dungeons/" + normalized;
             case ARIADNE_POWERS -> "powers.yml";
+            case ARIADNE_TRIALS -> "trials.yml";
             case ARIADNE_CHAMBERS -> "chambers/" + normalized;
             case DAEDALUS_MODELS -> "models/" + normalized;
             case WIKI_ARTICLES -> "pages/" + normalized;

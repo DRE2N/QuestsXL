@@ -103,7 +103,7 @@ const EMPTY_ASSETS: AssetCatalog = { quests: [], events: [], items: [], blocks: 
 
 type ValidationResponse = { valid: boolean; errors: CheckMessage[]; warnings?: CheckMessage[]; usedBy?: UsedBy[] };
 /** Content that the server compiles as a whole, so that a check finds broken references and logic mistakes. */
-const COMPILED_TYPES = ['quests', 'events', 'interactions', 'macros', 'dialogues', 'respawns', 'explorables', 'explorationSets', 'globalObjectives', 'periodicQuests', 'worldPoints'];
+const COMPILED_TYPES = ['quests', 'events', 'interactions', 'macros', 'dialogues', 'respawns', 'explorables', 'explorationSets', 'globalObjectives', 'periodicQuests', 'incidents', 'worldPoints'];
 type BatchPublishFileResult = { type: string; path: string; success: boolean; errors: CheckMessage[]; conflict?: Conflict };
 type BatchPublishResult = {
   success: boolean;

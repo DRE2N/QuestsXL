@@ -12,6 +12,7 @@ import de.erethon.ariadne.dungeon.Difficulty;
 import de.erethon.ariadne.dungeon.Dungeon;
 import de.erethon.ariadne.dungeon.DungeonPreview;
 import de.erethon.ariadne.dungeon.Extras;
+import de.erethon.ariadne.dungeon.SoloTrial;
 import de.erethon.ariadne.generate.BuiltChamber;
 import de.erethon.ariadne.power.PowerBook;
 import de.erethon.hephaestus.Hephaestus;
@@ -50,6 +51,7 @@ final class HermesDungeons {
     /** @return what is wrong with a file of dungeons or powers, in plain words */
     static List<String> problems(HermesContentType type, String yaml) {
         List<String> problems = new ArrayList<>(problemsInFile(type, yaml));
+        if (problems.isEmpty() && type == HermesContentType.ARIADNE_TRIALS) return missingForTrials(yaml);
         if (!problems.isEmpty() || type != HermesContentType.ARIADNE_DUNGEONS) return problems;
         problems.addAll(missingContent(load("check", yaml)));
         return problems;
@@ -65,8 +67,26 @@ final class HermesDungeons {
             return List.of(e.getMessage());
         }
         if (type == HermesContentType.ARIADNE_POWERS) return PowerBook.validate(config);
+        if (type == HermesContentType.ARIADNE_TRIALS) return SoloTrial.validate(config);
         List<String> problems = Dungeon.validate(config);
         return problems.isEmpty() ? DungeonPreview.check(Dungeon.load("check", config), ariadne().chambers().all()) : problems;
+    }
+
+    private static List<String> missingForTrials(String yaml) {
+        YamlConfiguration config = new YamlConfiguration();
+        try {
+            config.loadFromString(yaml);
+        } catch (InvalidConfigurationException e) {
+            return List.of(e.getMessage());
+        }
+        List<String> problems = new ArrayList<>();
+        for (SoloTrial trial : SoloTrial.load(config).values()) {
+            if (!ariadne().dungeons().containsKey(trial.dungeon())) problems.add(trial.id() + ": There is no dungeon called " + trial.dungeon() + ".");
+            if (trial.companion() != null && Aether.getInstance().getCreatureManager().getByID(trial.companion()) == null) {
+                problems.add(trial.id() + ": There is no mob called " + trial.companion() + ".");
+            }
+        }
+        return problems;
     }
 
     private static List<String> missingContent(Dungeon dungeon) {
@@ -121,6 +141,7 @@ final class HermesDungeons {
         if (ariadne.chambers().load() > 0) problems.add("Some chambers could not be read. The console has the details.");
         if (!ariadne.loadPowers()) problems.add("The powers have mistakes, so the old ones stay in use.");
         if (ariadne.loadDungeons() > 0) problems.add("Some dungeons have mistakes and are closed. The console has the details.");
+        if (!ariadne.loadTrials()) problems.add("The solo trials have mistakes, so the old ones stay in use.");
         return problems;
     }
 

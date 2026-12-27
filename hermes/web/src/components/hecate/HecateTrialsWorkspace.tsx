@@ -50,7 +50,7 @@ export function HecateTrialsWorkspace({ selectedPath, yaml, disabled, onYamlChan
             <Tabs.Panel value="trials" pt="md">
               <Stack gap="md">
                 <Alert variant="light" title="How it works">
-                  A quest or event finishes a trial with the action <Code>trait_trial: trial=&lt;id&gt;</Code>. It counts once for the discipline the player is using
+                  Most trials have a chamber of their own in Dungeons, Solo Trials. A quest or event can also finish a trial with the action <Code>trait_trial: trial=&lt;id&gt;</Code>. It counts once for the discipline the player is using
                   and pays for one trait of their choice. Destroying a source in the Dead Lands finishes <Code>dead_lands_source</Code> on its own.
                   Which traits a discipline offers is set in Traitlines.
                 </Alert>
