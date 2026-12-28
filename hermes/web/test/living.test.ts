@@ -5,6 +5,7 @@ import { cloneDoc } from '../src/model/qxlDocument';
 import { describe, expect, test } from 'bun:test';
 import { parse } from 'yaml';
 import { soloTrialProblems } from '../src/components/ariadne/soloTrials';
+import { projectProblems } from '../src/components/factions/projects';
 import { livingProblems } from '../src/components/factions/living';
 import { NEW_RECIPE, incidentName, recipeProblems } from '../src/components/incidents/incidents';
 import { starterYaml } from '../src/model/starters';
@@ -26,6 +27,14 @@ describe('living regions', () => {
     expect([problems.regions.length, problems.incidents.length, problems.contracts.length, problems.leaders.length, problems.enemies.length]).toEqual([1, 0, 1, 1, 1]);
     expect(problems.contracts[0]).toContain('21');
   });
+});
+
+test('town projects need two complete services', () => {
+  const { projects } = starter('factionsEconomy');
+  expect(projectProblems(projects)).toEqual([]);
+  delete projects.services.kitchen;
+  projects.services.way_station.strength = 80;
+  expect(projectProblems(projects).length).toBe(2);
 });
 
 describe('solo trials', () => {

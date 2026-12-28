@@ -104,7 +104,7 @@ const PARAM_LABELS: Record<string, string> = {
   scale: 'Grow with the number of players', x: 'X', y: 'Y', z: 'Z', id: 'ID', guide: 'Show the way there',
   startLocation: 'Location', range: 'Range', canActivateRange: 'Start range', displayName: 'Name', giveAllRewards: 'Give all reached reward tiers',
   autoStart: 'Starts by itself', autoNext: 'Continue by itself', npcId: 'NPC', canStartFromNPC: 'Starts when talking to the NPC', participationProfile: 'Participation rules',
-  timeoutSeconds: 'Time limit (seconds)', startMessage: 'Message at the start', completeMessage: 'Message at the end', description: 'Description',
+  timeoutSeconds: 'Time limit', startMessage: 'Message at the start', completeMessage: 'Message at the end', description: 'Description',
   destination: 'Goes to', helper: 'Mob it calls', captiveOf: 'Held captive by', traits: 'Traits', health: 'Health', damage: 'Damage', speed: 'Speed',
   rawDelay: 'Duration', mode: 'Mode', repetitions: 'Times', delay: 'Time between', failed: 'Counts as failed'
 };

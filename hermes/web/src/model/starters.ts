@@ -65,7 +65,7 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
     return stringify({
       nodes: { iron_mine: { displayName: 'Iron mine', icon: 'IRON_ORE', production: { iron: 8 }, palettes: [] } },
       effort: { goals: { weapons: 400, supplies: 600 }, tiers: [{ name: 'Mustered', factor: 1, chestCapacity: 250, nodeProduction: 0, upgradeDiscount: 0.05 }], dailyTownCap: 500, leaderFactor: 1.25 },
-      tracks: { points: { kill: 10, capture: 25, escort: 20, raid: 30, donation: 1, paletteStack: 2, repair: 15 }, titles: {} },
+      tracks: { points: { kill: 10, capture: 25, escort: 20, raid: 30, donation: 1, project: 50, repair: 15 }, titles: {} },
       chronicle: { enabled: true, day: 'SUNDAY', hour: 20, discordChannelId: '' }
     });
   }
@@ -129,6 +129,7 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
       threat: { risePerHour: 1, occupiedNeighbour: 0.5, leader: 0.5, completed: 8, failed: 4, contract: 3, leaderDefeated: 25, caravanArrived: 3, lostBattle: 10, caravanLoss: 0.1 },
       influence: { perPlayer: 0.5, maximumPerIncident: 2, homeShare: 60, driftPerDay: 2, tolerated: 25, present: 35, dominant: 50, presentBonus: 0.1, dominantSupplies: 5 },
       incidents: { radius: 64, chance: 0.1, perRegion: 2, cooldownMinutes: 20, contractCooldownMinutes: 3, sitesPerRegion: 6 },
+      hotspot: { enabled: true, everyMinutes: 60, arrivalMinutes: 10, openMinutes: 35, bonus: 0.5 },
       contracts: { enabled: true, home: 3, foreign: 2, solo: 2, group: 1, groupBonus: 0.5, bands: [{ from: 1, to: 20, xp: 25, supplies: 1, items: {} }] },
       leaders: { maximumPerAlliance: 2, chance: 0.35, moveDays: 2, finaleAfterMoves: 3, finaleEvent: '' },
       friends: ['Arvis_Village_Villager'],
@@ -168,8 +169,15 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
       upkeep: { enabled: false, freeRegions: 3, heronePerRegion: 25, growth: 1.3, unpaidProductionPenalty: 0.25 },
       memberView: true,
       deliveryBatch: 64,
-      deliveries: { GRAIN: { item: 'WHEAT', itemsPerUnit: 1 }, WOOD: { item: 'OAK_LOG', itemsPerUnit: 1 } },
-      townContracts: { enabled: true, perTown: 5, days: 7, maximumUnits: 1000, maximumPerUnit: 5 },
+      deliveries: { GRAIN: { item: 'WHEAT', itemsPerUnit: 1 }, WOOD: { item: 'OAK_LOG', itemsPerUnit: 16 } },
+      townContracts: { enabled: true, perTown: 5, days: 7, maximumUnits: 1000, maximumPerUnit: 20 },
+      projects: {
+        enabled: true, days: 14, serviceDays: 7, minimumUnits: 200, minimumShare: 0.05,
+        services: {
+          kitchen: { name: { en: 'Public kitchen', de: 'Volksküche' }, icon: 'CAMPFIRE', effect: 'FOOD', radius: 16 },
+          way_station: { name: { en: 'Way station', de: 'Wegstation' }, icon: 'LEATHER_BOOTS', effect: 'SPEED', strength: 15, minutes: 15, radius: 16 }
+        }
+      },
       disbanding: { enabled: false, inactiveDays: 21, minimumUpkeep: 25, escalationPerWeek: 0.5, protectionDays: 14, ruinDays: 90, renature: true }
     });
   }
@@ -207,7 +215,7 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
     return stringify({ enabled: true, announceMinutes: 10, skipWarNights: true, metas: {} });
   }
   if (type === 'factionsGear') {
-    return stringify({ enabled: true, baselineItemLevel: 20, liftLowerGear: true, capOrbs: true });
+    return stringify({ enabled: true, baselineItemLevel: 20, liftLowerGear: true, capOrbs: true, equalStats: true });
   }
   if (type === 'factionsHunger') {
     return stringify({ rate: 0.25, offInWarZones: true });

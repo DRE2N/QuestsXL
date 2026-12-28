@@ -20,13 +20,14 @@ import { NamedTemplateEditor } from './NamedTemplateEditor';
 const ROOT_HELP: Record<string, string> = {
   range: 'Players within this many blocks take part.',
   canActivateRange: 'Players must come this close to start the event. The same as the range if it is not set.',
+  timeoutSeconds: 'The event fails when this time is over. Empty means no limit.',
   cooldown: 'Time until the event can start again.',
   autoStart: 'Starts as soon as a player is close enough.',
   giveAllRewards: 'Off means that only the highest tier a player reached is given.'
 };
 
 /** An incident has these in its own settings, or gets them from its places. */
-const INCIDENT_FIELDS = ['displayName', 'startLocation', 'range', 'canActivateRange', 'cooldown', 'autoStart'];
+const INCIDENT_FIELDS = ['displayName', 'startLocation', 'range', 'canActivateRange', 'timeoutSeconds', 'cooldown', 'autoStart'];
 
 const PURPOSES = [{ value: 'world', label: 'All players' }, { value: 'training', label: 'Training' }, { value: 'test', label: 'Tests of the team' }];
 

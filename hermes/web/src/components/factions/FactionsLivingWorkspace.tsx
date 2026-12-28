@@ -8,6 +8,9 @@ import type { WorkspaceProps } from '../workspaces';
 import '../ariadne/ariadne.css';
 import { LIVING_FIELDS, livingProblems, type NumberField } from './living';
 
+/** What the server uses for files from before there was a shared contract. */
+const HOTSPOT = { enabled: true, everyMinutes: 60, arrivalMinutes: 10, openMinutes: 35, bonus: 0.5 };
+
 type Props = { data: Record<string, any>; disabled: boolean; update: FieldChange };
 
 /** Editor for living/living.yml: regions nobody can claim, their contracts and leaders. */
@@ -34,6 +37,10 @@ export function FactionsLivingWorkspace({ selectedPath, yaml, assets, disabled, 
         <Card title="Contracts">
           <Switch label="Contract boards" checked={data.contracts?.enabled === true} disabled={disabled} onChange={(event) => update('contracts.enabled', event.currentTarget.checked)} />
           <Numbers {...props} section="contracts" />
+        </Card>
+        <Card title="Shared contract" hint="One contract that all alliances have at the same time, so that players meet there. It is announced to everyone.">
+          <Switch label="Shared contract" checked={data.hotspot === undefined || data.hotspot?.enabled === true} disabled={disabled} onChange={(event) => update('hotspot', { ...HOTSPOT, ...asRecord(data.hotspot), enabled: event.currentTarget.checked })} />
+          {data.hotspot?.enabled === true && <Numbers {...props} section="hotspot" />}
         </Card>
         <Pay {...props} items={assetChoices(assets.items)} />
       </> },

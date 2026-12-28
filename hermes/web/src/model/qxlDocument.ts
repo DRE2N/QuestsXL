@@ -742,7 +742,7 @@ function mergeParams(entry: QxlEntry, catalogEntry?: ComponentEntry) {
 }
 
 function rootFields(type: string, metadata: Record<string, unknown>) {
-  const base = type === 'events' ? ['displayName', 'startLocation', 'range', 'canActivateRange', 'cooldown', 'autoStart', 'giveAllRewards'] : type === 'periodicQuests' ? [] : ['displayName', 'description'];
+  const base = type === 'events' ? ['displayName', 'startLocation', 'range', 'canActivateRange', 'timeoutSeconds', 'cooldown', 'autoStart', 'giveAllRewards'] : type === 'periodicQuests' ? [] : ['displayName', 'description'];
   return Array.from(new Set([...base, ...Object.keys(metadata)]));
 }
 
@@ -876,7 +876,7 @@ function rootFieldKind(field: string): EditorKind | undefined {
   if (lower === 'startlocation' || lower === 'location') return 'location';
   if (lower === 'world') return 'world';
   if (lower === 'display' || lower === 'displayname' || lower === 'displaytext' || lower === 'description') return 'translatable';
-  if (lower === 'cooldown') return 'duration';
+  if (lower === 'cooldown' || lower === 'timeoutseconds') return 'duration';
   if (['range', 'radius', 'x', 'y', 'z'].includes(lower)) return 'number';
   if (lower === 'repeatable' || lower === 'giveallrewards' || lower === 'autostart' || lower.endsWith('.enabled')) return 'boolean';
   if (lower.endsWith('.count') || lower.endsWith('.lastreset')) return 'number';

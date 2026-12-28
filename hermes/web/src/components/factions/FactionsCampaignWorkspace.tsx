@@ -18,7 +18,7 @@ const EVENTS: Array<{ key: string; label: string; help: string }> = [
   { key: 'escort', label: 'Escort', help: 'Near an arriving caravan (logistics track).' },
   { key: 'raid', label: 'Raid', help: 'Enemy caravan destroyed (logistics track).' },
   { key: 'donation', label: 'Donation (per 10 goods)', help: 'War chest or war effort donation (homefront track).' },
-  { key: 'paletteStack', label: 'Palette stack', help: 'Builders’ depot stack taken (craft track).' },
+  { key: 'project', label: 'Town project', help: 'Share in a finished town project (craft track).' },
   { key: 'repair', label: 'Repair', help: 'War objective repaired (craft track).' }
 ];
 const TRACKS: Array<{ key: string; label: string }> = [
@@ -319,7 +319,7 @@ function validate(data: Data, resources: string[], materials: string[]): string[
 
   for (const event of EVENTS) number(data.tracks?.points?.[event.key], `tracks.points.${event.key}`, 0, 100000, true);
   if (isObject(data.tracks?.points)) {
-    for (const key of Object.keys(data.tracks.points)) if (!EVENTS.some((event) => event.key === key)) hints.push(`tracks.points: unknown event '${key}'.`);
+    for (const key of Object.keys(data.tracks.points)) if (key !== 'paletteStack' && !EVENTS.some((event) => event.key === key)) hints.push(`tracks.points: unknown event '${key}'.`);
   }
   if (isObject(data.tracks?.titles)) {
     for (const [trackKey, titles] of Object.entries<any>(data.tracks.titles)) {

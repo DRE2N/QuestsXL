@@ -48,6 +48,12 @@ export const LIVING_FIELDS: Record<string, NumberField[]> = {
     { key: 'groupBonus', label: 'Extra pay for group contracts', min: 0, max: 10, share: true },
     { key: 'reach', label: 'Levels above the player', hint: 'Weaker players can start contracts up to this many levels above them. Empty is 2.', min: 0, max: 100, whole: true, optional: true }
   ],
+  hotspot: [
+    { key: 'everyMinutes', label: 'Minutes between two', min: 10, max: 1440, whole: true },
+    { key: 'arrivalMinutes', label: 'Minutes to get there', min: 0, max: 60, whole: true },
+    { key: 'openMinutes', label: 'Minutes to do it', min: 5, max: 1440, whole: true },
+    { key: 'bonus', label: 'Extra pay', min: 0, max: 10, share: true }
+  ],
   leaders: [
     { key: 'maximumPerAlliance', label: 'At most per alliance', min: 0, max: 20, whole: true },
     { key: 'chance', label: 'Chance per day', hint: 'In each threatened region, and after a failed incident.', min: 0, max: 1, share: true },
@@ -69,6 +75,11 @@ export function livingProblems(data: Record<string, any>): LivingProblems {
   const problems: LivingProblems = {
     regions: [...numbers('activeRegions'), ...numbers('threat'), ...numbers('influence')], incidents: numbers('incidents'), contracts: numbers('contracts'), leaders: numbers('leaders'), enemies: []
   };
+  if (data.hotspot !== undefined) {
+    const hotspot = asRecord(data.hotspot);
+    problems.contracts.push(...numbers('hotspot'));
+    if (hotspot.arrivalMinutes + hotspot.openMinutes > hotspot.everyMinutes) problems.contracts.push('Shared contract: the next one comes before this one ends.');
+  }
   const active = asRecord(data.activeRegions), influence = asRecord(data.influence), contracts = asRecord(data.contracts);
   if (active.minimum > active.maximum) problems.regions.push('Active regions: the most cannot be less than the least.');
   if (influence.tolerated > influence.present || influence.present > influence.dominant) problems.regions.push('Influence: tolerated, present and dominant must rise in this order.');

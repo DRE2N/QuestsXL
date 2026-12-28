@@ -3,6 +3,8 @@ import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, Scrol
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 import { RESOURCES, resourceProblem } from './factionsResources';
+import { projectProblems } from './projects';
+import { TownProjects } from './TownProjects';
 
 type Data = Record<string, any>;
 
@@ -59,6 +61,7 @@ export function FactionsEconomyWorkspace({ selectedPath, yaml, disabled, onYamlC
               <Tabs.Tab value="editor">Editor</Tabs.Tab>
               <Tabs.Tab value="deliveries">Deliveries</Tabs.Tab>
               <Tabs.Tab value="contracts">Town contracts</Tabs.Tab>
+              <Tabs.Tab value="projects">Town projects</Tabs.Tab>
               <Tabs.Tab value="yaml">Raw YAML</Tabs.Tab>
             </Tabs.List>
             <Tabs.Panel value="editor" pt="md">
@@ -120,7 +123,7 @@ export function FactionsEconomyWorkspace({ selectedPath, yaml, disabled, onYamlC
             </Tabs.Panel>
             <Tabs.Panel value="deliveries" pt="md">
               <Stack gap="sm">
-                <Text size="sm" c="dimmed">Items members can hand in for a town resource. The member view asks for the delivered resource with the largest shortage. Items with custom names or other data are never taken.</Text>
+                <Text size="sm" c="dimmed">Items members can hand in for a town resource. The member view asks for the delivered resource with the largest shortage. Items with custom names or other data are never taken. Items from the builder's depot need at least as many per unit as the depot gives for it; the server raises lower numbers.</Text>
                 <Table withTableBorder>
                   <Table.Thead><Table.Tr><Table.Th>Resource</Table.Th><Table.Th>Item (Minecraft material)</Table.Th><Table.Th>Items per unit</Table.Th><Table.Th /></Table.Tr></Table.Thead>
                   <Table.Tbody>
@@ -151,11 +154,12 @@ export function FactionsEconomyWorkspace({ selectedPath, yaml, disabled, onYamlC
                     <NumberInput label="Open contracts per town" value={Number(town.perTown ?? 5)} min={1} max={100} disabled={disabled} onChange={(value) => setIn(['townContracts', 'perTown'], Math.floor(Number(value || 1)))} />
                     <NumberInput label="Days until a contract ends" description="What is left of the reward goes back to the town." value={Number(town.days ?? 7)} min={1} max={60} disabled={disabled} onChange={(value) => setIn(['townContracts', 'days'], Math.floor(Number(value || 1)))} />
                     <NumberInput label="Most units per contract" value={Number(town.maximumUnits ?? 1000)} min={1} max={100000} disabled={disabled} onChange={(value) => setIn(['townContracts', 'maximumUnits'], Math.floor(Number(value || 1)))} />
-                    <NumberInput label="Most Herone per unit" description="Keeps officers from emptying the treasury for a friend." value={Number(town.maximumPerUnit ?? 5)} min={0.01} max={10000} decimalScale={2} disabled={disabled} onChange={(value) => setIn(['townContracts', 'maximumPerUnit'], Number(value || 0.01))} />
+                    <NumberInput label="Most Herone per unit" description="Keeps officers from emptying the treasury for a friend." value={Number(town.maximumPerUnit ?? 20)} min={0.01} max={10000} decimalScale={2} disabled={disabled} onChange={(value) => setIn(['townContracts', 'maximumPerUnit'], Number(value || 0.01))} />
                   </SimpleGrid>
                 </Stack>
               </Paper>
             </Tabs.Panel>
+            <Tabs.Panel value="projects" pt="md"><TownProjects data={data} disabled={disabled} setIn={setIn} deleteIn={deleteIn} /></Tabs.Panel>
             <Tabs.Panel value="yaml" pt="md">
               <RawYamlEditor value={yaml} disabled={disabled} onChange={onYamlChange} />
             </Tabs.Panel>
@@ -195,9 +199,10 @@ function validate(data: Data): string[] {
     for (const [key, most] of Object.entries({ perTown: 100, days: 60, maximumUnits: 100000 })) {
       if (key in town && (!Number.isInteger(town[key]) || town[key] < 1 || town[key] > most)) problems.push(`townContracts.${key} must be a whole number between 1 and ${most}.`);
     }
-    const price = Number(town.maximumPerUnit ?? 5);
+    const price = Number(town.maximumPerUnit ?? 20);
     if (!(price >= 0.01 && price <= 10000)) problems.push('townContracts.maximumPerUnit must be between 0.01 and 10000.');
   }
+  problems.push(...projectProblems(data.projects));
   const dis = data.disbanding;
   if (dis && typeof dis === 'object') {
     for (const key of ['inactiveDays', 'protectionDays', 'ruinDays']) {
