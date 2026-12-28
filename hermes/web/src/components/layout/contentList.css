@@ -36,6 +36,9 @@
 .templateCards button span { color: var(--mantine-color-dark-1); font-size: 12.5px; line-height: 1.35; }
 .templateCards button:hover { border-color: var(--mantine-color-dark-2); }
 .templateCards button[aria-checked='true'] { border-color: var(--mantine-primary-color-filled); background: var(--mantine-color-dark-5); }
+.templateCards h3 { grid-column: 1 / -1; margin: 8px 0 0; font-size: 14px; }
+.templatePlaces { display: grid; gap: 8px; }
+.templatePlaces strong { min-width: 130px; font-size: 14px; }
 .templatePlace { color: var(--mantine-color-dark-1); font-size: 13px; }
 
 .incidentList { flex: 1; min-height: 0; padding-bottom: 12px; overflow-y: auto; }

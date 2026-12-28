@@ -49,10 +49,10 @@ public class InventoryCondition extends QBaseCondition {
             if (itemCount >= amount) {
                 return success(player);
             }
-        } else {
-            ItemStack base = org.bukkit.craftbukkit.inventory.CraftItemStack.asBukkitMirror(item.getBaseItem().getDefaultInstance());
+        } else if (item != null) {
+            var library = QuestsXL.get().getItemLibrary();
             int itemCount = Arrays.stream(player.getPlayer().getInventory().getContents())
-                    .filter(s -> s != null && s.isSimilar(base))
+                    .filter(s -> s != null && library.get(s) instanceof de.erethon.hephaestus.items.HItemStack stack && stack.getItem() == item)
                     .mapToInt(ItemStack::getAmount)
                     .sum();
             publishVariables(Map.of("item_count", new QVariable(itemCount)));

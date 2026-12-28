@@ -11,6 +11,7 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.bukkit.Bukkit;
 import org.bukkit.entity.Player;
 
+import java.util.Locale;
 import java.util.Map;
 
 @QLoadableDoc(
@@ -27,7 +28,7 @@ public class ChatObjective extends QBaseObjective<AsyncChatEvent> {
 
     @QParamDoc(description = "The message that the player has to send.")
     private String message;
-    @QParamDoc(description = "Whether the message has to be an exact match.", def = "false")
+    @QParamDoc(description = "Whether the message has to be exactly this. Otherwise it only has to contain it, in upper or lower case.", def = "false")
     private boolean exactMatch = false;
 
     @Override
@@ -46,7 +47,7 @@ public class ChatObjective extends QBaseObjective<AsyncChatEvent> {
     public void check(ActiveObjective active, AsyncChatEvent e) {
         String chatMessage = PlainTextComponentSerializer.plainText().serialize(e.message());
         if (message != null && exactMatch && !chatMessage.equals(message)) return;
-        if (message != null && !exactMatch && !chatMessage.contains(message)) return;
+        if (message != null && !exactMatch && !chatMessage.toLowerCase(Locale.ROOT).contains(message.toLowerCase(Locale.ROOT))) return;
         if (shouldCancelEvent) e.setCancelled(true);
         // Chat is async, so we need to run the rest on the main thread
         Bukkit.getScheduler().runTask(plugin, () -> {

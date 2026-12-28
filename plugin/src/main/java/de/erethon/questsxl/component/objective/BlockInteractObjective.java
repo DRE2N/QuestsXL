@@ -96,7 +96,6 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
 
     @Override
     public void check(ActiveObjective active, PlayerInteractEvent e) {
-        if (!conditions(e.getPlayer())) return;
         if (e.getClickedBlock() == null) return;
         if (e.getHand() != EquipmentSlot.HAND) return;
         if (active.getHolder() instanceof QEvent event
@@ -104,6 +103,8 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
                     || !event.acceptsSignalFrom(plugin.getDatabaseManager().getCurrentPlayer(e.getPlayer())))) return;
         Location blockLoc = location.get(e.getClickedBlock().getLocation());
         if (!sameBlock(blockLoc, e.getClickedBlock().getLocation())) return;
+        // Last, as failing them can have actions that only belong to this block.
+        if (!conditions(e.getPlayer())) return;
 
         if (shouldCancelEvent) e.setCancelled(true);
 

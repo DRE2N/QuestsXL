@@ -64,12 +64,15 @@ describe('files', () => {
   });
 
   test('every template makes a complete file', () => {
-    for (const template of Object.values(TEMPLATES).flat()) {
+    for (const [type, templates] of Object.entries(TEMPLATES)) for (const template of templates) {
       const answers = Object.fromEntries(template.questions.map(({ id, kind, value }) => [id, value ?? (kind === 'number' ? 1 : `some_${id}`)]));
-      const content = parse(template.build('Some_Id', 'Some name', answers, null));
-      expect(content.displayName).toContain('Some name');
-      expect(content.stages.length).toBeGreaterThan(0);
-      expect(JSON.stringify(content)).not.toContain('undefined');
+      const text = template.build('some_id', 'Some name', answers, {});
+      const content = parse(text);
+      expect(text).toContain(type === 'interactions' ? 'some_id:' : 'Some name');
+      if (type === 'interactions') expect(content.some_id.objectives.length).toBeGreaterThan(0);
+      else if (type === 'hephaestusItems') expect(JSON.parse(content.patch)['minecraft:custom_data']).toContain(content.key);
+      else expect(content.stages.length).toBeGreaterThan(0);
+      expect(text).not.toMatch(/undefined|NaN|\[object/);
     }
   });
 });
