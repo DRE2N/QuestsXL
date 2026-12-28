@@ -73,6 +73,7 @@ export function LoginScreen({ onLogin, error, serverPanel }: { onLogin: () => vo
                   <TextInput label="Minecraft name" autoComplete="username" value={playerName} onChange={(event) => setPlayerName(event.currentTarget.value)} />
                   <PasswordInput label="Web password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.currentTarget.value)} />
                   <Button type="submit" variant="light" loading={busy}>Log in with the password</Button>
+                  <a href="?view=docs&page=grundlagen">New to the team? Read this first</a>
                 </Stack>
               </Tabs.Panel>
               <Tabs.Panel value="setup" pt="md">

@@ -1,7 +1,8 @@
 import { DocsProvider, useDocs } from './components/docs/DocsContext';
 import { DocsPage } from './components/docs/DocsPage';
+import { PublicPage } from './components/docs/PublicPage';
 import { HelpPanel } from './components/docs/HelpPanel';
-import { cleanSlug, componentsOf, docsTree } from './model/docs';
+import { PUBLIC_PAGES, cleanSlug, componentsOf, docsTree } from './model/docs';
 import { InGameProvider } from './components/ingame/InGame';
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import {
@@ -1040,7 +1041,12 @@ export default function App() {
     '?': () => setShortcutsOpen(true)
   }, view === 'content' && Boolean(me));
 
-  if (!me) return <LoginScreen onLogin={loadSession} error={authError} serverPanel={<ServerControlPage compact />} />;
+  if (!me) {
+    const login = <LoginScreen onLogin={loadSession} error={authError} serverPanel={<ServerControlPage compact />} />;
+    return view === 'docs' && PUBLIC_PAGES.has(docsPage.slug)
+      ? <PublicPage slug={docsPage.slug} anchor={docsPage.anchor} login={login} openPage={openDocs} openFile={(type, path) => { writeRouteToUrl(type, path); setSelectedType(type); setSelectedPath(path); setView('content'); }} openView={openPage} />
+      : login;
+  }
   // These editors have no column on the right that the help could take.
   const helpNeedsRoom = Boolean(helpOpen && structuredContent && narrow);
   const selectedEntry = helpOpen && isGraph && selection.kind === 'entry' ? findEntry(doc, selection.id)?.entry : undefined;
@@ -1051,7 +1057,7 @@ export default function App() {
   return (
     <MantineProvider theme={theme} forceColorScheme="dark">
       <InGameProvider active={canEdit || isAuthor} canTeleport={canEdit} origin={view === 'content' && editableVisual ? doc.metadata.startLocation : undefined} notify={showToast}>
-      <DocsProvider active canEdit={canEdit} index={index} topics={docsTopics} openPage={openDocs} openFile={(type, path) => void openFile(type, path)} notify={showToast}>
+      <DocsProvider active canEdit={canEdit} index={index} topics={docsTopics} openPage={openDocs} openFile={(type, path) => void (path ? openFile(type, path) : openContentType(type))} openView={openPage} notify={showToast}>
       <InsightsContext.Provider value={{ type: selectedType, path: selectedPath, open: openInsights }}>
       <AppShell
         header={{ height: { base: view === 'content' ? 100 : 54, md: 54 } }}

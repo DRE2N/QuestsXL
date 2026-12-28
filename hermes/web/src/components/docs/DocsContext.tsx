@@ -2,7 +2,7 @@ import { createContext, useContext, type ReactNode } from 'react';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api } from '../../api/client';
 import type { IndexEntry } from '../../model/contentIndex';
-import type { DocsEntry, DocsReference } from '../../model/docs';
+import type { DocsEntry, DocsReference, LinkedView } from '../../model/docs';
 
 type DocsState = {
   entries: DocsEntry[] | null;
@@ -13,11 +13,13 @@ type DocsState = {
   topics: Array<{ group: string; items: Array<{ value: string; label: string }> }>;
   refresh: () => Promise<void>;
   openPage: (slug: string, anchor?: string) => void;
+  /** Without a path it opens the list of that type. */
   openFile: (type: string, path: string) => void;
+  openView: (view: LinkedView) => void;
   notify: (message: string, tone?: 'success' | 'error') => void;
 };
 
-const DocsContext = createContext<DocsState>({ entries: null, error: '', canEdit: false, index: [], topics: [], refresh: async () => undefined, openPage: () => undefined, openFile: () => undefined, notify: () => undefined });
+const DocsContext = createContext<DocsState>({ entries: null, error: '', canEdit: false, index: [], topics: [], refresh: async () => undefined, openPage: () => undefined, openFile: () => undefined, openView: () => undefined, notify: () => undefined });
 export const useDocs = () => useContext(DocsContext);
 
 export function DocsProvider({ active, children, ...rest }: Omit<DocsState, 'entries' | 'error' | 'refresh'> & { active: boolean; children: ReactNode }) {

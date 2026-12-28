@@ -19,6 +19,8 @@ export const REFERENCES = [
   { id: 'conditions', single: 'condition', title: 'Conditions' },
   { id: 'objectives', single: 'objective', title: 'Objectives' }
 ] as const;
+/** Pages that everybody can read without an account, for people who want to join the team. */
+const PUBLIC_PAGES = new Set(['grundlagen']);
 /** What the team adds to a generated entry is a page of its own that no list shows. */
 const NOTE = /^ref-(action|condition|objective)-[a-z0-9_-]+$/;
 const SLUG = /^[a-z0-9][a-z0-9_-]{0,119}$/;
@@ -100,6 +102,9 @@ export function createDocs({ db, authenticate, loadCatalog }: Options) {
     return answer({ url: `/api/docs/images/${id}` });
   }
 
+  const isPublicImage = async (id: string) => /^[0-9a-f]{32}$/.test(id)
+    && (await Promise.all([...PUBLIC_PAGES].map(page))).some((entry) => entry && !entry.deleted && entry.body.includes(`/api/docs/images/${id}`));
+
   async function image(id: string) {
     const [row] = await db`SELECT type, data FROM hermes_docs.images WHERE id = ${id}`;
     if (!row) return fail('This image does not exist.', 404);
@@ -117,11 +122,21 @@ export function createDocs({ db, authenticate, loadCatalog }: Options) {
     return answer({ actions: [], conditions: [], objectives: [], ...stored?.data, updatedAt: stored?.updated_at ?? null, live: false });
   }
 
+  /** Only the text, not who wrote it. */
+  async function publicPage(slug: string) {
+    const found = PUBLIC_PAGES.has(slug) ? await page(slug) : undefined;
+    return found && !found.deleted ? answer({ slug, title: found.title, body: found.body }) : fail('Log in to read the documentation.', 401);
+  }
+
   async function api(request: Request, url: URL) {
+    if (request.method === 'GET' && url.pathname.startsWith('/api/docs/public/')) return await publicPage(url.pathname.slice('/api/docs/public/'.length));
     const user = await authenticate(request);
-    if (!user || !hasRole(user.role, 'VIEWER')) return fail('Log in to read the documentation.', 401);
     const [area = '', name = '', detail = '', extra = ''] = url.pathname.split('/').slice(3).map(decodeURIComponent);
     const { method } = request;
+    if (!user || !hasRole(user.role, 'VIEWER')) {
+      if (method === 'GET' && area === 'images' && await isPublicImage(name)) return await image(name);
+      return fail('Log in to read the documentation.', 401);
+    }
     if (method === 'GET') {
       if (!area) return answer((await pages()).map(({ body, ...entry }) => pageDto(entry)));
       if (area === 'search') return answer(search((await pages()).filter((entry) => !entry.deleted), url.searchParams.get('q') ?? ''));

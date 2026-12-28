@@ -58,10 +58,19 @@ export const cleanSlug = (address: string) => address.toLowerCase().replace(/^\/
 
 export const headingId = (text: string) => text.toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, '').trim().replace(/\s/g, '-');
 
-export type DocsTarget = { kind: 'page'; slug: string; anchor: string } | { kind: 'content'; type: string; path: string } | { kind: 'anchor'; anchor: string } | { kind: 'website'; url: string };
+/** The parts of Hermes that a page can link to, next to the content. */
+export const LINKED_VIEWS = { locations: 'Locations', balance: 'Balance', insights: 'Insights', maps: 'Map updates', server: 'Server' } as const;
+export type LinkedView = keyof typeof LINKED_VIEWS;
+
+export type DocsTarget = { kind: 'page'; slug: string; anchor: string } | { kind: 'content'; type: string; path: string } | { kind: 'view'; view: LinkedView } | { kind: 'anchor'; anchor: string } | { kind: 'website'; url: string };
 
 export const pageLink = (slug: string, anchor = '') => `?view=docs&page=${slug}${anchor && `#${anchor}`}`;
-export const contentLink = (type: string, path: string) => `?type=${encodeURIComponent(type)}&path=${encodeURIComponent(path)}`;
+/** Everybody can read these without an account. The server has the same list. */
+export const PUBLIC_PAGES: ReadonlySet<string> = new Set(['grundlagen']);
+
+/** Without a path it leads to the list of that type. */
+export const contentLink = (type: string, path = '') => `?type=${encodeURIComponent(type)}${path && `&path=${encodeURIComponent(path)}`}`;
+export const viewLink = (view: LinkedView) => `?view=${view}`;
 
 /** Where a link in a page leads. */
 export function docsTarget(href: string, origin: string): DocsTarget | null {
@@ -75,7 +84,9 @@ export function docsTarget(href: string, origin: string): DocsTarget | null {
   if (url.origin !== origin) return ['http:', 'https:', 'mailto:'].includes(url.protocol) ? { kind: 'website', url: url.href } : null;
   const page = url.searchParams.get('page'), type = url.searchParams.get('type'), path = url.searchParams.get('path');
   if (url.searchParams.get('view') === 'docs' && page) return { kind: 'page', slug: cleanSlug(page), anchor: decode(url.hash.slice(1)) };
-  if (type && path) return { kind: 'content', type, path };
+  if (type) return { kind: 'content', type, path: path ?? '' };
+  const view = url.searchParams.get('view') ?? '';
+  if (Object.hasOwn(LINKED_VIEWS, view)) return { kind: 'view', view: view as LinkedView };
   return { kind: 'website', url: url.href };
 }
 

@@ -40,7 +40,7 @@ function read(body: string) {
 /** A page to read. */
 export function DocsText({ body, anchor }: { body: string; anchor?: string }) {
   const host = useRef<HTMLDivElement>(null);
-  const { openPage, openFile } = useDocs();
+  const { openPage, openFile, openView } = useDocs();
   const { doc, headings } = useMemo(() => read(body), [body]);
   useLayoutEffect(() => {
     const element = host.current!;
@@ -77,6 +77,7 @@ export function DocsText({ body, anchor }: { body: string; anchor?: string }) {
     const target = docsTarget(href, window.location.origin);
     if (target?.kind === 'page') openPage(target.slug, target.anchor);
     else if (target?.kind === 'content') openFile(target.type, target.path);
+    else if (target?.kind === 'view') openView(target.view);
     else if (target?.kind === 'anchor') scrollToAnchor(host.current, target.anchor);
     else if (target) window.open(target.url, '_blank', 'noopener,noreferrer');
   };

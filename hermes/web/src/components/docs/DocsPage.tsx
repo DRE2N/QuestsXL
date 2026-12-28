@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ActionIcon, Button, Code, CopyButton, Group, Loader, Menu, Modal, Stack, Text, TextInput } from '@mantine/core';
 import { IconArrowDown, IconArrowUp, IconChevronRight, IconDotsVertical, IconHistory, IconLink, IconPencil, IconPlus, IconRobot, IconSearch, IconTrash } from '@tabler/icons-react';
 import { api } from '../../api/client';
-import { REFERENCES, docsSlug, docsTrail, docsTree, pageLink, readDraft, writeDraft, type DocsDraft, type DocsEntry, type DocsHit, type DocsPage as Page } from '../../model/docs';
+import { PUBLIC_PAGES, REFERENCES, docsSlug, docsTrail, docsTree, pageLink, readDraft, writeDraft, type DocsDraft, type DocsEntry, type DocsHit, type DocsPage as Page } from '../../model/docs';
 import { timeAgo } from '../../model/editBuffers';
 import { DiffView } from '../drafts/DiffView';
 import { useDocs } from './DocsContext';
@@ -186,7 +186,7 @@ function OnePage({ slug, anchor }: { slug: string; anchor: string }) {
             </Menu>
           </Group>
         </header>
-        <p className="docsMeta">Changed {timeAgo(page.updatedAt)} by {page.updatedBy}</p>
+        <p className="docsMeta">Changed {timeAgo(page.updatedAt)} by {page.updatedBy}{PUBLIC_PAGES.has(slug) && '. Everybody can read this page without an account.'}</p>
         {page.body ? <DocsText body={page.body} anchor={anchor} /> : below.length === 0 && <p className="emptyNote">There is no text yet.</p>}
         {below.length > 0 && <section className="docsBelow"><h2>In this section</h2>{below.map((entry) => <button key={entry.slug} type="button" className="categoryLink" onClick={() => openPage(entry.slug)}>{entry.title}</button>)}</section>}
       </article>

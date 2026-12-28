@@ -5,7 +5,7 @@ import Placeholder from '@tiptap/extension-placeholder';
 import { EditorContent, useEditor, useEditorState, type Editor, type UseEditorOptions } from '@tiptap/react';
 import { apiRaw } from '../../api/client';
 import { displayNameOf, searchIndex } from '../../model/contentIndex';
-import { REFERENCES, contentLink, docsTree, pageLink, type DocsDraft } from '../../model/docs';
+import { REFERENCES, contentLink, LINKED_VIEWS, viewLink, type LinkedView, docsTree, pageLink, type DocsDraft } from '../../model/docs';
 import { useDocs } from './DocsContext';
 import { NOTE_KINDS, docsExtensions } from './extensions';
 import './docs.css';
@@ -146,7 +146,7 @@ function Tools({ editor, linking, onLinking, onImage }: { editor: Editor; linkin
 
 /** Finds pages, content and web addresses. */
 function LinkPicker({ editor, onClose }: { editor: Editor; onClose: () => void }) {
-  const { entries, index } = useDocs();
+  const { entries, index, topics } = useDocs();
   const existing = String(editor.getAttributes('link').href ?? '');
   const [query, setQuery] = useState(WEBSITE.test(existing) ? existing : '');
   const link = (href: string, name: string) => {
@@ -157,9 +157,14 @@ function LinkPicker({ editor, onClose }: { editor: Editor; onClose: () => void }
   };
   const text = query.trim().toLowerCase();
   const pages = [...docsTree(entries ?? []).map(({ entry }) => entry), ...REFERENCES];
+  const places = [
+    ...Object.entries(LINKED_VIEWS).map(([view, label]) => ({ key: `view/${view}`, label: label as string, hint: 'Hermes', href: viewLink(view as LinkedView) })),
+    ...topics.flatMap(({ items }) => items).map(({ value, label }) => ({ key: `type/${value}`, label, hint: 'Hermes', href: contentLink(value) }))
+  ];
   const hits = [
     ...(WEBSITE.test(query.trim()) ? [{ key: 'web', label: query.trim(), hint: 'Website', href: query.trim() }] : []),
     ...pages.filter(({ title }) => title.toLowerCase().includes(text)).slice(0, 7).map(({ slug, title }) => ({ key: slug, label: title, hint: 'Docs', href: pageLink(slug) })),
+    ...(text ? places.filter(({ label }) => label.toLowerCase().includes(text)).slice(0, 5) : []),
     ...(text ? searchIndex(index, query, 7).map((entry) => ({ key: `${entry.type}/${entry.path}`, label: displayNameOf(entry), hint: entry.type, href: contentLink(entry.type, entry.path) })) : [])
   ];
   return (
