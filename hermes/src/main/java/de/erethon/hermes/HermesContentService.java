@@ -1257,7 +1257,7 @@ public class HermesContentService {
 
     private String reloadGroupFor(HermesContentType type, String itemPath) {
         return switch (type) {
-            case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, RESPAWNS, EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, INCIDENTS, WORLD_POINTS -> "QuestsXL";
+            case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, RESPAWNS, EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, INCIDENTS, WORLD_POINTS, SCENERY -> "QuestsXL";
             case AETHER_MOBS, AETHER_CURVES -> "Aether";
             case AETHER_SPAWNS -> "Monster camps";
             case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES, HEPHAESTUS_JOBS, HEPHAESTUS_VANILLA_RECIPES,
@@ -1804,7 +1804,7 @@ public class HermesContentService {
         try {
             return switch (type) {
                 case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, RESPAWNS, EXPLORABLES,
-                        EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, INCIDENTS -> reloadAllQxlContent();
+                        EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, INCIDENTS, SCENERY -> reloadAllQxlContent();
                 case AETHER_MOBS, AETHER_CURVES -> reloadAether();
                 case AETHER_SPAWNS -> reloadMobSpawns();
                 case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES -> reloadHephaestusItems();

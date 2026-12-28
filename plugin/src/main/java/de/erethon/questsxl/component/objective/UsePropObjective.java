@@ -55,7 +55,7 @@ public class UsePropObjective extends QBaseObjective<PlayerInteractEntityEvent> 
 
     @QParamDoc(name = "location", description = "Where the block stands. QLocation", required = true)
     private QLocation location;
-    @QParamDoc(name = "scenery", description = "What to show. Easier to find than a single block")
+    @QParamDoc(name = "scenery", description = "What to show. Easier to find than a single block. The team can build more in the game, see /q scenery", catalog = "qxl.scenery")
     private Scenery scenery;
     @QParamDoc(name = "block", description = "The block to show if there is no scenery", def = "barrel")
     private Material block;

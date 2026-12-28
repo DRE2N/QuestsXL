@@ -9,6 +9,7 @@ import { DaedalusModelsWorkspace } from '../daedalus/DaedalusModelsWorkspace';
 import { LiveRun } from '../events/LiveRun';
 import { JOIN_FIRST, useInGame } from '../ingame/InGame';
 import { MapView } from '../map/MapView';
+import { IncidentsWorkspace } from '../incidents/IncidentsWorkspace';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 import { createNames } from '../../model/describe';
 import { outcomeLabel, runMarks, scenarioLabel } from '../../model/simulation';
@@ -32,6 +33,9 @@ export type GraphProps = {
   /** @return whether the open file was published */
   onPublish: () => Promise<boolean>;
   notify: (message: string, tone?: 'success' | 'error') => void;
+  /** The part of the incidents file that is open. */
+  incident: string;
+  onIncident: (id: string) => void;
 };
 
 /** The editor that fits the type of the open file. */
@@ -44,6 +48,7 @@ export function VisualWorkspace({ graph, selectedItem, onRefreshItems, onOpenPat
 }) {
   const { selectedType, selectedPath, disabled } = props;
   if (GRAPH_TYPES.includes(selectedType)) return <GraphWorkspace {...props} {...graph} />;
+  if (selectedType === 'incidents') return <IncidentsWorkspace {...props} graph={graph} />;
   if (selectedType === 'daedalusModels') {
     return <DaedalusModelsWorkspace selectedPath={selectedPath} selectedItem={selectedItem} disabled={disabled} onRefreshItems={onRefreshItems} onOpenPath={onOpenPath} onChecks={onChecks} />;
   }

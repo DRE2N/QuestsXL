@@ -5,7 +5,9 @@ import type { AssetCatalog, AssetOption, ComponentParam, EditorKind, VariableOpt
 import { assetBinding } from '../../catalog/assetSources';
 import { variableSelectData } from '../../catalog/variables';
 import { isPlainObject, parseScalar } from '../../lib/values';
+import { filledName, filledNumbers } from '../../model/filled';
 import { humanize } from '../../model/labels';
+import { IncidentFieldsProvider, useIncidentFields } from './IncidentFields';
 import { LocationField } from './LocationField';
 import { MiniMessageField } from './MiniMessageField';
 import { StructuredValueField } from './StructuredValueField';
@@ -21,10 +23,16 @@ export function ValueField({ label, name, ...props }: ValueFieldProps) {
   return <TypedField {...props} name={name ?? label} label={/^[a-z][\w.]*$/.test(label) ? humanize(label.replace(/^config\./, '')) : label} />;
 }
 
-function TypedField({ name, block, label, value, description, error, kind, param, disabled, onChange, assets = emptyAssets(), variables = [] }: ValueFieldProps) {
+function TypedField(props: ValueFieldProps) {
+  const { name, block, label, value, description, error, kind, param, disabled, onChange, assets = emptyAssets(), variables = [] } = props;
+  const incident = useIncidentFields();
   const lower = (param?.name ?? name ?? label).toLowerCase();
   const currentValue = value ?? defaultDisplayValue(param);
   const inferred = kind || (typeof currentValue === 'boolean' ? 'boolean' : typeof currentValue === 'number' || ['x', 'y', 'z', 'range', 'radius', 'cooldown', 'goal', 'amount', 'duration'].includes(lower) ? 'number' : 'string');
+  const filled = incident?.regional && (inferred === 'number' || filledName(currentValue) && inferred === 'string') ? filledNumbers(lower, currentValue) : [];
+  if (filled.length > 0) return <FilledField label={label} description={description} error={error} choices={filled} value={currentValue} disabled={disabled} onChange={onChange}>
+    <IncidentFieldsProvider value={null}><TypedField {...props} /></IncidentFieldsProvider>
+  </FilledField>;
   if (inferred === 'location') return <LocationField label={label} block={block} turned={lower === 'target'} value={currentValue} description={description} error={error} disabled={disabled} assets={assets} onChange={onChange} />;
   const plainField = (kind: string) => kind === 'boolean'
     ? <Checkbox label={label} description={description} error={error} checked={Boolean(currentValue)} disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />
@@ -46,6 +54,13 @@ function TypedField({ name, block, label, value, description, error, kind, param
   if (inferred === 'raw' || isPlainObject(currentValue) || Array.isArray(currentValue)) return <StructuredValueField label={label} value={currentValue} disabled={disabled} onChange={onChange} />;
   if (param?.supportsVariables) return <TextWithVariables label={label} description={description} error={error} value={currentValue} disabled={disabled} variables={variables} onChange={(next) => onChange(parseScalar(next))} />;
   return <TextInput label={label} description={description} error={error} value={currentValue == null ? '' : String(currentValue)} disabled={disabled} onChange={(event) => onChange(parseScalar(event.currentTarget.value))} />;
+}
+
+/** A number that can also depend on the region and the players in it. */
+function FilledField({ label, description, error, choices, value, disabled, onChange, children }: { label: string; description?: string; error?: string; choices: Array<{ value: string; label: string }>; value: unknown; disabled: boolean; onChange: (value: unknown) => void; children: ReactNode }) {
+  const current = filledName(value);
+  if (current) return <Select label={label} description={description} error={error} clearable data={choices} value={`{{${current}}}`} disabled={disabled} onChange={(next) => onChange(next ?? undefined)} />;
+  return <div className="filledField">{children}<Select label="Or by region" placeholder="Fixed" data={choices} value={null} disabled={disabled} onChange={(next) => next && onChange(next)} /></div>;
 }
 
 export function PickerField({ label, value, description, error, disabled, options, fallbackPlaceholder, onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; options: AssetOption[]; fallbackPlaceholder: string; onChange: (value: unknown) => void }) {
@@ -180,7 +195,7 @@ function defaultDisplayValue(param?: ComponentParam) {
 function optionLabel(option: AssetOption) {
   const secondary = option.baseItem || option.displayType || option.modelKey || option.category || '';
   const primary = option.label || option.displayName || option.id;
-  const details = [option.id !== primary ? option.id : '', secondary].filter(Boolean).join(', ');
+  const details = [option.id !== primary && !filledName(option.id) ? option.id : '', secondary].filter(Boolean).join(', ');
   return details ? `${primary} (${details})` : primary;
 }
 

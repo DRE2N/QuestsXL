@@ -16,6 +16,7 @@ import org.bukkit.entity.Interaction;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
 import org.bukkit.util.Transformation;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -59,12 +60,19 @@ public final class PlacedScenery {
         this.scale = scale;
     }
 
-    public static PlacedScenery of(QEvent event, Location point, Scenery scenery, double scale) {
+    public static PlacedScenery of(@Nullable QEvent event, Location point, Scenery scenery, double scale) {
         return new PlacedScenery(event, point, scenery.parts(), scenery.width(), scenery.height(), scale);
     }
 
     public static PlacedScenery of(QEvent event, Location point, Material block, double scale) {
         return new PlacedScenery(event, point, Scenery.of(block), 1, 1, scale);
+    }
+
+    /** Shows it for a while without an event. */
+    public static void preview(Location point, Scenery scenery, int ticks) {
+        PlacedScenery preview = of(null, point, scenery, 1);
+        preview.show();
+        QuestsXL.get().getServer().getScheduler().runTaskLater(QuestsXL.get(), preview::remove, ticks);
     }
 
     /** Floats above it. */

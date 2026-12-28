@@ -1,4 +1,5 @@
 import type { AssetCatalog, AssetOption, QxlDocument, QxlEntry } from '../api/types';
+import { filledWords } from './filled';
 import { componentLabel, humanize } from './labels';
 
 /** A sentence in pieces. The strong parts are names and numbers from the content. */
@@ -19,7 +20,7 @@ export function createNames(assets: AssetCatalog, self: string): Names {
   const named = (options: Map<string, AssetOption>) => (id: unknown) => {
     const key = String(id ?? '').trim();
     if (!key) return '?';
-    if (key.includes('%')) return key;
+    if (key.includes('%') || key.includes('{{')) return filledWords(key);
     const displayName = plainText(options.get(key.toLowerCase())?.displayName);
     return displayName || humanize(key);
   };
@@ -41,7 +42,7 @@ export function textIn(value: unknown, language: 'en' | 'de'): string | undefine
 
 /** The English text, or the German one if there is no other, without formatting tags. */
 export function plainText(value: unknown): string {
-  return withoutTags(textIn(value, 'en') ?? textIn(value, 'de') ?? '');
+  return withoutTags(filledWords(textIn(value, 'en') ?? textIn(value, 'de') ?? ''));
 }
 
 export function withoutTags(text: string) {
@@ -67,7 +68,8 @@ function listed(ids: unknown, name: (id: unknown) => string, last = 'or') {
 export function place(value: unknown): string {
   if (value == null || value === '') return '';
   if (typeof value === 'string') return value;
-  const { ref, x, y, z } = value as Record<string, unknown>;
+  const { incidentSite, ref, x, y, z } = value as Record<string, unknown>;
+  if (incidentSite) return humanize(String(incidentSite));
   if (ref) return humanize(String(ref).split('.').at(-1)!);
   return [x, y, z].every((part) => part == null) ? '' : [x, y, z].map((part) => part ?? 0).join(', ');
 }
@@ -211,10 +213,14 @@ function describeCondition(entry: QxlEntry, names: Names): StepText | undefined 
   }
 }
 
+function known({ title, detail }: StepText): StepText {
+  return { title: title.map((part) => typeof part === 'string' ? part : { strong: filledWords(part.strong) }), detail: detail && filledWords(detail) };
+}
+
 /** Says in one sentence what a step does, with the names players know. */
 export function describeEntry(entry: QxlEntry, names: Names): StepText {
   const text = entry.category === 'action' ? describeAction(entry, names) : entry.category === 'objective' ? describeObjective(entry, names) : describeCondition(entry, names);
-  const described = text ?? fallback(entry);
+  const described = known(text ?? fallback(entry));
   if (entry.category !== 'objective' || isWatcher(entry)) return described;
   const display = plainText(entry.params.display);
   return { title: described.title, detail: details(described.detail, display && `shown as “${shorten(display, 50)}”`, String(entry.params.optional) === 'true' && 'optional') };

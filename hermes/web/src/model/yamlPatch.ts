@@ -56,5 +56,5 @@ export function patchYaml(source: string, beforeYaml: string, afterYaml: string)
   };
 
   doc.contents = patch(doc.contents as Node, before, after) as typeof doc.contents;
-  return doc.toString({ lineWidth: 0 });
+  return doc.toString({ lineWidth: 0, flowCollectionPadding: !/[[{][^\s\]}{]/.test(source.replace(/\{\{.*?}}/g, '')) });
 }

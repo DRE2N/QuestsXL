@@ -16,6 +16,7 @@ public enum HermesContentType {
     DIALOGUES("dialogues", "Dialogues", true, () -> QuestsXL.DIALOGUES),
     ANIMATIONS("animations", "Animations", true, () -> QuestsXL.ANIMATIONS),
     BLOCKS("blocks", "Block Collections", true, () -> QuestsXL.IBCS),
+    SCENERY("scenery", "Scenery", true, () -> QuestsXL.SCENERY),
     REGIONS("regions", "Regions", false, () -> QuestsXL.REGIONS),
     RESPAWNS("respawns", "Respawn Points", false, () -> QuestsXL.RESPAWNS),
     EXPLORABLES("explorables", "Explorables", false, () -> QuestsXL.EXPLORABLES),
@@ -100,8 +101,8 @@ public enum HermesContentType {
 
     public boolean visibleInWebEditor() {
         return switch (this) {
-            // Chambers are built in the game.
-            case ANIMATIONS, BLOCKS, REGIONS, RESPAWNS, EXPLORATION_SETS, LOCATIONS, FACTIONS_BUILDING_TAGS, ARIADNE_CHAMBERS -> false;
+            // Chambers and scenery are built in the game.
+            case ANIMATIONS, BLOCKS, SCENERY, REGIONS, RESPAWNS, EXPLORATION_SETS, LOCATIONS, FACTIONS_BUILDING_TAGS, ARIADNE_CHAMBERS -> false;
             case ARIADNE_DUNGEONS, ARIADNE_POWERS, ARIADNE_TRIALS -> Bukkit.getPluginManager().isPluginEnabled("Ariadne");
             case WIKI_ARTICLES -> Bukkit.getPluginManager().isPluginEnabled("Athena");
             default -> true;
@@ -114,7 +115,7 @@ public enum HermesContentType {
 
     public String gitRootName() {
         return switch (this) {
-            case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, ANIMATIONS, BLOCKS, REGIONS, RESPAWNS,
+            case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, ANIMATIONS, BLOCKS, SCENERY, REGIONS, RESPAWNS,
                     EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, INCIDENTS, WORLD_POINTS -> "QuestsXL";
             case LOCATIONS -> "QuestsXL";
             case AETHER_MOBS, AETHER_CURVES, AETHER_SPAWNS -> "Aether";
@@ -195,6 +196,7 @@ public enum HermesContentType {
             case TRANSLATIONS -> normalized;
             case ANIMATIONS -> "animations/" + normalized;
             case BLOCKS -> "blocks/" + normalized;
+            case SCENERY -> "scenery/" + normalized;
             case REGIONS -> "regions.yml";
             case RESPAWNS -> "respawnPoints.yml";
             case EXPLORABLES -> "explorables.yml";

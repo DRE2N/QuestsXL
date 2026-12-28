@@ -41,7 +41,7 @@ public final class Hermes extends JavaPlugin {
         }
         gitExportService = new HermesGitExportService(this);
         mapUpdates.exportContent();
-        getServer().getPluginManager().registerEvents(new HermesNamedLocationListener(this), this);
+        getServer().getPluginManager().registerEvents(new HermesInGameContentListener(this), this);
         if (getServer().getPluginManager().isPluginEnabled("Ariadne")) {
             getServer().getPluginManager().registerEvents(new HermesDungeons.ChamberListener(this), this);
         }

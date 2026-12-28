@@ -84,4 +84,6 @@ export type QxlDocument = {
   rewards: RewardSlot[];
   extras: Record<string, unknown>;
   parseError?: string;
+  /** Set if the document is the event of an incident: its ID and everything around the event. */
+  incident?: { id: string; recipe: Record<string, any> };
 };

@@ -1,9 +1,12 @@
+import { parse } from 'yaml';
+import type { Catalog } from '../src/api/types';
+import { parseIncident, writeIncident } from '../src/components/incidents/incidentDocument';
+import { cloneDoc } from '../src/model/qxlDocument';
 import { describe, expect, test } from 'bun:test';
 import { parse } from 'yaml';
 import { soloTrialProblems } from '../src/components/ariadne/soloTrials';
 import { livingProblems } from '../src/components/factions/living';
-import { NEW_RECIPE } from '../src/components/incidents/IncidentsWorkspace';
-import { incidentName, recipeProblems, scenerySteps } from '../src/components/incidents/incidents';
+import { NEW_RECIPE, incidentName, recipeProblems } from '../src/components/incidents/incidents';
 import { starterYaml } from '../src/model/starters';
 
 const starter = (type: string) => parse(starterYaml(type, 'x.yml', {} as never));
@@ -34,11 +37,30 @@ describe('solo trials', () => {
 });
 
 describe('incidents', () => {
-  test('changes scenery deep inside the stages only', () => {
-    const stages = [{ id: 0, objectives: [{ key: 'mark', type: 'use_prop', scenery: 'marker_broken', onComplete: [{ key: 'restored', type: 'place_scenery', scenery: 'marker' }] }] }];
-    const steps = scenerySteps(stages);
-    expect(steps.map((step) => step.key)).toEqual(['mark', 'restored']);
-    expect(steps[1].set('planks')).toEqual([{ id: 0, objectives: [{ ...stages[0].objectives[0], onComplete: [{ key: 'restored', type: 'place_scenery', scenery: 'planks' }] }] }]);
+  test('changes one step of one recipe only', () => {
+    const recipe = (location: string) => `
+    slots:
+      center:
+        tags: [site] # the middle
+    event:
+      displayName: x
+      stages:
+        - id: 0
+          objectives:
+            - key: mark
+              type: use_prop
+              location: {${location}}
+`;
+    const source = `recipes:\n  first:${recipe('incidentSite: center')}  second:${recipe('incidentSite: center')}`;
+    const catalog = { actions: [], conditions: [], objectives: [{ id: 'use_prop', params: [{ name: 'location' }, { name: 'scenery' }] }] } as unknown as Catalog;
+    const before = parseIncident(source, 'second', catalog), after = cloneDoc(before);
+    after.stages[0].objectives[0].params.location = { incidentSite: 'other' };
+    after.incident!.recipe.durationSeconds = 60;
+    expect(writeIncident(source, before, before, catalog)).toBe(source);
+    const expected = parse(source);
+    expected.recipes.second.event.stages[0].objectives[0].location.incidentSite = 'other';
+    expected.recipes.second.durationSeconds = 60;
+    expect(parse(writeIncident(source, before, after, catalog))).toEqual(expected);
   });
   test('a new incident has no mistakes', () => expect(recipeProblems('living_new', NEW_RECIPE)).toEqual([]));
 

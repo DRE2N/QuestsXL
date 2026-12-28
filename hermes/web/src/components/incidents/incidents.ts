@@ -1,5 +1,6 @@
 import { readTranslation } from '../../lib/translations';
 import { asRecord } from '../../lib/values';
+import { FILLED, filledWords } from '../../model/filled';
 import { humanize } from '../../model/labels';
 
 export const TASKS = ['hunt', 'escort', 'rescue', 'scout', 'repair', 'recover', 'defend'];
@@ -7,42 +8,27 @@ export const SIDES = [{ value: 'any', label: 'All alliances' }, { value: 'home',
 export const GROUPS = [{ value: 'any', label: 'Any number' }, { value: 'solo', label: 'One player' }, { value: 'group', label: 'A group' }];
 export const THREATS = ['Calm', 'Uneasy', 'Threatened', 'Occupied'];
 
-/** What living regions fill in for {{...}}. */
-export const VARIABLES = ['enemy', 'archer', 'leader', 'leader_name', 'leader_name_en', 'leader_name_de', 'leader_health', 'leader_damage', 'leader_speed', 'leader_traits', 'friend', 'level', 'count', 'few', 'region', 'theme_en', 'theme_de'];
-
 const KEY = /^[a-z][a-z0-9_-]{0,47}$/;
 export const isRecipeId = (id: string) => KEY.test(id);
 
 /** Its name for a list, with words in place of what is only known in the game. */
 export function incidentName(id: string, value: unknown): string {
   const { en, any } = readTranslation(asRecord(asRecord(value).event).displayName);
-  const name = (en || any || humanize(id)).replace(/\{\{\s*([a-z_]+?)(?:_en|_de)?\s*}}/g, (_, variable) => variable === 'theme' ? 'enemies' : humanize(variable).toLowerCase());
+  const name = filledWords(en || any || humanize(id));
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
 const SCENERY_STEPS = ['use_prop', 'location', 'place_scenery'];
 
-export type SceneryStep = { key: string; type: string; scenery?: string; set: (scenery: string | undefined) => unknown };
+export const needsScenery = (type: string) => SCENERY_STEPS.includes(type);
 
-/** Every step of the stages that can show scenery. `set` returns the stages with another choice. */
-export function scenerySteps(stages: unknown): SceneryStep[] {
-  const steps: SceneryStep[] = [];
-  const visit = (value: unknown, replace: (next: unknown) => unknown, name = '') => {
-    if (Array.isArray(value)) value.forEach((entry, at) => visit(entry, (next) => replace(value.map((other, index) => index === at ? next : other))));
-    else if (value && typeof value === 'object') {
-      const step = value as Record<string, unknown>;
-      if (SCENERY_STEPS.includes(String(step.type))) {
-        const { scenery, ...rest } = step;
-        steps.push({
-          key: String(step.key ?? name), type: String(step.type), scenery: scenery == null ? undefined : String(scenery),
-          set: (next) => replace(next ? { ...rest, scenery: next } : rest)
-        });
-      }
-      for (const [key, child] of Object.entries(step)) if (key !== 'location') visit(child, (next) => replace({ ...step, [key]: next }), key);
-    }
-  };
-  visit(stages, (next) => next);
-  return steps;
+/** The steps at places where nothing can be seen. */
+export function stepsWithoutScenery(value: unknown, name = ''): string[] {
+  if (Array.isArray(value)) return value.flatMap((entry) => stepsWithoutScenery(entry));
+  if (!value || typeof value !== 'object') return [];
+  const step = value as Record<string, unknown>;
+  const own = needsScenery(String(step.type)) && !step.scenery ? [String(step.key ?? name)] : [];
+  return [...own, ...Object.entries(step).flatMap(([key, child]) => key === 'location' ? [] : stepsWithoutScenery(child, key))];
 }
 
 /** The most common mistakes in a recipe. The server checks the steps as well. */
@@ -64,13 +50,26 @@ export function recipeProblems(id: string, value: unknown): string[] {
     if (recipe.automatic === true) problems.push('An incident for living regions cannot start by itself as well.');
     if (Number(regional.minThreat ?? 0) > Number(regional.maxThreat ?? 3)) problems.push('The lowest threat is above the highest.');
   }
-  if ('regional' in recipe) for (const step of scenerySteps(event.stages)) {
-    if (!step.scenery) problems.push(`Players cannot see where “${step.key}” is. Pick its scenery.`);
-  }
+  if ('regional' in recipe) for (const step of stepsWithoutScenery(event.stages)) problems.push(`Players cannot see where “${step}” is. Pick its scenery.`);
   const used = JSON.stringify([event, recipe.regional ?? null]).matchAll(/\{\{\s*([A-Za-z0-9_.-]+)\s*}}/g);
   for (const name of new Set([...used].map((match) => match[1]))) {
     if (!('regional' in recipe)) problems.push(`{{${name}}} only works in living regions.`);
-    else if (!VARIABLES.includes(name)) problems.push(`{{${name}}} does not exist.`);
+    else if (!(name in FILLED)) problems.push(`{{${name}}} does not exist.`);
   }
   return problems;
 }
+
+/** What a new incident starts with. */
+export const NEW_RECIPE = {
+  regional: { task: 'hunt', reason: 'en=Enemies were seen in {{region}}.; de=In {{region}} wurden Feinde gesehen.' },
+  durationSeconds: 480,
+  slots: { center: { tags: ['site'] } },
+  event: {
+    displayName: 'en=Enemy camp; de=Feindliches Lager', range: 64,
+    stages: [{
+      id: 0,
+      onStart: [{ key: 'enemies', type: 'spawn_mob', mob: '{{enemy}}', level: '{{level}}', amount: '{{count}}', location: { incidentSite: 'center' } }],
+      objectives: [{ key: 'defeat', type: 'kill_mob', display: 'en=Defeat the enemies; de=Besiegt die Feinde', mobs: ['{{enemy}}'], goal: '{{count}}' }]
+    }]
+  }
+};

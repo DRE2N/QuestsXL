@@ -19,6 +19,7 @@ import de.erethon.questsxl.common.script.QMessageHandler;
 import de.erethon.questsxl.common.QRegistries;
 import de.erethon.questsxl.common.QRegistry;
 import de.erethon.questsxl.common.script.QTranslatable;
+import de.erethon.questsxl.common.doc.AuthoringAssets;
 import de.erethon.questsxl.common.doc.RuntimeDocGenerator;
 import de.erethon.questsxl.common.data.QDatabaseManager;
 import de.erethon.questsxl.dialogue.QDialogueManager;
@@ -45,6 +46,7 @@ import de.erethon.questsxl.component.objective.event.ObjectiveEventManager;
 import de.erethon.questsxl.player.QPlayer;
 import de.erethon.questsxl.quest.PeriodicQuestManager;
 import de.erethon.questsxl.quest.QuestManager;
+import de.erethon.questsxl.scenery.SceneryLibrary;
 import de.erethon.questsxl.livingworld.region.QRegionManager;
 import de.erethon.questsxl.livingworld.region.RegionInstanceService;
 import de.erethon.questsxl.livingworld.respawn.RespawnPointManager;
@@ -85,6 +87,7 @@ public final class QuestsXL extends EPlugin {
     public static File LOCATIONS;
     public static File GLOBAL_OBJ;
     public static File IBCS;
+    public static File SCENERY;
     public static File SCHEMATICS;
     public static File DIALOGUES;
     public static File INTERACTIONS;
@@ -101,6 +104,7 @@ public final class QuestsXL extends EPlugin {
     private QEventManager eventManager;
     private QRegionManager regionManager;
     private AnimationManager animationManager;
+    private SceneryLibrary sceneryLibrary;
     private CutsceneRecovery cutsceneRecovery;
     private boolean cutsceneRecoveryRegistered;
     private BlockCollectionManager blockCollectionManager;
@@ -198,6 +202,7 @@ public final class QuestsXL extends EPlugin {
         initFolder(PLAYERS = new File(getDataFolder(), "players"));
         initFolder(ANIMATIONS = new File(getDataFolder(), "animations"));
         initFolder(IBCS = new File(getDataFolder(), "blocks"));
+        initFolder(SCENERY = new File(getDataFolder(), "scenery"));
         initFolder(SCHEMATICS = new File(getDataFolder(), "schematics"));
         initFolder(DIALOGUES = new File(getDataFolder(), "dialogues"));
         initFolder(INTERACTIONS = new File(getDataFolder(), "interactions"));
@@ -222,6 +227,9 @@ public final class QuestsXL extends EPlugin {
         } catch (Exception exception) {
             throw new IllegalStateException("Failed to connect to the QuestsXL database", exception);
         }
+        sceneryLibrary = new SceneryLibrary(SCENERY);
+        AuthoringAssets.register("qxl.scenery", () -> sceneryLibrary.all().stream()
+                .map(scenery -> new AuthoringAssets.Option(scenery.id(), Character.toUpperCase(scenery.id().charAt(0)) + scenery.id().substring(1).replace('_', ' '))).toList());
         namedLocationRegistry = new NamedLocationRegistry(LOCATIONS, getLogger()::warning,
                 (locationId, deleted) -> getServer().getPluginManager().callEvent(
                         new NamedLocationChangedEvent(locationId, deleted, !Bukkit.isPrimaryThread())));
@@ -294,6 +302,7 @@ public final class QuestsXL extends EPlugin {
 
     private void activateCore(de.erethon.questsxl.content.ContentSnapshot snapshot) {
         ensureCutsceneRecovery();
+        sceneryLibrary.reload();
         namedLocationRegistry.reload();
         namedLocationRegistry.clearReferences();
         // Load global macros first — quests and events will use them during load
@@ -591,6 +600,10 @@ public final class QuestsXL extends EPlugin {
 
     public InteractionManager getInteractionManager() {
         return interactionManager;
+    }
+
+    public SceneryLibrary getSceneryLibrary() {
+        return sceneryLibrary;
     }
 
     public PeriodicQuestManager getPeriodicQuestManager() {

@@ -40,7 +40,7 @@ public class LocationObjective extends QBaseObjective<PlayerMoveEvent> {
     private int range;
     @QParamDoc(name = "guide", description = "Whether the content guide and the minimap lead players here. Turn this off if finding the place is part of the challenge", def = "true")
     private boolean guide;
-    @QParamDoc(name = "scenery", description = "Shows this at the place, with the objective's text above it. Only in events")
+    @QParamDoc(name = "scenery", description = "Shows this at the place, with the objective's text above it. Only in events. The team can build more in the game, see /q scenery", catalog = "qxl.scenery")
     private Scenery scenery;
 
     public QLocation getLocation() {

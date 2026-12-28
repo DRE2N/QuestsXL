@@ -42,15 +42,18 @@ import {
   moveEntry,
   parseQxlDocument,
   selectionExists,
-  serializeQxlDocument,
-  walkEntries
+  serializeQxlDocument
 } from './model/qxlDocument';
 import { LoginScreen } from './components/auth/LoginScreen';
 import { CheckMessageCard, type CheckMessage } from './components/checks/CheckMessageCard';
 import { Dashboard } from './components/dashboard/Dashboard';
 import { ContentList, type FileMark } from './components/layout/ContentList';
 import { EditPanel } from './components/qxl/EditPanel';
-import { issuesByStep, stepAtPath } from './model/steps';
+import { addSceneryIssues, incidentMessages, incidentPath, parseIncident, writeIncident } from './components/incidents/incidentDocument';
+import { IncidentList } from './components/incidents/IncidentList';
+import { IncidentFieldsProvider } from './components/fields/IncidentFields';
+import { withFilledAssets, withFilledTexts } from './model/filled';
+import { issuesByStep, stepAtPath, stepIds } from './model/steps';
 import { ConnectionList, ProblemList, SidePanel, type PanelTab } from './components/qxl/SidePanel';
 import { GRAPH_TYPES } from './components/workspaces';
 import { MapUpdatesPage } from './components/mapUpdates/MapUpdatesPage';
@@ -165,6 +168,7 @@ export default function App() {
   const [index, setIndex] = useState<IndexEntry[]>([]);
   const [users, setUsers] = useState<WebUser[]>([]);
   const [chosen, setSelection] = useState<Selection>({ kind: 'root' });
+  const [incident, setIncident] = useState('');
   const [asideTab, setAsideTab] = useState<PanelTab>('edit');
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const history = useHistory();
@@ -464,21 +468,28 @@ export default function App() {
     return () => window.removeEventListener('popstate', onPopState);
   }, [me, view, selectedType, selectedPath]);
 
-  const doc = useMemo(() => parseQxlDocument(yaml, selectedType, catalog), [yaml, selectedType, catalog]);
+  const doc = useMemo(() => selectedType === 'incidents' ? parseIncident(yaml, incident, catalog) : parseQxlDocument(yaml, selectedType, catalog), [yaml, selectedType, incident, catalog]);
+  // Its recipes take the place of the one file in the sidebar.
+  const incidentsOpen = selectedType === 'incidents' && Boolean(selectedPath) && !doc.parseError;
+  const regional = Boolean(doc.incident?.recipe.regional);
+  const graphAssets = useMemo(() => regional ? withFilledAssets(assets) : assets, [regional, assets]);
+  const graphCatalog = useMemo(() => regional ? withFilledTexts(catalog) : catalog, [regional, catalog]);
+  const incidentFields = useMemo(() => doc.incident ? { places: Object.keys(doc.incident.recipe.slots ?? {}), regional } : null, [doc, regional]);
   // An undo or an edit of the YAML can remove what was selected.
   const selection = useMemo(() => selectionExists(doc, chosen) ? chosen : { kind: 'root' } as const, [doc, chosen]);
   const filteredItems = useMemo(() => {
     const words = search.toLowerCase().split(/\s+/).filter(Boolean);
     return listedItems.filter((item) => words.every((word) => `${item.name ?? ''} ${item.id} ${item.path}`.toLowerCase().includes(word)));
   }, [listedItems, search]);
-  const editableVisual = GRAPH_TYPES.includes(selectedType) && !doc.parseError;
-  const structuredContent = !GRAPH_TYPES.includes(selectedType);
+  const isGraph = GRAPH_TYPES.includes(selectedType) || Boolean(doc.incident);
+  const editableVisual = isGraph && !doc.parseError;
+  const structuredContent = !isGraph;
   const selectedItem = listedItems.find((item) => item.path === selectedPath);
   const isDaedalus = selectedType === 'daedalusModels';
   const baseYaml = currentBuffer?.baseYaml ?? yaml;
 
   const commitDoc = (next: QxlDocument, nextSelection = selection) => {
-    updateCurrentYaml(patchYaml(yaml, serializeQxlDocument(doc, catalog), serializeQxlDocument(next, catalog)));
+    updateCurrentYaml(doc.incident ? writeIncident(yaml, doc, next, catalog) : patchYaml(yaml, serializeQxlDocument(doc, catalog), serializeQxlDocument(next, catalog)));
     setSelection(nextSelection);
   };
 
@@ -489,8 +500,8 @@ export default function App() {
   };
 
   const contentId = eventIdFromPath(selectedPath);
-  const names = useMemo(() => createNames(assets, contentId), [assets, contentId]);
-  const issues = useMemo(() => issuesByStep(doc, currentMessages), [doc, currentMessages]);
+  const names = useMemo(() => createNames(graphAssets, contentId), [graphAssets, contentId]);
+  const issues = useMemo(() => doc.incident ? addSceneryIssues(doc, issuesByStep(doc, incidentMessages(doc.incident.id, currentMessages))) : issuesByStep(doc, currentMessages), [doc, currentMessages]);
   const historyKey = bufferKey(selectedType, selectedPath);
 
   const travel = (direction: 'undo' | 'redo') => {
@@ -632,6 +643,8 @@ export default function App() {
     else await publishBuffers([solved]);
   };
 
+  const openIncident = (section: string) => { setIncident(section); setSelection({ kind: 'root' }); setAsideTab('edit'); setMobilePane('editor'); };
+
   const goToCheck = async (message: CheckMessage) => {
     if (message.source && message.source !== `${selectedType}/${selectedPath}`) {
       const slash = message.source.indexOf('/');
@@ -647,12 +660,18 @@ export default function App() {
         }
       }
     }
-    const known = new Set<string>();
-    walkEntries(doc, (entry) => known.add(entry.id));
-    doc.stages.forEach((stage) => known.add(`stage:${stage.id}`));
-    const step = message.path && editableVisual ? stepAtPath(message.path, known, selectedType) : null;
+    const recipe = selectedType === 'incidents' ? incidentPath(message.path) : null;
+    if (recipe) setIncident(recipe.id);
+    const target = recipe ? parseIncident(yaml, recipe.id, catalog) : doc;
+    const path = recipe ? recipe.path : message.path;
+    const step = path && (recipe ? target.incident : editableVisual) ? stepAtPath(path, stepIds(target), target.type) : null;
     if (step) {
       setSelection(step.startsWith('stage:') ? { kind: 'stage', id: step.slice('stage:'.length) } : { kind: 'entry', id: step });
+      setAsideTab('edit');
+      return;
+    }
+    if (recipe) {
+      setSelection({ kind: 'root' });
       setAsideTab('edit');
       return;
     }
@@ -1063,12 +1082,15 @@ export default function App() {
         {view === 'content' && <AppShell.Navbar className="sidebar">
           <Stack gap="xs" p="sm">
             <Select aria-label="Content type" searchable allowDeselect={false} maxDropdownHeight={480} value={selectedType} onChange={(value) => { void openContentType(value || 'quests'); }} data={typeOptions(types)} />
-            <TextInput leftSection={<IconSearch size={16} />} aria-label="Search files" placeholder={items.length ? `Search ${items.length} ${items.length === 1 ? 'file' : 'files'}` : 'Search files'} value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
-            <Button variant="light" leftSection={<IconPlus size={16} />} disabled={!canEdit && !canAuthorType} onClick={() => isDaedalus ? daedalusUploadInput.current?.click() : (setCopyOf(null), setNewOpen(true))}>{isDaedalus ? 'Upload model' : 'New content'}</Button>
+            <TextInput leftSection={<IconSearch size={16} />} aria-label={incidentsOpen ? 'Search incidents' : 'Search files'} placeholder={incidentsOpen ? 'Search incidents' : items.length ? `Search ${items.length} ${items.length === 1 ? 'file' : 'files'}` : 'Search files'} value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
+            {incidentsOpen ? <Button variant="light" leftSection={<IconPlus size={16} />} disabled={!canEdit} onClick={() => openIncident('+new')}>New incident</Button>
+            : <Button variant="light" leftSection={<IconPlus size={16} />} disabled={!canEdit && !canAuthorType} onClick={() => isDaedalus ? daedalusUploadInput.current?.click() : (setCopyOf(null), setNewOpen(true))}>{isDaedalus ? 'Upload model' : 'New content'}</Button>}
             {isDaedalus && <input ref={daedalusUploadInput} hidden type="file" accept=".bbmodel" onChange={(event) => void uploadDaedalusModel(event.currentTarget.files?.[0] || null)} />}
           </Stack>
           <Divider />
-          <ContentList
+          {incidentsOpen ? <IncidentList yaml={yaml} chosen={doc.incident?.id ?? incident} search={search} messages={currentMessages} mark={currentBuffer && (isChanged(currentBuffer) || currentBuffer.draft) ? fileMarks.get(selectedPath) : undefined} disabled={!canEdit}
+            onChoose={openIncident} onYamlChange={updateCurrentYaml} onDiscard={() => void askDiscard({ type: selectedType, path: selectedPath })} />
+          : <ContentList
             type={selectedType}
             searching={Boolean(search.trim())}
             canCreate={!isDaedalus && (canEdit || canAuthorType)}
@@ -1082,7 +1104,7 @@ export default function App() {
             onRevert={(item) => void askDiscard({ type: selectedType, path: item.path })}
             onMove={beginMove}
             onDelete={setDeleteTarget}
-          />
+          />}
         </AppShell.Navbar>}
 
         <AppShell.Main className="workspace">
@@ -1113,8 +1135,8 @@ export default function App() {
                     </Paper>
                   </Box>
                 )}
-                <VisualWorkspace selectedType={selectedType} selectedPath={selectedPath} selectedItem={selectedItem} yaml={yaml} baseYaml={baseYaml} catalog={catalog} assets={assets} disabled={!canEdit}
-                  graph={{ doc, contentId, selection, issues, sourceJump, onSelect: (next) => { setSelection(next); setAsideTab('edit'); if (next.kind !== 'root') setMobilePane('inspector'); }, onMutate: mutateDoc, notify: showToast,
+                <VisualWorkspace selectedType={selectedType} selectedPath={selectedPath} selectedItem={selectedItem} yaml={yaml} baseYaml={baseYaml} catalog={graphCatalog} assets={graphAssets} disabled={!canEdit}
+                  graph={{ incident, onIncident: openIncident, doc, contentId, selection, issues, sourceJump, onSelect: (next) => { setSelection(next); setAsideTab('edit'); if (next.kind !== 'root') setMobilePane('inspector'); }, onMutate: mutateDoc, notify: showToast,
                     changed: Boolean(currentBuffer && (isChanged(currentBuffer) || currentBuffer.isNew)), onPublish: async () => Boolean(currentBuffer) && publishBuffers([currentBuffer!]) }}
                   contentAccess={{ load: loadSecondaryContent, update: updateSecondaryContent, create: canEdit ? (type, path, content) => putBuffer(newBuffer(type, path, content)) : undefined }} files={listedItems} onYamlChange={updateCurrentYaml} onRefreshItems={() => refreshItems(selectedType)} onOpenPath={(path) => openItem(selectedType, path)}
                   onChecks={(checks) => { setMessages(checks.length > 0 ? checks : [{ title: 'Operation completed', message: 'No validation messages were reported.', location: selectedPath, severity: 'info' }]); if (checks.length > 0) setAsideTab('problems'); }} />
@@ -1124,7 +1146,7 @@ export default function App() {
         {view === 'content' && !structuredContent && <AppShell.Aside className="inspector">
           {contentLoading && <div className={`contentLoading ${yaml ? 'quick' : ''}`} />}
           <SidePanel tab={asideTab} onTab={setAsideTab} problems={currentMessages}
-            edit={editableVisual && <EditPanel key={selectedPath} doc={doc} contentId={contentId} selection={selection} catalog={catalog} names={names} issues={issues} disabled={!canEdit} assets={assets} onMutate={mutateDoc} onSelect={setSelection} />}
+            edit={editableVisual && <IncidentFieldsProvider value={incidentFields}><EditPanel key={`${selectedPath} ${doc.incident?.id ?? ''}`} doc={doc} contentId={contentId} selection={selection} catalog={graphCatalog} names={names} issues={issues} disabled={!canEdit} assets={graphAssets} onMutate={mutateDoc} onSelect={setSelection} /></IncidentFieldsProvider>}
             checked={<ProblemList messages={currentMessages} checked={Boolean(currentBuffer?.check)} onNavigate={(message) => void goToCheck(message)} />}
             connections={<ConnectionList doc={doc} catalog={catalog} names={names} usedBy={currentBuffer?.usedBy ?? []} path={`${selectedType}/${selectedPath}`} types={types} onOpenId={(type, id) => void openById(type, id)} onOpenPath={(type, path) => void openItem(type, path)} />} />
         </AppShell.Aside>}

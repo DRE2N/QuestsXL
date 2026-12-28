@@ -50,4 +50,5 @@
 .fieldGroup details summary { width: fit-content; color: var(--mantine-color-dark-1); font-size: 13px; cursor: pointer; }
 .fieldGroup details[open] > summary { margin-bottom: 8px; }
 
+.filledField { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px; align-items: end; }
 .fieldRow.locationAxes { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }

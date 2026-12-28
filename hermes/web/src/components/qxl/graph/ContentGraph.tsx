@@ -64,7 +64,7 @@ function StagedGraph() {
     <>
       <StartCard />
       {doc.stages.map((stage) => <StageCard key={stage.id} stage={stage} />)}
-      {doc.stages.length === 0 && <><Connector /><Text c="dimmed" size="sm">{isEvent ? 'An event needs at least one stage.' : 'A quest needs at least one stage.'}</Text></>}
+      {doc.stages.length === 0 && <><Connector /><Text c="dimmed" size="sm">{doc.incident ? 'An incident needs at least one stage.' : isEvent ? 'An event needs at least one stage.' : 'A quest needs at least one stage.'}</Text></>}
       <Connector>{!disabled && <Button size="compact-xs" variant="light" leftSection={<IconPlus size={13} />} onClick={() => onMutate(addStage)}>Stage</Button>}</Connector>
       <div className="graphEnds">
         <EndCard success />
@@ -86,7 +86,12 @@ function StartCard() {
     ? [rootSection(doc, 'startConditions', 'condition'), rootSection(doc, 'onStart', 'action'), rootSection(doc, 'onUpdate', 'action')]
     : [rootSection(doc, 'conditions', 'condition', 'Can start if'), rootSection(doc, 'onStart', 'action')];
   const { startLocation, range, cooldown, autoStart, description } = doc.metadata;
-  const facts = isEvent ? [
+  const recipe = doc.incident?.recipe;
+  const facts = recipe ? [
+    `${duration(recipe.durationSeconds ?? 300)} time`,
+    `${range ?? 32} blocks around the center`,
+    `places: ${Object.keys(recipe.slots ?? {}).map((name) => humanize(name)).join(', ') || 'none'}`
+  ].join(' · ') : isEvent ? [
     place(startLocation) ? `At ${place(startLocation)}` : 'No location yet',
     range != null && `${range} blocks around it`,
     cooldown != null && `again after ${duration(cooldown)}`,
@@ -142,7 +147,7 @@ function OutcomeItem({ outcome }: { outcome: Outcome }) {
 
 function EndCard({ success }: { success: boolean }) {
   const { doc } = useGraph();
-  const noun = doc.type === 'events' ? 'Event' : 'Quest';
+  const noun = doc.incident ? 'Incident' : doc.type === 'events' ? 'Event' : 'Quest';
   return (
     <article className={`graphCard ${success ? 'success' : 'failure'}`}>
       <header>{success ? <IconCircleCheck size={18} /> : <IconCircleX size={18} />}<h3>{noun} {success ? 'completed' : 'failed'}</h3></header>

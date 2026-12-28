@@ -9,6 +9,7 @@ import { addChronicleOffer, asRecord, deleteInteraction, deleteStage, findEntry,
 import { selectionTrail } from '../../model/trail';
 import { CommitInput } from '../fields/CommitInput';
 import { ValueField } from '../fields/ValueField';
+import { IncidentSettings } from '../incidents/IncidentSettings';
 import { EntryEditor, ExtrasEditor, MoreSettings, Tool } from './EntryEditor';
 import { EventVariantsEditor } from './EventVariantsEditor';
 import type { Issue, MutateDoc } from './graph/GraphContext';
@@ -21,6 +22,9 @@ const ROOT_HELP: Record<string, string> = {
   autoStart: 'Starts as soon as a player is close enough.',
   giveAllRewards: 'Off means that only the highest tier a player reached is given.'
 };
+
+/** An incident has these in its own settings, or gets them from its places. */
+const INCIDENT_FIELDS = ['displayName', 'startLocation', 'range', 'canActivateRange', 'cooldown', 'autoStart'];
 
 type EditorProps = { disabled: boolean; assets: AssetCatalog; variables: VariableOption[]; onMutate: MutateDoc };
 
@@ -55,11 +59,14 @@ export function EditPanel({ doc, contentId, selection, catalog, names, issues, d
 
 function RootEditor({ doc, catalog, disabled, assets, variables, onMutate }: EditorProps & { doc: QxlDocument; catalog: Catalog }) {
   const isEvent = doc.type === 'events';
+  const { incident } = doc;
   const fields = ['macros', 'globalObjectives', 'interactions'].includes(doc.type) ? []
-    : rootFields(doc.type, doc.metadata).filter((field) => field !== 'templates' && !(isEvent && ['variants', 'variables'].includes(field)));
+    : rootFields(doc.type, doc.metadata).filter((field) => field !== 'templates' && !(isEvent && ['variants', 'variables'].includes(field))
+      && !(incident && (INCIDENT_FIELDS.includes(field) || field === 'giveAllRewards' && doc.rewards.length === 0)));
   return (
     <>
       {doc.type === 'interactions' && doc.interactions.length !== 1 && <Text size="sm" c="dimmed">Select an interaction or a step to edit it.</Text>}
+      {incident && <IncidentSettings doc={doc} disabled={disabled} onMutate={onMutate} />}
       {fields.map((field) => <ValueField key={field} name={field} label={doc.type === 'periodicQuests' ? field : paramLabel(field)} description={ROOT_HELP[field]} kind={rootFieldKind(field)}
         value={field === 'giveAllRewards' ? doc.metadata[field] ?? true : doc.metadata[field]} disabled={disabled} assets={assets} variables={variables}
         onChange={(value) => onMutate((draft) => { if (value === undefined) delete draft.metadata[field]; else draft.metadata[field] = value; })} />)}
@@ -76,7 +83,7 @@ function RootEditor({ doc, catalog, disabled, assets, variables, onMutate }: Edi
         validate={(next) => next in doc.rootSlots ? 'Exists already' : undefined}
         onCommit={(next) => onMutate((draft) => { draft.rootSlots = Object.fromEntries(Object.entries(draft.rootSlots).map(([key, entries]) => [key === name ? next : key, entries])); })} />)}
       {doc.type === 'periodicQuests' && <ChronicleTools doc={doc} disabled={disabled} onMutate={onMutate} />}
-      {isEvent && <MoreSettings label="Alliance variants"><EventVariantsEditor doc={doc} disabled={disabled} onMutate={onMutate} assets={assets} /></MoreSettings>}
+      {isEvent && !incident && <MoreSettings label="Alliance variants"><EventVariantsEditor doc={doc} disabled={disabled} onMutate={onMutate} assets={assets} /></MoreSettings>}
       <MoreSettings label="Reusable templates"><NamedTemplateEditor value={doc.metadata.templates} assets={assets} catalog={catalog} disabled={disabled}
         onChange={(next) => onMutate((draft) => { draft.metadata.templates = next; })} /></MoreSettings>
       <ExtrasEditor value={doc.extras} disabled={disabled} onChange={(value) => onMutate((draft) => { draft.extras = value; })} />

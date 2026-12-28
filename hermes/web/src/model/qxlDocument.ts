@@ -485,6 +485,20 @@ function addEntryToInteraction(doc: QxlDocument, interactionId: string, type: st
 }
 
 function addEntryToTarget(doc: QxlDocument, target: AddTarget, type: string, catalog: Catalog): Selection | null {
+  const added = addDefaultEntry(doc, target, type, catalog);
+  if (added?.kind === 'entry') startAtIncident(doc, findEntry(doc, added.id)?.entry, catalog);
+  return added;
+}
+
+/** Incidents have no fixed coordinates, so new steps begin at the place in their middle. */
+function startAtIncident(doc: QxlDocument, entry: QxlEntry | undefined, catalog: Catalog) {
+  if (!doc.incident || !entry) return;
+  for (const param of catalogFor(catalog, entry.category).find((item) => item.id === entry.type)?.params ?? []) {
+    if (param.editorKind === 'location' && JSON.stringify(entry.params[param.name]) === JSON.stringify(defaultValue(param))) entry.params[param.name] = { incidentSite: 'center' };
+  }
+}
+
+function addDefaultEntry(doc: QxlDocument, target: AddTarget, type: string, catalog: Catalog): Selection | null {
   if (target.kind === 'stage' && target.ownerId && target.slot) {
     return addEntryToStage(doc, target.ownerId, target.slot as keyof QxlStage, type, catalog);
   }
@@ -619,6 +633,7 @@ function changeEntryType(doc: QxlDocument, entryId: string, type: string, catalo
   for (const slot of slotDefinitions(entry.category, entry.type, catalogEntry)) {
     if (!entry.slots[slot.name]) entry.slots[slot.name] = [];
   }
+  startAtIncident(doc, entry, catalog);
 }
 
 function refreshIds(doc: QxlDocument) {

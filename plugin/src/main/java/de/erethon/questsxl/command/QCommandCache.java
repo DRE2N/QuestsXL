@@ -30,6 +30,7 @@ public class QCommandCache extends ECommandCache {
             addCommand(new IncidentCommand());
             addCommand(new LocationCommand());
             addCommand(new WorldPointCommand());
+            addCommand(new SceneryCommand());
             addCommand(new ExplorableCommand());
             addCommand(new ExplorationCommand());
             addCommand(new DailyCommand());

@@ -27,7 +27,7 @@ import de.erethon.questsxl.scenery.Scenery;
 )
 public class PlaceSceneryAction extends QBaseAction {
 
-    @QParamDoc(name = "scenery", description = "What to show", required = true)
+    @QParamDoc(name = "scenery", description = "What to show. The team can build more in the game, see /q scenery", catalog = "qxl.scenery", required = true)
     private Scenery scenery;
     @QParamDoc(name = "location", description = "Where it stands. QLocation", required = true)
     private QLocation location;

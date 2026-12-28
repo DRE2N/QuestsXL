@@ -32,7 +32,7 @@ export function EditorFrame({ title, path, yaml, disabled, error, sections, tabs
         </Tabs.List>
         <Tabs.Panel value="editor">
           {error ? <ul className="editorProblems"><li>This file has a mistake that must be fixed in Raw YAML first: {error}</li></ul> : (
-            <div className={`editorBody ${single ? 'single' : section?.wide ? 'wide' : ''}`}>
+            <div className={`editorBody ${[single && 'single', section?.wide && 'wide'].filter(Boolean).join(' ')}`}>
               {!single && <nav className="editorNav" aria-label="Sections">
                 {sections.map((entry) => <button key={entry.id} type="button" aria-current={entry === section} onClick={() => setChosen(entry.id)}>{entry.label}{!!entry.problems?.length && <i role="img" aria-label="Has problems" />}</button>)}
               </nav>}
