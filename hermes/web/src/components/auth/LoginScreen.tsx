@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import { Box, Button, Code, Group, MantineProvider, Paper, PasswordInput, Stack, Tabs, Text, TextInput, Title } from '@mantine/core';
+import { Box, Button, Code, Divider, Group, MantineProvider, Paper, PasswordInput, Stack, Tabs, Text, TextInput, Title } from '@mantine/core';
 import { api } from '../../api/client';
 import { theme } from '../../theme';
 
@@ -9,16 +9,17 @@ type AuthResult = { success: boolean; message: string; token?: string };
 export function LoginScreen({ onLogin, error, serverPanel }: { onLogin: () => void; error: string; serverPanel?: ReactNode }) {
   const [playerName, setPlayerName] = useState('');
   const [password, setPassword] = useState('');
+  const [code, setCode] = useState('');
   const [setupToken, setSetupToken] = useState('');
   const [setupMessage, setSetupMessage] = useState('');
   const [localError, setLocalError] = useState(error);
   const [busy, setBusy] = useState(false);
   const [tab, setTab] = useState<string | null>('login');
   useEffect(() => { setLocalError(error); }, [error]);
-  const login = async () => {
+  const login = async (body: { code: string } | { playerName: string; password: string }) => {
     setBusy(true);
     try {
-      await api('/api/auth/login', { method: 'POST', body: JSON.stringify({ playerName, password }) });
+      await api('/api/auth/login', { method: 'POST', body: JSON.stringify(body) });
       await onLogin();
     } catch (err) {
       setLocalError(err instanceof Error ? err.message : 'Login failed');
@@ -63,10 +64,15 @@ export function LoginScreen({ onLogin, error, serverPanel }: { onLogin: () => vo
                 {serverPanel && <Tabs.Tab value="server">Server</Tabs.Tab>}
               </Tabs.List>
               <Tabs.Panel value="login" pt="md">
-                <Stack>
-                  <TextInput label="Minecraft name" value={playerName} onChange={(event) => setPlayerName(event.currentTarget.value)} />
-                  <PasswordInput label="Web password" value={password} onChange={(event) => setPassword(event.currentTarget.value)} />
-                  <Button loading={busy} onClick={login}>Log in</Button>
+                <Stack component="form" onSubmit={(event) => { event.preventDefault(); void login({ code }); }}>
+                  <TextInput label="Code from the game" placeholder="Type /web in the game" autoComplete="one-time-code" maxLength={12} value={code} onChange={(event) => setCode(event.currentTarget.value)} />
+                  <Button type="submit" loading={busy} disabled={!code.trim()}>Log in with the code</Button>
+                </Stack>
+                <Divider my="md" label="or" />
+                <Stack component="form" onSubmit={(event) => { event.preventDefault(); void login({ playerName, password }); }}>
+                  <TextInput label="Minecraft name" autoComplete="username" value={playerName} onChange={(event) => setPlayerName(event.currentTarget.value)} />
+                  <PasswordInput label="Web password" autoComplete="current-password" value={password} onChange={(event) => setPassword(event.currentTarget.value)} />
+                  <Button type="submit" variant="light" loading={busy}>Log in with the password</Button>
                 </Stack>
               </Tabs.Panel>
               <Tabs.Panel value="setup" pt="md">

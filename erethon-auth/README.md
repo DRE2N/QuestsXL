@@ -1,6 +1,6 @@
 # Erethon Auth
 
-The login of erethon.de and erethon.net, a Bun service. Players type /web in the game and get a link and a code, both of which log them in once within 10 minutes. There is no sign-up: the Minecraft account is the account. The team can also use its Hermes password, which works while the Minecraft server is down. New passwords are set up in Hermes.
+The login of erethon.de and erethon.net, a Bun service. Players type /web in the game and get a link and a code, both of which log them in once within 10 minutes. There is no sign-up: the Minecraft account is the account. The team can also use its Hermes password, which works while the Minecraft server is down. New passwords are set up in Hermes. Hermes takes the codes from /web as well, but only from the team.
 
 Logins last 30 days, are separate per host and are stored in the database, so restarts do not end them. /web logout in the game, and logging out of Hermes, ends all of them.
 

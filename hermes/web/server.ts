@@ -198,7 +198,7 @@ async function handleWebAuth(request: Request, url: URL) {
   if (url.pathname === '/api/auth/login') {
     if (request.method !== 'POST') return json({ error: 'Method not allowed' }, 405);
     const body = await request.json().catch(() => ({}));
-    const login = await loginWithHecateDatabase(String(body.playerName || ''), String(body.password || ''));
+    const login = body.code ? await loginWithCode(String(body.code), request) : await loginWithHecateDatabase(String(body.playerName || ''), String(body.password || ''));
     if (!login.success) return json({ success: false, message: login.message, error: login.message }, 401);
     await db`UPDATE Players SET web_last_login_at = NOW() WHERE player_id = ${login.playerId}`;
     const expiresAt = Math.floor(Date.now() / 1000) + webSessionSeconds;
@@ -290,6 +290,33 @@ async function loginWithHecateDatabase(playerName: string, password: string, req
     return { success: false, message: requiredRole === 'VIEWER' ? 'Hermes is only for the team. An admin can give your account a role.' : `Hermes ${requiredRole} role required.` };
   }
   return { success: true, message: 'Logged in.', playerId: String(row.player_id), playerName: String(row.last_known_name || playerName), role, sessionVersion: Number(row.web_session_version || 0) };
+}
+
+const codeAttempts = new Map<string, number>();
+setInterval(() => codeAttempts.clear(), 60_000).unref();
+
+/** The code that /web shows in the game. The website uses the same ones, so not everybody on the team has a password. */
+async function loginWithCode(input: string, request: Request) {
+  // Traefik adds its own finding to whatever the visitor claimed.
+  const address = request.headers.get('x-forwarded-for')?.split(',').at(-1)?.trim() || 'unknown';
+  const attempts = (codeAttempts.get(address) || 0) + 1;
+  codeAttempts.set(address, attempts);
+  if (attempts > 20) return { success: false, message: 'Too many attempts. Please try again in a minute.' };
+  const code = input.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 12);
+  const hash = new Bun.CryptoHasher('sha256').update(code).digest('hex');
+  const [row] = await db`
+    SELECT p.player_id, COALESCE(p.last_known_name, '') AS name, COALESCE(p.web_session_version, 0) AS version, p.web_role
+    FROM public.web_logins l JOIN Players p ON p.player_id = l.player_id
+    WHERE l.code_hash = ${hash} AND l.expires_at > NOW()
+  `;
+  const wrong = { success: false, message: 'This code is wrong or no longer valid. Type /web again to get a new one.' };
+  if (!row) return wrong;
+  const role = normalizeWebRole(row.web_role);
+  if (!hasRole(role, 'VIEWER')) return { success: false, message: 'Hermes is only for the team. An admin can give your account a role.' };
+  // Of two requests with the same code only one gets it.
+  const used = await db`DELETE FROM public.web_logins WHERE code_hash = ${hash} AND expires_at > NOW() RETURNING player_id`;
+  if (used.length === 0) return wrong;
+  return { success: true, message: 'Logged in.', playerId: String(row.player_id), playerName: String(row.name), role, sessionVersion: Number(row.version) };
 }
 
 async function authenticateHecateRequest(request: Request) {
