@@ -32,6 +32,7 @@ test('finds the editor for a changed file', () => {
 test('links only to what is recorded', () => {
   expect(insightHash('spellbookSpells', 'mage/Fireball.yml')).toBe('skill=Fireball');
   expect(insightHash('hephaestusItems', 'sword.yml')).toBeUndefined();
+  expect(insightHash('events', 'camp.yml')).toBe('event=camp');
 });
 
 test('describes how a file did', () => {

@@ -3,12 +3,13 @@ import { Badge, Box, Button, Checkbox, Collapse, Group, Modal, Paper, Stack, Tex
 import { IconUpload } from '@tabler/icons-react';
 import type { ContentType } from '../../api/types';
 import { STATE_COLORS, STATE_LABELS, bufferKey, bufferState, timeAgo, type DraftSummary, type EditBuffer } from '../../model/editBuffers';
+import { BundleReport } from '../authoring/BundleReport';
 import { DiffView } from './DiffView';
 
 type FileRef = { type: string; path: string };
 
 /** Files edited in this browser are selected. Drafts that are only on the server have to be ticked. */
-export function PublishModal({ opened, onClose, buffers, drafts, types, publishing, onOpen, onDiscard, onLoad, onPublish }: {
+export function PublishModal({ opened, onClose, buffers, drafts, types, publishing, onOpen, onDiscard, onLoad, onPublish, onShowPublished }: {
   opened: boolean;
   onClose: () => void;
   buffers: EditBuffer[];
@@ -19,6 +20,8 @@ export function PublishModal({ opened, onClose, buffers, drafts, types, publishi
   onDiscard: (file: FileRef) => void;
   onLoad: (file: FileRef) => Promise<unknown>;
   onPublish: (files: FileRef[]) => Promise<void>;
+  /** Shows what went live before. */
+  onShowPublished: () => void;
 }) {
   const [excluded, setExcluded] = useState<Set<string>>(new Set());
   const [included, setIncluded] = useState<Set<string>>(new Set());
@@ -41,6 +44,11 @@ export function PublishModal({ opened, onClose, buffers, drafts, types, publishi
     ...own.filter((buffer) => !excluded.has(bufferKey(buffer.type, buffer.path))),
     ...others.filter((draft) => included.has(bufferKey(draft.type, draft.path)))
   ].map(({ type, path }) => ({ type, path }));
+
+  // The check needs the text of drafts that are only on the server so far.
+  const items = selected.flatMap(({ type, path }) => { const buffer = loaded.get(bufferKey(type, path)); return buffer ? [{ type, path, yaml: buffer.yaml }] : []; });
+  const unread = selected.filter(({ type, path }) => !loaded.has(bufferKey(type, path)));
+  useEffect(() => { if (opened) for (const file of unread) void onLoad(file); }, [opened, unread.map(({ type, path }) => bufferKey(type, path)).join('\n')]);
 
   const toggle = (set: Set<string>, key: string) => {
     const next = new Set(set);
@@ -97,7 +105,9 @@ export function PublishModal({ opened, onClose, buffers, drafts, types, publishi
               <Text size="xs" c="dimmed">{[draft.author && `by ${draft.author}`, timeAgo(draft.updatedAt), draft.isNew && 'new file', draft.outdated && 'the published file changed since'].filter(Boolean).join(', ')}</Text>);
           })}
         </Stack>
+        {opened && <BundleReport items={items} onOpen={onOpen} onAdd={(file) => { const key = bufferKey(file.type, file.path); setIncluded((current) => new Set(current).add(key)); setExcluded((current) => { const next = new Set(current); next.delete(key); return next; }); }} />}
         <Group justify="flex-end">
+          <Button variant="subtle" mr="auto" onClick={onShowPublished}>Published changes</Button>
           <Button variant="subtle" onClick={onClose}>Cancel</Button>
           <Button leftSection={<IconUpload size={16} />} disabled={selected.length === 0} loading={publishing} onClick={() => void onPublish(selected)}>
             Publish {selected.length} file{selected.length === 1 ? '' : 's'}

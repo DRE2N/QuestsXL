@@ -74,6 +74,11 @@ public final class ContentCompiler {
             }
         }
 
+        // Patterns are only read through the recipes that they become.
+        List<CompiledContent> patterns = documents.stream().filter(document -> document.source().kind() == ContentKind.INCIDENT_PATTERNS).toList();
+        documents.removeAll(patterns);
+        WorldContentChecks.expandPatterns(documents, patterns, diagnostics);
+
         Map<String, Object> templates = new LinkedHashMap<>();
         for (CompiledContent document : documents) {
             for (LanguageException problem : NamedTemplates.validateDefinitions(QxlDocuments.raw(document.document(), "templates"))) {
@@ -145,6 +150,7 @@ public final class ContentCompiler {
             }
         }
 
+        documents.addAll(patterns);
         Map<String, SourceMarks> marks = new LinkedHashMap<>();
         for (CompiledContent document : documents) {
             if (diagnostics.stream().anyMatch(diagnostic -> diagnostic.line() == null
@@ -197,6 +203,7 @@ public final class ContentCompiler {
     public static ContentKind worldConfigKind(String filename) {
         return switch (filename.toLowerCase(Locale.ROOT)) {
             case "incidents.yml" -> ContentKind.INCIDENTS;
+            case "incidentpatterns.yml" -> ContentKind.INCIDENT_PATTERNS;
             case "eventchains.yml" -> ContentKind.EVENT_CHAINS;
             case "participationprofiles.yml" -> ContentKind.PARTICIPATION_PROFILES;
             default -> ContentKind.OTHER;

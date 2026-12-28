@@ -23,7 +23,7 @@ public class AddEventParticipationAction extends QBaseAction {
     QuestsXL plugin = QuestsXL.get();
 
     @QParamDoc(name = "id", description = "The ID of the event to participate in. Defaults to the top parent event if not specified.")
-    private String id = null;
+    String id = null;
     @QParamDoc(name = "amount", description = "The amount of participation to add", def="1")
     private int amount;
 

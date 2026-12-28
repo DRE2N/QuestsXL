@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Button, Group, NumberInput, Paper, Stack, Text, TextInput } from '@mantine/core';
+import { Button, Group, NumberInput, Paper, Select, Stack, Text, TextInput } from '@mantine/core';
 import { IconAlertTriangle, IconArrowDown, IconArrowUp, IconTrash } from '@tabler/icons-react';
 import type { AssetCatalog, Catalog, QxlDocument, QxlInteraction, QxlStage, Selection, VariableOption } from '../../api/types';
 import { variablesForQxlSelection } from '../../catalog/variables';
@@ -7,6 +7,8 @@ import type { Names } from '../../model/describe';
 import { paramLabel } from '../../model/labels';
 import { addChronicleOffer, asRecord, deleteInteraction, deleteStage, findEntry, moveStage, renameInteraction, renameRewardSlot, renameStage, rootFieldKind, rootFields } from '../../model/qxlDocument';
 import { selectionTrail } from '../../model/trail';
+import { BUDGET, BudgetEditor } from '../authoring/BudgetEditor';
+import { PayoutSummary } from '../authoring/PayoutView';
 import { CommitInput } from '../fields/CommitInput';
 import { ValueField } from '../fields/ValueField';
 import { IncidentSettings } from '../incidents/IncidentSettings';
@@ -25,6 +27,8 @@ const ROOT_HELP: Record<string, string> = {
 
 /** An incident has these in its own settings, or gets them from its places. */
 const INCIDENT_FIELDS = ['displayName', 'startLocation', 'range', 'canActivateRange', 'cooldown', 'autoStart'];
+
+const PURPOSES = [{ value: 'world', label: 'All players' }, { value: 'training', label: 'Training' }, { value: 'test', label: 'Tests of the team' }];
 
 type EditorProps = { disabled: boolean; assets: AssetCatalog; variables: VariableOption[]; onMutate: MutateDoc };
 
@@ -61,7 +65,7 @@ function RootEditor({ doc, catalog, disabled, assets, variables, onMutate }: Edi
   const isEvent = doc.type === 'events';
   const { incident } = doc;
   const fields = ['macros', 'globalObjectives', 'interactions'].includes(doc.type) ? []
-    : rootFields(doc.type, doc.metadata).filter((field) => field !== 'templates' && !(isEvent && ['variants', 'variables'].includes(field))
+    : rootFields(doc.type, doc.metadata).filter((field) => field !== 'templates' && !(isEvent && ['variants', 'variables', BUDGET, 'purpose'].includes(field))
       && !(incident && (INCIDENT_FIELDS.includes(field) || field === 'giveAllRewards' && doc.rewards.length === 0)));
   return (
     <>
@@ -70,6 +74,10 @@ function RootEditor({ doc, catalog, disabled, assets, variables, onMutate }: Edi
       {fields.map((field) => <ValueField key={field} name={field} label={doc.type === 'periodicQuests' ? field : paramLabel(field)} description={ROOT_HELP[field]} kind={rootFieldKind(field)}
         value={field === 'giveAllRewards' ? doc.metadata[field] ?? true : doc.metadata[field]} disabled={disabled} assets={assets} variables={variables}
         onChange={(value) => onMutate((draft) => { if (value === undefined) delete draft.metadata[field]; else draft.metadata[field] = value; })} />)}
+      {isEvent && !incident && <Select label="Made for" description="Training and tests never count for daily and weekly quests." allowDeselect={false} data={PURPOSES} value={String(doc.metadata.purpose ?? 'world').toLowerCase()} disabled={disabled}
+        onChange={(next) => onMutate((draft) => { if (!next || next === 'world') delete draft.metadata.purpose; else draft.metadata.purpose = next; })} />}
+      {isEvent && !incident?.recipe.regional && <BudgetEditor value={doc.metadata[BUDGET]} disabled={disabled} onChange={(value) => onMutate((draft) => { if (value === undefined) delete draft.metadata[BUDGET]; else draft.metadata[BUDGET] = value; })} />}
+      {isEvent && doc.metadata[BUDGET] == null && <PayoutSummary />}
       {isEvent && doc.rewards.length > 0 && <Stack gap={6}>
         <Text fw={600} size="sm">Reward tiers</Text>
         <Text size="xs" c="dimmed">Participation a player needs. What they get is in the graph.</Text>

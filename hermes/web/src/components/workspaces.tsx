@@ -33,6 +33,8 @@ import { HecateLooksWorkspace } from './hecate/HecateLooksWorkspace';
 import { HecateMasteriesWorkspace } from './hecate/HecateMasteriesWorkspace';
 import { HecateTraitlineWorkspace } from './hecate/HecateTraitlineWorkspace';
 import { HecateTrialsWorkspace } from './hecate/HecateTrialsWorkspace';
+import { ParticipationWorkspace } from './events/ParticipationWorkspace';
+import { PatternsWorkspace } from './patterns/PatternsWorkspace';
 import { EditorFrame } from './editor/EditorFrame';
 import { RawYamlEditor } from './fields/RawYamlEditor';
 import { HephaestusWorkspace } from './hephaestus/HephaestusWorkspace';
@@ -108,6 +110,8 @@ export const WORKSPACES: Record<string, ComponentType<WorkspaceProps>> = {
   hephaestusSilkDrops: HephaestusWorkspace,
   hephaestusUpgrades: HephaestusWorkspace,
   hephaestusVanillaRecipes: HephaestusWorkspace,
+  incidentPatterns: PatternsWorkspace,
+  participationProfiles: ParticipationWorkspace,
   spellbookEffects: SpellbookWorkspace,
   spellbookSpells: SpellbookWorkspace,
   spellbookTraits: SpellbookWorkspace,

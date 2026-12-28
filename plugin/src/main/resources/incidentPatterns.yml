@@ -1,0 +1,313 @@
+# Stories that authors only fill in. A recipe in incidents.yml names a pattern and one of its versions.
+# Never change a version that is in use: add the next number instead, and upgrade the recipes in Hermes.
+patterns:
+  restore_route:
+    displayName: Restore a route
+    description: The way marks of a road are broken. Players repair them, and the wagons pass again.
+    versions:
+      1:
+        changes: First version
+        parameters:
+          place:
+            type: choice
+            label: Where it happens
+            options:
+              region: On the roads of the living regions
+              route: On a road that you draw
+            default: region
+          route:
+            type: route
+            label: Road
+            when: {place: route}
+            required: true
+          contested:
+            type: boolean
+            label: Enemies hold the road
+            default: true
+          name:
+            type: translatable
+            label: Name
+            default: "en=The broken milestone; de=Der zerstörte Meilenstein"
+          reason:
+            type: translatable
+            label: Why it matters
+            help: On the contract boards. Says what the place suffers from.
+            when: {place: region}
+            default: "en=Without the way marks, wagons lose the road to {{region}}.; de=Ohne Wegzeichen finden die Wagen nicht mehr nach {{region}}."
+          thanks:
+            type: translatable
+            label: Who thanks the players, and how
+            default: "en=The waggoners thank you. The road is marked again.; de=Die Fuhrleute danken dir. Die Straße ist wieder markiert."
+          minThreat:
+            type: number
+            label: Lowest threat
+            help: 0 is calm, 3 is occupied.
+            when: {place: region}
+            min: 0
+            max: 3
+            default: 1
+          maxThreat:
+            type: number
+            label: Highest threat
+            when: {place: region}
+            min: 0
+            max: 3
+            default: 3
+          enemy:
+            type: mob
+            label: Enemies
+            when: {place: route, contested: true}
+            required: true
+            default: "{{enemy}}"
+          enemies:
+            type: number
+            label: Number of enemies
+            when: {place: route, contested: true}
+            min: 1
+            max: 12
+            suggested: 3
+            default: "{{few}}"
+          level:
+            type: number
+            label: Level
+            when: {place: route}
+            min: 1
+            max: 20
+            required: true
+            default: "{{level}}"
+          dilemma:
+            type: choice
+            label: Decision at the end
+            options:
+              none: None
+              goods: What happens to the goods that were left behind
+            default: none
+          keep:
+            type: translatable
+            label: First choice
+            when: {dilemma: goods}
+            default: "en=Leave the goods for their owners; de=Die Waren ihren Besitzern lassen"
+          kept:
+            type: translatable
+            label: What follows from the first choice
+            when: {dilemma: goods}
+            default: "en=The merchants will find everything as they left it.; de=Die Händler werden alles vorfinden, wie sie es verlassen haben."
+          share:
+            type: translatable
+            label: Second choice
+            when: {dilemma: goods}
+            default: "en=Set the goods out for everyone on the road; de=Die Waren für alle auf der Straße bereitstellen"
+          shared:
+            type: translatable
+            label: What follows from the second choice
+            when: {dilemma: goods}
+            default: "en=Nobody on this road goes hungry tonight.; de=Heute Nacht hungert niemand auf dieser Straße."
+          wagon:
+            type: boolean
+            label: A traveller tries the road afterwards
+            when: {place: route}
+            default: false
+          traveller:
+            type: mob
+            label: Traveller
+            when: {place: route, wagon: true}
+            required: true
+            default: "{{friend}}"
+          size:
+            type: choice
+            label: How big the task is
+            when: {place: route}
+            options:
+              small: Small
+              event: Event
+            default: small
+          herone:
+            type: number
+            label: Herone
+            help: What the whole task is worth.
+            when: {place: route}
+            min: 0
+            max: 5000
+            suggested: 60
+            default: 0
+          cooldown:
+            type: number
+            label: Seconds until it can happen again
+            when: {place: route}
+            min: 60
+            max: 3600
+            default: 1800
+        examples:
+          Contested road:
+            contested: true
+          Quiet road with a decision:
+            contested: false
+            minThreat: 0
+            maxThreat: 1
+            dilemma: goods
+          Drawn on the map:
+            place: route
+            enemy: bandit
+            level: 5
+            wagon: true
+            traveller: villager
+            route:
+              center: {world: Erethon, x: 100, y: 70, z: 100}
+              near: {world: Erethon, x: 92, y: 70, z: 100}
+              far: {world: Erethon, x: 118, y: 70, z: 102}
+              camp: {world: Erethon, x: 104, y: 70, z: 116}
+              end: {world: Erethon, x: 130, y: 70, z: 104}
+        recipe:
+          regional:
+            $when: {place: region}
+            task: repair
+            side: home
+            group: any
+            minThreat: "[[minThreat]]"
+            maxThreat: "[[maxThreat]]"
+            minutes: 6
+            weight: 10
+            reason: "[[reason]]"
+          automatic: {$when: {place: route}, $value: true}
+          activationRange: {$when: {place: route}, $value: 48}
+          durationSeconds: 600
+          cooldownSeconds: "[[cooldown]]"
+          slots:
+            center:
+              tags: [road]
+              at: {$when: {place: route}, $value: "[[route.center]]"}
+            near_mark:
+              tags: [spot]
+              minDistance: 5
+              within: 14
+              at: {$when: {place: route}, $value: "[[route.near]]"}
+            far_mark:
+              tags: [spot]
+              minDistance: 14
+              within: 30
+              at: {$when: {place: route}, $value: "[[route.far]]"}
+            camp:
+              tags: [spot]
+              minDistance: 12
+              within: 28
+              at: {$when: {place: route}, $value: "[[route.camp]]"}
+            end:
+              $when: {place: route}
+              tags: [spot]
+              at: "[[route.end]]"
+          event:
+            displayName: "[[name]]"
+            range: 64
+            timeoutSeconds: 570
+            creditHelpers: true
+            rewardBudget:
+              $when: {place: route}
+              size: "[[size]]"
+              level: "[[level]]"
+              herone: "[[herone]]"
+              shares: {"1": 100}
+            onFinish:
+              - key: thanks
+                type: message
+                message: "[[thanks]]"
+            onFail:
+              - key: lost
+                type: message
+                message: "en=The road stays unmarked.; de=Die Straße bleibt ohne Wegzeichen."
+            stages:
+              - id: 0
+                onStart:
+                  - $when: {contested: true}
+                    key: looters
+                    type: spawn_mob
+                    mob: "[[enemy]]"
+                    level: "[[level]]"
+                    amount: "[[enemies]]"
+                    location: {incidentSite: camp}
+                objectives:
+                  - key: near_done
+                    type: use_prop
+                    scenery: marker_broken
+                    location: {incidentSite: near_mark}
+                    holdTime: 6
+                    display: "en=Repair the first marker; de=Repariert das erste Wegzeichen"
+                    holdTitle: "en=Repairing; de=Wird repariert"
+                    onComplete:
+                      - key: restored
+                        type: place_scenery
+                        scenery: marker
+                        location: {incidentSite: near_mark}
+                  - key: far_done
+                    type: use_prop
+                    scenery: marker_broken
+                    location: {incidentSite: far_mark}
+                    holdTime: 6
+                    display: "en=Repair the second marker; de=Repariert das zweite Wegzeichen"
+                    holdTitle: "en=Repairing; de=Wird repariert"
+                    onComplete:
+                      - key: restored
+                        type: place_scenery
+                        scenery: marker
+                        location: {incidentSite: far_mark}
+                  - $when: {contested: true}
+                    key: looters_dead
+                    type: kill_mob
+                    display: "en=Drive off the looters; de=Vertreibt die Plünderer"
+                    mobs: ["[[enemy]]"]
+                    goal: "[[enemies]]"
+              - $when: {dilemma: goods}
+                id: 1
+                onStart:
+                  - key: goods
+                    type: place_scenery
+                    scenery: freight
+                    location: {incidentSite: camp}
+                objectives:
+                  - key: decide
+                    type: impossible
+                    display: "en=Decide together; de=Entscheidet gemeinsam"
+                  - key: keep
+                    type: use_prop
+                    optional: true
+                    scenery: supplies
+                    location: {incidentSite: center}
+                    holdTime: 3
+                    display: "[[keep]]"
+                    onComplete:
+                      - key: kept
+                        type: message
+                        message: "[[kept]]"
+                      - key: "on"
+                        type: stage
+                        stage: 2
+                  - key: share
+                    type: use_prop
+                    optional: true
+                    scenery: meeting_point
+                    location: {incidentSite: near_mark}
+                    holdTime: 3
+                    display: "[[share]]"
+                    onComplete:
+                      - key: shared
+                        type: message
+                        message: "[[shared]]"
+                      - key: "on"
+                        type: stage
+                        stage: 2
+              - $when: {wagon: true}
+                id: 2
+                objectives:
+                  - key: through
+                    type: escort_mob
+                    mob: "[[traveller]]"
+                    level: "[[level]]"
+                    location: {incidentSite: near_mark}
+                    destination: {incidentSite: end}
+                    display: "en=See the traveller safely down the road; de=Bringt die Reisenden sicher die Straße entlang"
+              - $when: {wagon: false}
+                id: 2
+                objectives:
+                  - key: done
+                    type: wait
+                    duration: 2
+                    display: "en=The road is marked again; de=Die Straße ist wieder markiert"

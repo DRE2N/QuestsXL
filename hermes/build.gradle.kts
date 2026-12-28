@@ -30,6 +30,7 @@ dependencies {
     testImplementation(project(":plugin"))
     testImplementation("org.junit.jupiter:junit-jupiter:5.11.4")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.4")
+    testRuntimeOnly("de.erethon.hecate:Hecate:1.3-SNAPSHOT") { isTransitive = false }
 }
 
 tasks {

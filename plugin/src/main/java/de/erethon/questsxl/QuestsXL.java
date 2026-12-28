@@ -351,6 +351,7 @@ public final class QuestsXL extends EPlugin {
 
         getServer().getPluginManager().registerEvents(playerListener, this);
         getServer().getPluginManager().registerEvents(new de.erethon.questsxl.listener.TutorialListener(this), this);
+        getServer().getPluginManager().registerEvents(new de.erethon.questsxl.listener.EventSupportListener(this), this);
         for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
             playerListener.injectPacketHandlers(onlinePlayer);
         }

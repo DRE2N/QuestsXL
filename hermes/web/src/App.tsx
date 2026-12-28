@@ -3,6 +3,9 @@ import { DocsPage } from './components/docs/DocsPage';
 import { PublicPage } from './components/docs/PublicPage';
 import { HelpPanel } from './components/docs/HelpPanel';
 import { PUBLIC_PAGES, cleanSlug, componentsOf, docsTree } from './model/docs';
+import { PublishedChanges, WaitingNotice } from './components/authoring/PublishedChanges';
+import type { WaitingReload } from './model/authoring';
+import { DraftProvider } from './components/authoring/draft';
 import { InGameProvider } from './components/ingame/InGame';
 import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import {
@@ -113,13 +116,14 @@ const EMPTY_ASSETS: AssetCatalog = { quests: [], events: [], items: [], blocks: 
 
 type ValidationResponse = { valid: boolean; errors: CheckMessage[]; warnings?: CheckMessage[]; usedBy?: UsedBy[] };
 /** Content that the server compiles as a whole, so that a check finds broken references and logic mistakes. */
-const COMPILED_TYPES = ['quests', 'events', 'interactions', 'macros', 'dialogues', 'respawns', 'explorables', 'explorationSets', 'globalObjectives', 'periodicQuests', 'incidents', 'worldPoints'];
-type BatchPublishFileResult = { type: string; path: string; success: boolean; errors: CheckMessage[]; conflict?: Conflict };
+const COMPILED_TYPES = ['quests', 'events', 'interactions', 'macros', 'dialogues', 'respawns', 'explorables', 'explorationSets', 'globalObjectives', 'periodicQuests', 'incidents', 'incidentPatterns', 'participationProfiles', 'worldPoints'];
+type BatchPublishFileResult = { type: string; path: string; success: boolean; errors: CheckMessage[]; conflict?: Conflict; /** Nothing is wrong with it, but with another file of the same change. */ held?: boolean };
 type BatchPublishResult = {
   success: boolean;
   files: BatchPublishFileResult[];
   reloads: Array<{ plugin: string; success: boolean; errors: CheckMessage[] }>;
   errors: CheckMessage[];
+  waiting?: WaitingReload;
 };
 
 const normalizedPath = (value: string) => value.replace(/\\/g, '/').replace(/^\.\//, '').replace(/^\/+|\/+$/g, '').toLowerCase();
@@ -192,6 +196,8 @@ export default function App() {
   const [usersOpen, setUsersOpen] = useState(false);
   const [publishOpen, setPublishOpen] = useState(false);
   const [publishing, setPublishing] = useState(false);
+  const [publishedOpen, setPublishedOpen] = useState(false);
+  const [waiting, setWaiting] = useState<WaitingReload>();
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewQueue, setReviewQueue] = useState<ReviewQueue | null>(null);
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
@@ -689,6 +695,16 @@ export default function App() {
     if (message.line) setSourceJump({ line: message.line, column: message.column });
   };
 
+  const openRecipe = doc.incident?.id ?? doc.patternRecipe;
+  const draftAccess = {
+    draft: view === 'content' && selectedPath ? { type: selectedType, path: selectedPath, yaml, recipe: openRecipe, patterns: changedBuffers.find(({ type }) => type === 'incidentPatterns')?.yaml } : null,
+    open: (type: string, path: string) => void openFile(type, path),
+    jump: (path: string) => {
+      void goToCheck({ title: '', message: '', path: openRecipe ? `recipes.${openRecipe}.event.${path}` : path });
+      if (!openRecipe && !stepAtPath(path, stepIds(doc), doc.type)) { setSelection({ kind: 'root' }); setAsideTab('edit'); }
+    }
+  };
+
   const validate = async () => {
     if (isDaedalus) {
       const result = await api<{ valid: boolean; errors: CheckMessage[] }>(`/api/files/daedalusModels/validate?path=${encodeURIComponent(selectedPath)}`, { method: 'POST', body: '' });
@@ -737,11 +753,9 @@ export default function App() {
       void reloadDaedalusModels();
       return;
     }
-    if (changedBuffers.length === 0 && drafts.length === 0) {
-      showToast('There are no changes to publish.');
-      return;
-    }
-    setPublishOpen(true);
+    // There is nothing to publish then, but maybe something to take back.
+    if (changedBuffers.length === 0 && drafts.length === 0) setPublishedOpen(true);
+    else setPublishOpen(true);
   };
 
   const submitForReview = async () => {
@@ -806,7 +820,7 @@ export default function App() {
           updated[key] = { ...(fresh && !fresh.draft ? { ...fresh, justPublished: true } : publishedBuffer(target, target.yaml)), messages: checks };
         } else if (file.conflict) {
           refused ??= { buffer: target, conflict: file.conflict, action: 'publish' };
-        } else {
+        } else if (!file.held) {
           updated[key] = { ...target, check: 'invalid', messages: checks };
         }
       }
@@ -824,7 +838,9 @@ export default function App() {
       const reloadProblems = result.reloads?.flatMap((reload) => reload.errors || []) ?? [];
       if (selected) setMessages(selected.messages);
       if (published > 0) showToast(`${published} file${published === 1 ? '' : 's'} published.`);
-      const failed = targets.length - published - (refused ? 1 : 0);
+      const held = (result.files || []).filter((file) => file.held).length;
+      const failed = targets.length - published - held - (refused ? 1 : 0);
+      if (held > 0) showToast(`Nothing went live. ${held} other ${held === 1 ? 'file waits' : 'files wait'} until ${failed + (refused ? 1 : 0) === 1 ? 'the problem is' : 'the problems are'} solved, so that everything changes together.`, 'error');
       if (failed > 0) {
         const first = targets.find((target) => updated[bufferKey(target.type, target.path)]?.check === 'invalid');
         showToast(`${failed} file${failed === 1 ? ' was' : 's were'} not published${first ? `: ${first.path} has errors` : ''}.`, 'error');
@@ -833,6 +849,7 @@ export default function App() {
       if (reloadProblems.length > 0) showToast(`The server reported a problem while loading: ${reloadProblems[0].message || reloadProblems[0].title}`, 'error');
       setPublishOpen(false);
       setConflict(refused);
+      if (result.waiting) setWaiting(result.waiting);
       void refreshDrafts();
       await loadGitStatus();
       await refreshItems(selectedType);
@@ -843,6 +860,23 @@ export default function App() {
     } finally {
       setPublishing(false);
     }
+  };
+
+  /** Files that are open show what is live again, unless somebody is editing them. */
+  const afterRestore = async (changes: Array<{ type: string; path: string }>, next?: WaitingReload) => {
+    if (next) setWaiting(next);
+    showToast('Taken back.');
+    for (const { type, path } of changes) {
+      const key = bufferKey(type, path), open = latest.current.buffers[key];
+      if (!open || isChanged(open)) continue;
+      const fresh = await readBuffer(type, path).catch(() => null);
+      setBuffers((current) => {
+        const updated = { ...current };
+        if (fresh) updated[key] = fresh; else delete updated[key];
+        return updated;
+      });
+    }
+    await refreshItems(selectedType);
   };
 
   const beginMove = (item: ContentItem) => {
@@ -1058,6 +1092,7 @@ export default function App() {
     <MantineProvider theme={theme} forceColorScheme="dark">
       <InGameProvider active={canEdit || isAuthor} canTeleport={canEdit} origin={view === 'content' && editableVisual ? doc.metadata.startLocation : undefined} notify={showToast}>
       <DocsProvider active canEdit={canEdit} index={index} topics={docsTopics} openPage={openDocs} openFile={(type, path) => void (path ? openFile(type, path) : openContentType(type))} openView={openPage} notify={showToast}>
+      <DraftProvider value={draftAccess}>
       <InsightsContext.Provider value={{ type: selectedType, path: selectedPath, open: openInsights }}>
       <AppShell
         header={{ height: { base: view === 'content' ? 100 : 54, md: 54 } }}
@@ -1111,7 +1146,7 @@ export default function App() {
             {isDaedalus && <input ref={daedalusUploadInput} hidden type="file" accept=".bbmodel" onChange={(event) => void uploadDaedalusModel(event.currentTarget.files?.[0] || null)} />}
           </Stack>
           <Divider />
-          {incidentsOpen ? <IncidentList yaml={yaml} chosen={doc.incident?.id ?? incident} search={search} messages={currentMessages} mark={currentBuffer && (isChanged(currentBuffer) || currentBuffer.draft) ? fileMarks.get(selectedPath) : undefined} disabled={!canEdit}
+          {incidentsOpen ? <IncidentList yaml={yaml} chosen={doc.incident?.id ?? doc.patternRecipe ?? incident} search={search} messages={currentMessages} mark={currentBuffer && (isChanged(currentBuffer) || currentBuffer.draft) ? fileMarks.get(selectedPath) : undefined} disabled={!canEdit}
             onChoose={openIncident} onYamlChange={updateCurrentYaml} onDiscard={() => void askDiscard({ type: selectedType, path: selectedPath })} />
           : <ContentList
             type={selectedType}
@@ -1147,6 +1182,11 @@ export default function App() {
             ? <Dashboard types={types} onOpenType={openContentType} drafts={drafts} index={index} onOpenFile={openFile} onOpenServer={() => openPage('server')} />
             : <div className="contentStage" aria-busy={contentLoading}>
                 {contentLoading && <div className={`contentLoading ${yaml ? 'quick' : ''}`} role="status" aria-label="Loading content"><Loader size="sm" /></div>}
+                {waiting && <WaitingNotice waiting={waiting} onChange={(next) => {
+                  setWaiting(next);
+                  const problem = next.groups.length === 0 ? next.last?.errors[0] : undefined;
+                  if (problem) showToast(`The server reported a problem while loading: ${problem.message || problem.title}`, 'error');
+                }} />}
                 {teammateDraft && currentBuffer && <div className="draftNotice" role="status">
                   <span>{teammateDraft.author || 'Somebody'} saved a draft of this file {timeAgo(teammateDraft.updatedAt)}.</span>
                   <Button size="compact-xs" variant="light" onClick={() => void openTeammateDraft()}>{isUnsaved(currentBuffer) ? 'Compare with mine' : 'Open it'}</Button>
@@ -1161,8 +1201,7 @@ export default function App() {
                   </Box>
                 )}
                 <VisualWorkspace selectedType={selectedType} selectedPath={selectedPath} selectedItem={selectedItem} yaml={yaml} baseYaml={baseYaml} catalog={graphCatalog} assets={graphAssets} disabled={!canEdit}
-                  graph={{ incident, onIncident: openIncident, doc, contentId, selection, issues, sourceJump, onSelect: (next) => { setSelection(next); setAsideTab('edit'); if (next.kind !== 'root') setMobilePane('inspector'); }, onMutate: mutateDoc, notify: showToast,
-                    changed: Boolean(currentBuffer && (isChanged(currentBuffer) || currentBuffer.isNew)), onPublish: async () => Boolean(currentBuffer) && publishBuffers([currentBuffer!]) }}
+                  graph={{ incident, onIncident: openIncident, doc, contentId, selection, issues, sourceJump, onSelect: (next) => { setSelection(next); setAsideTab('edit'); if (next.kind !== 'root') setMobilePane('inspector'); }, onMutate: mutateDoc, notify: showToast }}
                   contentAccess={{ load: loadSecondaryContent, update: updateSecondaryContent, create: canEdit ? (type, path, content) => putBuffer(newBuffer(type, path, content)) : undefined }} files={listedItems} onYamlChange={updateCurrentYaml} onRefreshItems={() => refreshItems(selectedType)} onOpenPath={(path) => openItem(selectedType, path)}
                   onChecks={(checks) => { setMessages(checks.length > 0 ? checks : [{ title: 'Operation completed', message: 'No validation messages were reported.', location: selectedPath, severity: 'info' }]); if (checks.length > 0) setAsideTab('problems'); }} />
               </div>}
@@ -1176,7 +1215,7 @@ export default function App() {
           <SidePanel tab={asideTab} onTab={setAsideTab} problems={currentMessages}
             edit={editableVisual && <IncidentFieldsProvider value={incidentFields}><EditPanel key={`${selectedPath} ${doc.incident?.id ?? ''}`} doc={doc} contentId={contentId} selection={selection} catalog={graphCatalog} names={names} issues={issues} disabled={!canEdit} assets={graphAssets} onMutate={mutateDoc} onSelect={setSelection} /></IncidentFieldsProvider>}
             checked={<ProblemList messages={currentMessages} checked={Boolean(currentBuffer?.check)} onNavigate={(message) => void goToCheck(message)} />}
-            connections={<ConnectionList doc={doc} catalog={catalog} names={names} usedBy={currentBuffer?.usedBy ?? []} path={`${selectedType}/${selectedPath}`} types={types} onOpenId={(type, id) => void openById(type, id)} onOpenPath={(type, path) => void openItem(type, path)} />} />
+            connections={<ConnectionList doc={doc} catalog={catalog} names={names} types={types} onOpenId={(type, id) => void openById(type, id)} />} />
         </AppShell.Aside>}
         <ShortcutHelp opened={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
         <ReviewQueueModal opened={reviewOpen} onClose={() => setReviewOpen(false)} canReview={canEdit} onChanged={(queue) => { setReviewQueue(queue); void refreshItems(selectedType); }} />
@@ -1198,7 +1237,9 @@ export default function App() {
           onDiscard={(file) => void askDiscard(file)}
           onLoad={(file) => loadSecondaryContent(file.type, file.path)}
           onPublish={publishFiles}
+          onShowPublished={() => { setPublishOpen(false); setPublishedOpen(true); }}
         />
+        <PublishedChanges opened={publishedOpen} canEdit={canEdit} onClose={() => setPublishedOpen(false)} onRestored={(changes, next) => void afterRestore(changes, next)} />
         <ConflictModal open={conflict} onClose={() => setConflict(null)} onKeepMine={() => void solveConflict(true)} onTakeTheirs={() => void solveConflict(false)} />
         <DiscardModal buffer={discardTarget} onClose={() => setDiscardTarget(null)} onDiscard={(buffer) => void discardChanges(buffer)}
           onBackToDraft={(buffer) => { putBuffer(editBuffer(buffer, buffer.draft!.yaml)); setDiscardTarget(null); setSelection({ kind: 'root' }); }} />
@@ -1265,6 +1306,7 @@ export default function App() {
         )}
       </AppShell>
       </InsightsContext.Provider>
+      </DraftProvider>
       </DocsProvider>
       </InGameProvider>
     </MantineProvider>

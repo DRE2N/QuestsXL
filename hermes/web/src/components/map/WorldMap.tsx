@@ -6,11 +6,13 @@ const MAX_SCALE = 40;
 
 export type MapPoint = { x: number; z: number };
 export type MapMarker = MapPoint & { key: string; label: string; className: string; content?: ReactNode; radius?: number; movable?: boolean };
+/** Connects points. One that belongs to a marker follows it while it is dragged. */
+export type MapLine = { points: Array<MapPoint & { key?: string }>; className: string };
 type View = MapPoint & { scale: number };
 type Drag = { startX: number; startY: number; view: View; marker?: MapMarker; moved: boolean };
 
 /** The world from above with a pixel for each block. Drag to move, scroll to zoom. */
-export function WorldMap({ world, focus, top, version, markers, onMarker, onMove, onPoint, children }: {
+export function WorldMap({ world, focus, top, version, markers, lines = [], onMarker, onMove, onPoint, children }: {
   world: string;
   /** What to show at first. A new object moves the map there. */
   focus: MapPoint & { radius: number };
@@ -18,6 +20,7 @@ export function WorldMap({ world, focus, top, version, markers, onMarker, onMove
   top?: number;
   version: number;
   markers: MapMarker[];
+  lines?: MapLine[];
   onMarker: (key: string) => void;
   onMove: (key: string, to: MapPoint) => void;
   onPoint: (point: MapPoint) => void;
@@ -117,6 +120,12 @@ export function WorldMap({ world, focus, top, version, markers, onMarker, onMove
         const left = Math.round(from.left), start = Math.round(from.top);
         return <Tile key={`${tile.x} ${tile.z} ${query}`} src={`/api/world/tile?${query}&x=${tile.x}&z=${tile.z}`} left={left} top={start} width={Math.round(to.left) - left} height={Math.round(to.top) - start} />;
       })}
+      {view && lines.length > 0 && <svg className="mapLines" width={size.width} height={size.height} aria-hidden>
+        {lines.map((line, index) => <polyline key={index} className={line.className} points={line.points.map((point) => {
+          const at = screen(point.key && moving?.key === point.key ? { x: moving.x + .5, z: moving.z + .5 } : { x: point.x + .5, z: point.z + .5 });
+          return `${at.left},${at.top}`;
+        }).join(' ')} />)}
+      </svg>}
       {view && markers.map((marker) => {
         const at = moving?.key === marker.key ? moving : marker;
         const position = screen({ x: at.x + .5, z: at.z + .5 });

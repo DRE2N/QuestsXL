@@ -25,6 +25,7 @@ record IncidentCatalog(Map<String, IncidentRecipe> recipes, Map<String, Set<Stri
             return EMPTY;
         }
 
+        IncidentPatterns patterns = IncidentPatterns.load(new File(file.getParentFile(), IncidentPatterns.FILE));
         YamlConfiguration yaml = new YamlConfiguration();
         try {
             yaml.load(file);
@@ -32,11 +33,15 @@ record IncidentCatalog(Map<String, IncidentRecipe> recipes, Map<String, Set<Stri
             return new IncidentCatalog(Map.of(), Map.of(), List.of(), List.of(exception.getMessage()));
         }
 
-        return read(yaml);
+        return read(yaml, patterns);
     }
 
     static IncidentCatalog read(YamlConfiguration yaml) {
-        List<String> errors = new ArrayList<>();
+        return read(yaml, IncidentPatterns.NONE);
+    }
+
+    static IncidentCatalog read(YamlConfiguration yaml, IncidentPatterns patterns) {
+        List<String> errors = new ArrayList<>(patterns.errors());
         Map<String, IncidentRecipe> recipes = new LinkedHashMap<>();
         ConfigurationSection definitions = yaml.getConfigurationSection("recipes");
         if (definitions != null) {
@@ -46,7 +51,7 @@ record IncidentCatalog(Map<String, IncidentRecipe> recipes, Map<String, Set<Stri
                     if (definition == null) {
                         throw new IllegalArgumentException("Expected a recipe mapping.");
                     }
-                    recipes.put(id, IncidentRecipe.read(id, definition));
+                    recipes.put(id, IncidentRecipe.read(id, patterns.resolve(definition)));
                 } catch (IllegalArgumentException exception) {
                     errors.add("Recipe " + id + " — " + exception.getMessage());
                 }

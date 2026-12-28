@@ -13,6 +13,7 @@ import de.erethon.hecate.web.WebAccountService;
 import de.erethon.papyrus.telemetry.Telemetry;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.livingworld.incident.IncidentManager;
+import de.erethon.questsxl.livingworld.incident.IncidentDrafts;
 import de.erethon.questsxl.location.NamedLocation;
 import de.erethon.questsxl.location.NamedLocationEntry;
 import de.erethon.questsxl.location.NamedLocationRegistry;
@@ -41,6 +42,7 @@ import java.util.Base64;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Objects;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -59,6 +61,8 @@ public class HermesWebServer {
     private final QxlAssetCatalogService assetCatalogService;
     private final BalanceSchemaService balanceSchemaService;
     private final HermesBalanceService balanceService;
+    private IncidentPlaces incidentPlaces;
+    private Rehearsals rehearsals;
     private final EventTelemetryService telemetryService = new EventTelemetryService();
     private final BalanceSnapshotPager balanceSnapshotPager;
     private final Path staticRoot;
@@ -323,7 +327,7 @@ public class HermesWebServer {
                     try {
                         var manager = QuestsXL.get().getEventManager();
                         var event = manager == null ? null : manager.getByID(id);
-                        future.complete(event == null ? null : event.inspectRun());
+                        future.complete(event != null ? event.inspectRun() : manager == null || manager.getIncidentManager() == null ? null : manager.getIncidentManager().finished(id));
                     } catch (RuntimeException exception) {
                         future.completeExceptionally(exception);
                     }
@@ -390,11 +394,14 @@ public class HermesWebServer {
             requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
                 JsonObject body = readJson(exchange);
                 List<Map<String, String>> items = batchItems(body);
-                Map<String, Object> result = contentService.publishBatch(items).join();
-                // Some files of a batch can go live although others fail.
-                announce(user, items.stream().map(item -> item.get("path")).toList());
+                Map<String, Object> result = contentService.publishBundle(name(user), items).join();
+                if (result.containsKey("bundle")) announce(user, items.stream().map(item -> item.get("path")).toList());
                 sendJson(exchange, 200, result);
             }));
+            return;
+        }
+        if (path.startsWith("/api/authoring/")) {
+            handleAuthoringApi(exchange, path.substring("/api/authoring/".length()));
             return;
         }
         if (path.startsWith("/api/review")) {
@@ -912,7 +919,137 @@ public class HermesWebServer {
 
     /** Lets the collection of balancing data know that content may have changed. It compares the files itself. */
     private static void announce(HermesWebUser user, List<String> paths) {
-        Telemetry.contentPublished(user.playerName() == null ? "Hermes" : user.playerName(), paths);
+        Telemetry.contentPublished(name(user), paths);
+    }
+
+    private static String name(HermesWebUser user) {
+        return user.playerName() == null ? "Hermes" : user.playerName();
+    }
+
+    /** What a draft would be like for players, and what publishing it means. */
+    private void handleAuthoringApi(HttpExchange exchange, String action) throws IOException {
+        switch (action) {
+            case "journeys" -> readDraft(exchange, (user, body) -> {
+                int players = players(body);
+                return draft(body, players).journeys(players);
+            });
+            case "receipt" -> readDraft(exchange, (user, body) -> {
+                int players = players(body);
+                return PayoutReceipt.of(draft(body, players), level(body), players, new LivePrices());
+            });
+            case "matches" -> readDraft(exchange, (user, body) -> contentService.eventMatches(HermesContentType.byId(requiredString(body, "type")), requiredString(body, "path"), stringValue(body, "yaml")));
+            case "uses" -> readDraft(exchange, (user, body) -> contentService.usesOf(HermesContentType.byId(requiredString(body, "type")), requiredString(body, "path"), stringValue(body, "yaml")));
+            case "check" -> readDraft(exchange, (user, body) -> contentService.checkBundle(batchItems(body)));
+            case "places" -> readDraft(exchange, (user, body) -> places().preview(IncidentDrafts.read(stringValue(body, "yaml"), patterns(body)), requiredString(body, "recipe"),
+                    seed(body), Math.clamp(Objects.requireNonNullElse(optionalInt(body, "count"), 12), 1, 40)));
+            case "routes" -> readDraft(exchange, (user, body) -> {
+                int x = (int) Math.floor(requiredDouble(body, "x")), z = (int) Math.floor(requiredDouble(body, "z"));
+                return new RouteFinder(plugin.getWorldMap().grounds(requiredString(body, "world"), x, z, RouteFinder.RADIUS)).suggest(x, z);
+            });
+            case "route-check" -> readDraft(exchange, (user, body) -> {
+                Map<String, RouteFinder.Point> route = new LinkedHashMap<>();
+                for (var place : body.getAsJsonObject("route").entrySet()) {
+                    JsonObject point = place.getValue().getAsJsonObject();
+                    route.put(place.getKey(), new RouteFinder.Point((int) Math.floor(requiredDouble(point, "x")), (int) Math.floor(requiredDouble(point, "y")), (int) Math.floor(requiredDouble(point, "z"))));
+                }
+                if (!route.containsKey("center")) throw new IllegalArgumentException("Missing center");
+                RouteFinder.Point center = route.get("center");
+                int radius = route.values().stream().mapToInt(point -> Math.max(Math.abs(point.x() - center.x()), Math.abs(point.z() - center.z()))).max().orElse(0);
+                if (radius > 160) throw new IllegalArgumentException("The parts of the road are too far apart.");
+                return new RouteFinder(plugin.getWorldMap().grounds(requiredString(body, "world"), center.x(), center.z(), radius + 1)).check(route);
+            });
+            case "patterns" -> readDraft(exchange, (user, body) -> {
+                var patterns = new PatternTools(patterns(body)).patterns();
+                return Map.of("patterns", patterns.patterns(), "errors", patterns.errors());
+            });
+            case "pattern-expand" -> readDraft(exchange, (user, body) -> new PatternTools(patterns(body)).expand(stringValue(body, "use")));
+            case "pattern-compare" -> readDraft(exchange, (user, body) -> {
+                Map<String, String> uses = new LinkedHashMap<>();
+                body.getAsJsonObject("uses").entrySet().forEach(entry -> uses.put(entry.getKey(), entry.getValue().getAsString()));
+                Integer version = optionalInt(body, "version");
+                if (version == null) throw new IllegalArgumentException("Missing version");
+                return new PatternTools(patterns(body)).compare(uses, version);
+            });
+            case "pattern-replay" -> readDraft(exchange, (user, body) -> {
+                Integer from = optionalInt(body, "from"), to = optionalInt(body, "to");
+                if (from == null || to == null) throw new IllegalArgumentException("Missing version");
+                return new PatternTools(patterns(body)).replay(requiredString(body, "pattern"), from, to, context(body));
+            });
+            case "rehearsal" -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
+                if (exchange.getRequestMethod().equalsIgnoreCase("DELETE")) {
+                    rehearsals().stop(user);
+                    sendJson(exchange, 200, Map.of("success", true));
+                    return;
+                }
+                requireMethod(exchange, "POST", () -> {
+                    JsonObject body = readJson(exchange);
+                    sendJson(exchange, 200, rehearsals().start(user, new Rehearsals.Request(HermesContentType.byId(requiredString(body, "type")), requiredString(body, "path"),
+                            stringValue(body, "yaml"), optionalString(body, "recipe"), players(body), level(body), optionalInt(body, "stage"), seed(body), optionalString(body, "center")), context(body)));
+                });
+            });
+            case "bundles" -> requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.VIEWER, user -> sendJson(exchange, 200, contentService.publishedBundles().stream().map(bundle -> Map.of(
+                    "id", bundle.id(), "author", bundle.author(), "at", bundle.at(), "restored", bundle.restored(),
+                    "changes", bundle.changes().stream().map(change -> Map.of("type", change.type(), "path", change.path(), "kind", change.before() == null ? "new" : change.after() == null ? "removed" : "changed")).toList())).toList())));
+            case "bundles/restore" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
+                Map<String, Object> result = contentService.restoreBundle(requiredString(readJson(exchange), "id"), name(user)).join();
+                if (result.containsKey("bundle")) announce(user, List.of("bundle " + result.get("bundle")));
+                sendJson(exchange, 200, result);
+            }));
+            case "reload" -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
+                if (exchange.getRequestMethod().equalsIgnoreCase("POST")) contentService.reloadNow();
+                sendJson(exchange, 200, contentService.waitingReload());
+            });
+            default -> sendJson(exchange, 404, Map.of("error", "Not found"));
+        }
+    }
+
+    private interface DraftQuestion {
+        Object answer(HermesWebUser user, JsonObject body) throws IOException;
+    }
+
+    private void readDraft(HttpExchange exchange, DraftQuestion question) throws IOException {
+        requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.VIEWER, user -> sendJson(exchange, 200, question.answer(user, readJson(exchange)))));
+    }
+
+    private EventDraft draft(JsonObject body, int players) throws IOException {
+        return EventDraft.read(HermesContentType.byId(requiredString(body, "type")), requiredString(body, "path"), stringValue(body, "yaml"), optionalString(body, "recipe"), level(body), players, context(body));
+    }
+
+    private EventDraft.Context context(JsonObject body) throws IOException {
+        return EventDraft.live(patterns(body), LivePrices::enemies);
+    }
+
+    /** The patterns from the editor if they are changed there, the published ones otherwise. */
+    private String patterns(JsonObject body) throws IOException {
+        String draft = presentString(body, "patterns");
+        return draft == null ? contentService.patterns() : draft;
+    }
+
+    private static int players(JsonObject body) {
+        return Math.clamp(Objects.requireNonNullElse(optionalInt(body, "players"), 3), 1, 40);
+    }
+
+    private static int level(JsonObject body) {
+        return Math.clamp(Objects.requireNonNullElse(optionalInt(body, "level"), 5), 1, 100);
+    }
+
+    private static long seed(JsonObject body) {
+        String seed = optionalString(body, "seed");
+        try {
+            return seed.isBlank() ? 1 : Long.parseLong(seed);
+        } catch (NumberFormatException exception) {
+            throw new IllegalArgumentException("The seed must be a whole number.");
+        }
+    }
+
+    private synchronized IncidentPlaces places() {
+        if (incidentPlaces == null) incidentPlaces = new IncidentPlaces(plugin.getInGameLink(), plugin.getWorldMap());
+        return incidentPlaces;
+    }
+
+    private synchronized Rehearsals rehearsals() {
+        if (rehearsals == null) rehearsals = new Rehearsals(plugin.getInGameLink(), places());
+        return rehearsals;
     }
 
     private void handleReviewApi(HttpExchange exchange, String relative) throws IOException {

@@ -186,7 +186,11 @@ final class InGameLink implements Listener {
         return event;
     }
 
-    private static Player player(HermesWebUser user) {
+    Hermes plugin() {
+        return plugin;
+    }
+
+    static Player player(HermesWebUser user) {
         Player player = Bukkit.getPlayer(user.playerId());
         if (player == null) throw new IllegalArgumentException("Join the server as " + user.playerName() + " to use this.");
         return player;

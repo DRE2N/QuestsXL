@@ -42,6 +42,11 @@ public abstract class QBaseAction implements QAction {
             if (this instanceof VariableProvider provider) {
                 ExecutionContext.publishVariables(provider.provideVariables(quester));
             }
+            if (findTopParent() instanceof QEvent event && event.isPlaytest() && !PlaytestActions.isHarmless(this, event)) {
+                event.getTrace().add("withheld", PlaytestActions.name(this) + (quester instanceof QPlayer player ? " for " + player.getName() : ""));
+                onFinish(quester);
+                return;
+            }
             playInternal(quester);
         } finally {
             ExecutionContext.pop();

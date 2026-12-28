@@ -104,6 +104,25 @@ final class WorldMap {
         });
     }
 
+    /** Heights of a square, so that every chunk is only read once. Water has none. */
+    java.util.function.BiFunction<Integer, Integer, Integer> grounds(String worldName, int x, int z, int radius) {
+        World world = world(worldName);
+        java.util.Map<Long, CompletableFuture<ChunkSnapshot>> chunks = new java.util.HashMap<>();
+        for (int cx = x - radius >> 4; cx <= x + radius >> 4; cx++) {
+            for (int cz = z - radius >> 4; cz <= z + radius >> 4; cz++) chunks.put(org.bukkit.Chunk.getChunkKey(cx, cz), snapshot(world, cx, cz));
+        }
+        CompletableFuture.allOf(chunks.values().toArray(CompletableFuture[]::new)).join();
+        return (px, pz) -> {
+            CompletableFuture<ChunkSnapshot> found = chunks.get(org.bukkit.Chunk.getChunkKey(px >> 4, pz >> 4));
+            ChunkSnapshot chunk = found == null ? null : found.join();
+            if (chunk == null) return null;
+            int y = surface(chunk, px & 15, pz & 15, world.getMaxHeight() - 1, world.getMinHeight());
+            // A road goes below the trees.
+            while (y >= world.getMinHeight() && isTree(chunk.getBlockType(px & 15, y, pz & 15))) y = surface(chunk, px & 15, pz & 15, y - 1, world.getMinHeight());
+            return y < world.getMinHeight() || chunk.getBlockType(px & 15, y, pz & 15) == Material.WATER ? null : y + 1;
+        };
+    }
+
     static World world(String name) {
         World world = Bukkit.getWorld(name);
         if (world == null) throw new IllegalArgumentException("The world " + name + " is not loaded.");
@@ -171,6 +190,10 @@ final class WorldMap {
         int color = muted(color(type));
         if (depth > 0) color = mix(color, WATER, Math.min(.85, .45 + depth * .06));
         return north == Integer.MIN_VALUE ? color : shade(color, Math.clamp(1 + (y - north) * .09, .72, 1.22));
+    }
+
+    private static boolean isTree(Material type) {
+        return type.name().endsWith("_LEAVES") || type.name().endsWith("_LOG") || type.name().endsWith("_WOOD");
     }
 
     static boolean isSeenThrough(Material type) {

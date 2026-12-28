@@ -4,6 +4,7 @@ import { IconArrowDown, IconArrowUp, IconCopy, IconTrash } from '@tabler/icons-r
 import type { AssetCatalog, Catalog, ComponentParam, QxlEntry, VariableOption } from '../../api/types';
 import { asRecord, catalogFor, changeEntryType, deleteEntry, duplicateEntry, findEntry, findEntryParent, mergeParams, moveEntry } from '../../model/qxlDocument';
 import { componentChoices, componentLabel, paramLabel } from '../../model/labels';
+import { EVENT_CHOICE_PARAMS, EventChoice } from '../authoring/EventChoice';
 import { CommitInput } from '../fields/CommitInput';
 import { StructuredValueField } from '../fields/StructuredValueField';
 import { ValueField } from '../fields/ValueField';
@@ -34,7 +35,8 @@ export function EntryEditor({ entry, docType, catalog, assets, variables, templa
   onMutate: MutateDoc;
 }) {
   const catalogEntry = catalogFor(catalog, entry.category).find((item) => item.id === entry.type);
-  const params = mergeParams(entry, catalogEntry).filter((param) => !param.slotCategory && !(entry.type === 'use_template' && ['template', 'arguments'].includes(param.name)));
+  const choosesEvents = entry.category === 'objective' && entry.type === 'complete_event';
+  const params = mergeParams(entry, catalogEntry).filter((param) => !param.slotCategory && !(choosesEvents && EVENT_CHOICE_PARAMS.includes(param.name)) && !(entry.type === 'use_template' && ['template', 'arguments'].includes(param.name)));
   // Decided once, so that a field doesn't jump away while it is being cleared.
   const [prominent] = useState(() => new Set(params.filter((param) => param.required || isSet(entry, param) || PROMINENT_PARAMS[entry.type]?.includes(param.name)).map((param) => param.name)));
   const change = (mutator: (target: QxlEntry) => void) => onMutate((draft) => { const target = findEntry(draft, entry.id)?.entry; if (target) mutator(target); });
@@ -67,6 +69,9 @@ export function EntryEditor({ entry, docType, catalog, assets, variables, templa
         <TemplateArguments definitions={templates} name={String(entry.params.template ?? '')} value={entry.params.arguments} forwardParameters={templateParameters}
           assets={assets} disabled={disabled} onChange={(value) => change((target) => { target.params.arguments = value; })} />
       </>}
+      {choosesEvents && <EventChoice entry={entry} assets={assets} disabled={disabled} onChange={(next) => change((target) => {
+        for (const [name, value] of Object.entries(next)) if (value === undefined) delete target.params[name]; else target.params[name] = value;
+      })} />}
       {main.map(field)}
       <MoreSettings count={more.length}>
         {more.map(field)}

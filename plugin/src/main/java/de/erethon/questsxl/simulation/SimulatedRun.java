@@ -31,6 +31,13 @@ public record SimulatedRun(Scenario scenario, Outcome outcome, double seconds, S
     /** @param reason why nobody can work on it, empty if somebody could */
     public record Waiting(String path, int progress, int goal, String reason) {}
 
-    /** @param tiers the reward tiers this player was given */
-    public record Participant(String name, int participation, List<Integer> tiers) {}
+    /** @param level 0 if only the game knows it
+     *  @param certain whether the script itself decides how many there are */
+    public record Kill(String mob, int level, int count, boolean certain) {}
+
+    /**
+     * @param tiers the reward tiers this player was given
+     * @param kills the mobs this player helped to kill
+     */
+    public record Participant(String name, Scenario.Guest guest, int participation, List<Integer> tiers, List<Kill> kills) {}
 }

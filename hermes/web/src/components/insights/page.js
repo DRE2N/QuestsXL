@@ -82,6 +82,21 @@ const markup = `<nav aria-label="Views"><a href="#overview">Overview</a><a href=
     <details><summary>All values</summary><div id="events-all" class="table wide"></div></details>
   </section>
 
+  <section data-view="event" hidden>
+    <a class="back" href="#events">All events</a>
+    <h2 id="event-name" tabindex="-1"></h2>
+    <p id="event-stats" class="basis"></p>
+    <div id="event-body">
+      <div id="event-way" class="table"></div>
+      <div class="part"><h3>What they did</h3><div id="event-roles" class="table"></div><p class="key">The reward is the middle one, with the range of most players</p></div>
+      <div class="part"><h3>Where players leave</h3><div id="event-stages" class="table"></div></div>
+      <div class="part"><h3>In the 15 minutes afterwards</h3><div id="event-after" class="table"></div></div>
+      <div class="part"><h3>By version</h3><div id="event-versions" class="table"></div><p class="key">Last 60 days, all versions</p></div>
+      <div class="part"><h3>Similar events</h3><div id="event-comparable" class="table"></div><p class="key">With players of about the same level and a crowd of about the same size</p></div>
+      <div class="part"><h3>Last runs</h3><div id="event-runs"></div></div>
+    </div>
+  </section>
+
   <section data-view="economy" hidden>
     <h2 tabindex="-1">Economy</h2>
     <p id="economy-stats" class="lead"></p>
@@ -195,6 +210,7 @@ export function showInsights(root, {findFile, findChangedFile, openFile}) {
   const skillLink = name => withEdit(link('skill', name, readable(name)), 'skills', name)
   const enemyLink = name => withEdit(link('enemy', name, readable(name)), 'enemies', name)
   const questLink = name => withEdit(link('quest', name, readable(name)), 'quests', name)
+  const eventLink = name => withEdit(link('event', name, readable(name)), 'events', name)
   /** A link with a pencil to a file in the editor, or only the text if there is no such file. */
   const fileLink = (kind, name, text = readable(name)) => editLink(findFile(kind, name), text)
   /** Something with details of its own, and a pencil next to it that leads to its file. */
@@ -341,7 +357,7 @@ export function showInsights(root, {findFile, findChangedFile, openFile}) {
   function overview(data) {
     const target = $('findings'), found = findings(data), {characters, hours, fights, deaths} = data.summary
     target.replaceChildren()
-    const kinds = {skill:'skills', enemy:'enemies', quest:'quests'}
+    const kinds = {skill:'skills', enemy:'enemies', quest:'quests', event:'events'}
     for (const {href, title, why, values, file} of found) {
       const item = element('li', null, target), row = element('a', null, item, {href}), words = element('span', null, row)
       const [kind, name] = file || [kinds[href.slice(1, href.indexOf('='))], decodeURIComponent(href.slice(href.indexOf('=') + 1))]
@@ -651,12 +667,64 @@ export function showInsights(root, {findFile, findChangedFile, openFile}) {
   }
 
   function events({events:rows}) {
-    const known = rows.filter(row => row.runs >= enoughRuns), normal = value => usual(known.map(value)), weak = row => row.runs < enoughRuns, name = ['Event', row => readable(row.event), row => fileLink('events', row.event)]
+    const known = rows.filter(row => row.runs >= enoughRuns), normal = value => usual(known.map(value)), weak = row => row.runs < enoughRuns, name = ['Event', row => readable(row.event), row => eventLink(row.event)]
     $('events-key').hidden = known.length < 3
     table($('events'), rows, [name, ['Runs', row => row.runs], measure('Completed', rows, finished, row => percent(finished(row)), {normal:normal(finished), most:1}),
       measure('Joined', rows, joined, row => row.present ? percent(joined(row)) : '–', {normal:normal(joined), most:1, has:row => row.present > 0})], {weak, limit:15, things:'events'})
     table($('events-all'), rows, [name, ['Runs', row => row.runs], ['Completed', row => row.completed], ['Failed', row => row.failed], ['Other end', row => row.runs - row.completed - row.failed], ['Without players', row => row.ignored],
       ['Players nearby', row => row.present, row => number(row.present, 1)], ['Players joined', row => row.participants, row => number(row.participants, 1)], ['Median time', row => row.seconds ?? -1, row => duration(row.seconds)], ['Main stop', row => row.stage ?? -1, stageOf]], {weak})
+  }
+
+  /** A part next to what it is a part of, because 50% of two players says nothing. */
+  const partOf = (part, all) => all ? `${percent(part / all)} (${number(part)} of ${number(all)})` : '–'
+  const roles = {FIGHTER:'Fighting', SUPPORT:'Healing and helping', TASKS:'Tasks', NONE:'Did not take part'}
+  const outcomes = {COMPLETED:'Completed', FAILED:'Failed'}
+  const activities = {IDLE:'Stood around'}
+  function nextThing(next) {
+    const [, kind, name] = next.match(/^(?:([A-Z]+):)?(.*)$/)
+    return kind === 'EVENT' ? eventLink(name) : kind === 'QUEST' ? questLink(name) : kind === 'ACTIVITY' ? activities[name] || label(name) : 'Left the server'
+  }
+
+  function event({event:{summary:[all], roles:did, stages, after, versions:changes, comparable, runs}}, name) {
+    heading('event-name', 'events', name)
+    $('event-body').hidden = !all.runs
+    $('event-stats').textContent = all.runs ? facts(count(all.runs, 'run'), count(all.characters, 'character'), `${number(all.completed)} completed`, `${number(all.failed)} failed`, all.interrupted && `${number(all.interrupted)} ended otherwise`,
+      all.seconds !== null && `usually ${duration(all.seconds)}`, all.team && !form.marked.checked && `${count(all.team, 'team member')} hidden`) : 'No data'
+    if (!all.runs) return
+    // Runs from before visits were recorded would look like nobody had come.
+    const way = [['Runs with players', all.runs - all.ignored, all.runs, 'runs'], ['Took part after arriving', all.helped, all.arrivals, 'arrivals'], ['Got a reward', all.paid, all.helped, 'who took part'], ['Took part again later', all.returned, all.helpers, 'characters']]
+    const few = ([, , of, what]) => of < (what === 'characters' ? enoughCharacters : enoughRuns)
+    table($('event-way'), way, [['', row => -way.indexOf(row), row => row[0]], measure('Share', way, row => row[2] ? row[1] / row[2] : 0, row => row[2] ? percent(row[1] / row[2]) : '–', {most:1, has:row => row[2] > 0}), ['Basis', row => row[2], row => `${number(row[1])} of ${number(row[2])} ${row[3]}`]], {weak:few, sorted:0})
+    const visits = sum(did, row => row.visits), thin = row => row.visits < enoughRuns
+    table($('event-roles'), did, [['Part', row => roles[row.role], row => roles[row.role]], measure('Players', did, row => row.visits, row => partOf(row.visits, visits), {most:visits}), ['Stayed to the end', row => row.stayed / row.visits, row => partOf(row.stayed, row.visits)],
+      ['Rewarded', row => row.paid / row.visits, row => partOf(row.paid, row.visits)], ['Usual XP', row => row.experience ?? -1, row => row.experience === null ? '–' : number(row.experience)],
+      ['Usual Herone', row => row.herone ?? -1, row => row.herone === null ? '–' : row.low === row.high ? number(row.herone) : `${number(row.herone)} (${number(row.low)}–${number(row.high)})`]], {weak:thin})
+    table($('event-stages'), stages.filter(row => row.stage !== null), [['Stage', row => -row.stage, row => String(row.stage + 1)], ['Players there', row => row.there], ['Arrived in it', row => row.arrived], measure('Left in it', stages, row => row.there ? row.gone / row.there : 0, row => partOf(row.gone, row.there), {most:1, has:row => row.there > 0}),
+      ['Of them had helped', row => row.helpers], ['Runs that ended here', row => row.ended]], {weak:row => row.there < enoughRuns, sorted:0})
+    const left = sum(after, row => row.amount)
+    table($('event-after'), after, [['Next', row => readable(row.next), row => nextThing(row.next)], measure('Players', after, row => row.amount, row => partOf(row.amount, left), {most:left})])
+    const share = (title, part, of) => [title, row => row[of] ? row[part] / row[of] : -1, row => partOf(row[part], row[of])]
+    table($('event-versions'), changes, [['Version', row => new Date(row.time ?? 0).getTime(), row => row.version === null ? 'Before the first known change' : Object.assign(link('change', String(row.version), `${row.version}, ${day(row.time)}`), {title:row.author || ''})], ['Runs', row => row.runs],
+      share('Completed', 'completed', 'runs'), share('Took part', 'helped', 'arrivals'), share('Left early', 'gone', 'arrivals'), ['Usual time', row => row.seconds ?? -1, row => duration(row.seconds)]], {weak:row => row.runs < enoughRuns, sorted:0})
+    const similar = [...(all.arrivals ? [{event:name, own:true, runs:all.runs, completed:all.completed / all.runs, arrivals:all.arrivals, helped:all.helped, gone:sum(did, row => row.visits - row.stayed)}] : []), ...comparable]
+    if (comparable.length) table($('event-comparable'), similar, [['Event', row => readable(row.event), row => row.own ? 'This event' : eventLink(row.event)], ['Runs', row => row.runs], ['Completed', row => row.completed, row => percent(row.completed)], share('Took part', 'helped', 'arrivals'), share('Left early', 'gone', 'arrivals')], {weak:row => row.runs < enoughRuns, sorted:0})
+    else $('event-comparable').replaceChildren(element('p', 'None with at least 5 runs', null, {class:'nothing'}))
+    const list = $('event-runs')
+    list.replaceChildren()
+    if (!runs.length) element('p', 'No data', list, {class:'nothing'})
+    for (const run of runs) {
+      const entry = element('details', null, list), clock = seconds => `${Math.floor(Math.max(0, seconds) / 60)}:${String(Math.floor(Math.max(0, seconds) % 60)).padStart(2, '0')}`
+      element('summary', facts(moment(run.time), outcomes[run.outcome] || label(run.outcome), duration(run.seconds), count(run.visits.length, 'player'), run.outcome !== 'COMPLETED' && run.stages > 1 && `ended in stage ${run.stage + 1} of ${run.stages}`, run.site && readable(run.site), run.version && `version ${run.version}`), entry)
+      const target = element('div', null, entry, {class:'table'})
+      // Only the ones that somebody opens are drawn.
+      entry.ontoggle = () => {
+        if (!entry.open || target.childElementCount) return
+        if (!run.visits.length) return void element('p', run.participants ? 'Players of this run were not recorded yet' : 'Nobody came', target, {class:'nothing'})
+        table(target, run.visits, [['Player', row => -row.at, row => `Level ${row.level ?? '?'}${row.team ? ' (team)' : ''}`], ['Arrived', row => row.at, row => `${clock(row.at)}, stage ${row.joined + 1}`], ['There for', row => row.seconds, row => duration(row.seconds)],
+          ['Until', row => row.left, row => row.stayed ? 'The end' : `Stage ${row.left + 1}`], ['Points', row => row.points], ['Tasks', row => row.tasks], ['Kills', row => row.kills], ['Uses', row => row.interactions], ['Helping', row => row.support],
+          ['XP', row => row.experience, row => row.paid ? number(row.experience) : '–'], ['Herone', row => row.herone, row => row.paid ? number(row.herone) : '–']], {sorted:0})
+      }
+    }
   }
 
   // Economy
@@ -815,6 +883,7 @@ export function showInsights(root, {findFile, findChangedFile, openFile}) {
     quests:{needs:() => ['quests'], draw:quests},
     quest:{needs:() => ['quest'], draw:quest, title:readable, under:'quests'},
     events:{needs:() => ['events'], draw:events},
+    event:{needs:() => ['event'], draw:event, title:readable, under:'events'},
     economy:{needs:() => ['money', 'moneydays', 'moneylevels', 'traded'], draw:economy},
     change:{needs:() => ['change'], draw:change, title:id => `Version ${id}`, under:'versions', own:true},
     map:{needs:() => [layer], draw:data => places(data[layer])},

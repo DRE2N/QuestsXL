@@ -1,7 +1,11 @@
 package de.erethon.questsxl.content;
 
+import de.erethon.questsxl.livingworld.EventBudget;
 import de.erethon.questsxl.livingworld.EventParticipationProfile;
+import de.erethon.questsxl.livingworld.EventSelector;
+import de.erethon.questsxl.livingworld.EventVariants;
 import de.erethon.questsxl.livingworld.chain.EventChain;
+import de.erethon.questsxl.livingworld.incident.IncidentPatterns;
 import de.erethon.questsxl.livingworld.incident.IncidentValidation;
 import de.erethon.questsxl.location.NamedLocation;
 import org.bukkit.configuration.ConfigurationSection;
@@ -17,6 +21,31 @@ import java.util.Set;
 final class WorldContentChecks {
     private WorldContentChecks() {}
 
+    /** Replaces the recipes that follow a pattern by what the pattern makes of them. */
+    static void expandPatterns(List<CompiledContent> documents, List<CompiledContent> definitions, List<ContentDiagnostic> diagnostics) {
+        IncidentPatterns patterns = IncidentPatterns.NONE;
+        for (CompiledContent content : definitions) {
+            patterns = IncidentPatterns.read(content.document());
+            for (String problem : patterns.problems()) diagnostics.add(ContentDiagnostic.error("QXL-PATTERN", problem, content.source(), "patterns"));
+        }
+        for (CompiledContent content : documents) {
+            var recipes = content.source().kind() == ContentKind.INCIDENTS ? content.document().getConfigurationSection("recipes") : null;
+            if (recipes == null) continue;
+            for (String id : List.copyOf(recipes.getKeys(false))) {
+                var use = recipes.getConfigurationSection(id);
+                if (use == null || !use.contains("pattern")) continue;
+                try {
+                    Map<String, Object> expanded = patterns.expand(use);
+                    recipes.set(id, null);
+                    QxlDocuments.populate(recipes.createSection(id), expanded);
+                } catch (IllegalArgumentException exception) {
+                    recipes.set(id, null);
+                    diagnostics.add(ContentDiagnostic.error("QXL-PATTERN-USE", exception.getMessage(), content.source(), "recipes." + id));
+                }
+            }
+        }
+    }
+
     static void validate(List<CompiledContent> documents, List<ContentDiagnostic> diagnostics,
                          List<ContentReference> references) {
         Set<String> events = new HashSet<>();
@@ -30,6 +59,19 @@ final class WorldContentChecks {
                 case PARTICIPATION_PROFILES -> readProfiles(content, profiles, diagnostics);
                 default -> {}
             }
+        }
+        Set<String> selectable = new HashSet<>();
+        for (CompiledContent content : documents) {
+            if (content.source().kind() == ContentKind.EVENT) {
+                selectable.add(content.source().id().toLowerCase(Locale.ROOT));
+                var variants = content.document().getConfigurationSection(EventVariants.VARIANTS);
+                if (variants != null) variants.getKeys(false).forEach(id -> selectable.add((content.source().id() + "_" + id).toLowerCase(Locale.ROOT)));
+            }
+            var recipes = content.source().kind() == ContentKind.INCIDENTS ? content.document().getConfigurationSection("recipes") : null;
+            if (recipes != null) recipes.getKeys(false).forEach(id -> selectable.add(id.toLowerCase(Locale.ROOT)));
+        }
+        for (CompiledContent content : documents) {
+            if (content.source().kind() != ContentKind.MACRO) validateSelectors(content, content.document(), "", selectable, diagnostics);
         }
         for (CompiledContent content : documents) {
             switch (content.source().kind()) {
@@ -214,6 +256,12 @@ final class WorldContentChecks {
 
     private static void validateEvent(CompiledContent content, ConfigurationSection event, String path,
                                       Set<String> profiles, List<ContentDiagnostic> diagnostics) {
+        validateRewardBudget(content, event, path, diagnostics);
+        try {
+            EventSelector.Purpose.byName(event.getString("purpose"));
+        } catch (IllegalArgumentException exception) {
+            diagnostics.add(ContentDiagnostic.error("QXL-EVENT-PURPOSE", exception.getMessage(), content.source(), path + "purpose"));
+        }
         String profile = event.getString("participationProfile");
         if (profile != null && !profiles.contains(profile)) {
             diagnostics.add(ContentDiagnostic.error("QXL-PARTICIPATION-PROFILE", "Unknown participation profile '" + profile + "'.",
@@ -227,6 +275,54 @@ final class WorldContentChecks {
                 validateBudget(content, stage, path + "stages." + id, diagnostics);
             }
         }
+    }
+
+    private static void validateRewardBudget(CompiledContent content, ConfigurationSection event, String path, List<ContentDiagnostic> diagnostics) {
+        if (!event.contains(EventBudget.KEY)) return;
+        try {
+            var section = event.getConfigurationSection(EventBudget.KEY);
+            if (section == null) throw new IllegalArgumentException("Expected a budget mapping.");
+            EventBudget budget = EventBudget.read(section);
+            var tiers = event.getConfigurationSection("rewards");
+            for (String tier : tiers == null ? Set.<String>of() : tiers.getKeys(false)) {
+                var actions = tiers.getConfigurationSection(tier);
+                for (String key : actions == null ? Set.<String>of() : actions.getKeys(false)) {
+                    String type = actions.getString(key + ".type", key);
+                    boolean money = type.equals("give_currency") && budget.herone() > 0 && EventBudget.CURRENCY.equals(actions.getString(key + ".currency", EventBudget.CURRENCY));
+                    if (type.equals("give_experience") && budget.size() != null || money) {
+                        diagnostics.add(ContentDiagnostic.warning("QXL-REWARD-OVERLAP", "This is paid on top of the budget, which already gives "
+                                + (money ? "money." : "experience."), content.source(), path + "rewards." + tier + "." + key));
+                    }
+                }
+            }
+        } catch (IllegalArgumentException exception) {
+            diagnostics.add(ContentDiagnostic.error("QXL-REWARD-BUDGET", exception.getMessage(), content.source(), path + EventBudget.KEY));
+        }
+    }
+
+    /** Names that a selection leaves out have to exist, or the author believes that something is left out. */
+    private static void validateSelectors(CompiledContent content, ConfigurationSection section, String path, Set<String> known, List<ContentDiagnostic> diagnostics) {
+        if ("complete_event".equals(section.getString("type"))) {
+            try {
+                String select = section.getString("select", "");
+                if (!select.isBlank()) EventSelector.Kind.byName(select);
+            } catch (IllegalArgumentException exception) {
+                diagnostics.add(ContentDiagnostic.error("QXL-EVENT-SELECTOR", exception.getMessage(), content.source(), path + ".select"));
+            }
+            for (String id : names(section.get("exclude"))) {
+                if (!known.contains(id.toLowerCase(Locale.ROOT))) diagnostics.add(ContentDiagnostic.error("QXL-EVENT-SELECTOR",
+                        "There is no event or incident '" + id + "' to leave out.", content.source(), path + ".exclude"));
+            }
+        }
+        for (String key : section.getKeys(false)) {
+            var child = section.getConfigurationSection(key);
+            if (child != null) validateSelectors(content, child, path.isEmpty() ? key : path + "." + key, known, diagnostics);
+        }
+    }
+
+    private static List<String> names(Object value) {
+        List<?> entries = value instanceof List<?> list ? list : value instanceof String text ? List.of(text.split(",")) : List.of();
+        return entries.stream().map(entry -> String.valueOf(entry).trim()).filter(name -> !name.isEmpty()).toList();
     }
 
     private static void validateBudget(CompiledContent content, ConfigurationSection stage, String path,

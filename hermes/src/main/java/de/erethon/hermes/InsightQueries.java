@@ -136,6 +136,69 @@ final class InsightQueries {
                 (percentile_cont(0.5) within group (order by coalesce(seconds, 0)) filter (where next in ('STAGE', 'COMPLETED')))::float as seconds, coalesce(sum(deaths), 0)::int as deaths
                 from visits left join played using (id) left join died using (id) group by 1 order by 1""")));
 
+    /** $5 is the event, or the recipe of an incident. */
+    static final Map<String, String> EVENT = Map.ofEntries(
+            Map.entry("summary", sql("""
+                with came as (select * from insights.event_visits where {where} and event = $5),
+                ran as (select * from insights.events where {where} and event = $5),
+                people as (select character, count(distinct run) as runs, max(points) as points from came group by 1)
+                select (select count(*) from ran)::int as runs, (select count(*) from ran where outcome = 'COMPLETED')::int as completed, (select count(*) from ran where outcome = 'FAILED')::int as failed,
+                (select count(*) from ran where outcome not in ('COMPLETED', 'FAILED'))::int as interrupted, (select count(*) from ran where participants = 0)::int as ignored,
+                (select count(distinct run) from came)::int as recorded, (select count(*) from came)::int as arrivals, (select count(*) from came where points > 0)::int as helped,
+                (select count(*) from came where paid)::int as paid, (select count(*) from people)::int as characters, (select count(*) from people where points > 0)::int as helpers,
+                (select count(*) from people where runs > 1 and points > 0)::int as returned,
+                (select percentile_cont(0.5) within group (order by seconds) from ran where outcome = 'COMPLETED')::float as seconds,
+                (select count(distinct character) from insights.event_visits where event = $5 and time > now() - $1 * interval '1 day' and tag is not null)::int as team""")),
+            Map.entry("roles", sql("""
+                with came as (select v.*, case when points = 0 then 'NONE' when support >= greatest(kills, interactions + tasks) and support > 0 then 'SUPPORT'
+                when kills >= interactions + tasks and kills > 0 then 'FIGHTER' else 'TASKS' end as role from insights.event_visits v where {where:v} and v.event = $5)
+                select role, count(*)::int as visits, count(distinct character)::int as characters, count(*) filter (where stayed)::int as stayed, count(*) filter (where paid)::int as paid,
+                (percentile_cont(0.5) within group (order by experience) filter (where paid))::float as experience, (percentile_cont(0.5) within group (order by herone) filter (where paid))::float as herone,
+                (percentile_cont(0.1) within group (order by herone) filter (where paid))::float as low, (percentile_cont(0.9) within group (order by herone) filter (where paid))::float as high
+                from came group by 1 order by 2 desc""")),
+            Map.entry("stages", sql("""
+                with came as (select * from insights.event_visits where {where} and event = $5),
+                numbers as (select generate_series(0, (select max(stages) - 1 from insights.events where {where} and event = $5)) as stage)
+                select stage::int, count(*) filter (where joined <= stage and left_at >= stage)::int as there, count(*) filter (where joined = stage)::int as arrived,
+                count(*) filter (where left_at = stage and not stayed)::int as gone, count(*) filter (where left_at = stage and not stayed and points > 0)::int as helpers,
+                (select count(*) from insights.events where {where} and event = $5 and insights.events.stage = numbers.stage and outcome <> 'COMPLETED')::int as ended
+                from numbers left join came on true group by 1 order by 1""")),
+            Map.entry("after", sql("""
+                with came as (select character, time + seconds * interval '1 second' as ended from insights.event_visits where {where} and event = $5 and points > 0),
+                next as (select (select kind from (
+                (select time, 'EVENT:' || event as kind from insights.event_visits e where e.character = came.character and e.time > ended and e.time < ended + interval '15 minutes' order by time limit 1)
+                union all (select time, 'QUEST:' || quest from insights.quests q where q.character = came.character and q.time > ended and q.time < ended + interval '15 minutes' order by time limit 1)
+                union all (select time + interval '3 minutes', 'ACTIVITY:' || activity from insights.positions p where p.character = came.character and p.time > ended + interval '2 minutes' and p.time < ended + interval '15 minutes' order by time limit 1)
+                ) found order by time limit 1) as kind from came)
+                select coalesce(kind, 'LEFT') as next, count(*)::int as amount from next group by 1 order by 2 desc limit 12""")),
+            Map.entry("versions", sql("""
+                with changes as (select distinct v.id, v.server, v.time, v.author from insights.versions v cross join lateral unnest(v.changed) as path
+                where regexp_replace(path, '^.*/|[.]yml$', '', 'g') = $5 or starts_with($5, regexp_replace(path, '^.*/|[.]yml$', '', 'g') || '_')
+                or path = 'QuestsXL/incidents.yml' and not exists (select from insights.versions o cross join lateral unnest(o.changed) as own where regexp_replace(own, '^.*/|[.]yml$', '', 'g') = $5)),
+                ran as (select e.*, (select max(id) from changes c where c.server = e.server and c.id <= e.version) as content from insights.events e
+                where e.event = $5 and e.time > now() - 60 * interval '1 day' and ($3::text is null or e.context = $3) and ($4 or e.tag is null)),
+                came as (select ran.content, count(*) as arrivals, count(*) filter (where v.points > 0) as helped, count(*) filter (where not v.stayed) as gone
+                from insights.event_visits v join ran using (run) where $4 or v.tag is null group by 1)
+                select ran.content as version, min(changes.time) as time, min(changes.author) as author, count(*)::int as runs, count(*) filter (where outcome = 'COMPLETED')::int as completed,
+                (percentile_cont(0.5) within group (order by ran.seconds) filter (where outcome = 'COMPLETED'))::float as seconds,
+                coalesce(max(came.arrivals), 0)::int as arrivals, coalesce(max(came.helped), 0)::int as helped, coalesce(max(came.gone), 0)::int as gone
+                from ran left join changes on changes.id = ran.content and changes.server = ran.server left join came on came.content is not distinct from ran.content
+                group by 1 order by min(ran.time) desc limit 10""")),
+            Map.entry("comparable", sql("""
+                with each as (select event, count(*) as arrivals, count(*) filter (where points > 0) as helped, count(*) filter (where not stayed) as gone, avg(level) as level, count(distinct run) as runs
+                from insights.event_visits where {where} group by 1),
+                ends as (select event, count(*) filter (where outcome = 'COMPLETED')::float / count(*) as completed, avg(present) as present, max(stages) as stages from insights.events where {where} group by 1),
+                known as (select * from each join ends using (event)), own as (select * from known where event = $5)
+                select known.event, known.runs::int, known.arrivals::int, known.helped::int, known.gone::int, known.completed, known.level::float, known.present::float
+                from known, own where known.event <> $5 and known.runs >= 5 and abs(known.level - own.level) <= 5 and known.present between own.present / 2 and own.present * 2
+                order by abs(known.level - own.level) + abs(known.stages - own.stages) limit 6""")),
+            Map.entry("runs", sql("""
+                select e.run::text as run, e.time, e.version, e.outcome, e.seconds::float as seconds, e.present, e.participants, e.stage, e.stages, e.site,
+                (select coalesce(jsonb_agg(jsonb_build_object('at', extract(epoch from v.time - e.time)::int, 'seconds', v.seconds::int, 'level', v.level, 'joined', v.joined, 'left', v.left_at, 'stayed', v.stayed,
+                'points', v.points, 'tasks', v.tasks, 'kills', v.kills, 'interactions', v.interactions, 'support', v.support, 'paid', v.paid, 'experience', v.experience, 'herone', v.herone, 'team', v.tag is not null) order by v.time), '[]')
+                from insights.event_visits v where v.run = e.run) as visits
+                from insights.events e where {where:e} and e.event = $5 order by e.time desc limit 25""")));
+
     static final Map<String, String> SKILL = Map.ofEntries(
             Map.entry("uses", sql("""
                 select c.outcome, count(*)::int as amount from insights.casts c where {where:c} and c.spell = $5 group by 1 order by 2 desc""")),

@@ -47,13 +47,6 @@ function options(assets: AssetOption[] = []) {
   return assets.map(({ id, label }) => ({ value: id, label: label && label !== id ? `${label} (${id})` : id }));
 }
 
-function reward(currency: number, size: string) {
-  return [
-    ...(currency > 0 ? [{ type: 'give_currency', currency: 'herone', amount: currency }] : []),
-    { type: 'give_experience', size }
-  ].map((action, index) => ({ key: `reward_${index + 1}`, ...action }));
-}
-
 export function TimedDefenseWizard({ path, assets, pathError, onCreate }: {
   path: string;
   assets: AssetCatalog;
@@ -93,16 +86,16 @@ export function TimedDefenseWizard({ path, assets, pathError, onCreate }: {
   else if (n.lossLimit > n.defenderCount) error = 'The loss limit cannot exceed the defender count.';
   else if (finalWave >= n.deadlineSeconds) error = `The last wave at ${finalWave}s must arrive before the deadline.`;
   else if (profile === 'tiered' && n.bonusThreshold > n.waves * n.maxPerWave) error = 'The higher reward tier exceeds the maximum kill budget.';
+  else if (profile === 'tiered' && n.bonusCurrency <= n.baseCurrency) error = 'The higher tier must pay more than the base.';
   else if (seed !== '' && (!Number.isInteger(Number(seed)) || Number(seed) < -2147483648 || Number(seed) > 2147483647)) {
     error = 'Enter a signed 32-bit integer for the fixed seed.';
   }
 
   const ready = Boolean(!error && !pathError && path && name.trim() && center && attackers.length && approaches.length
     && defenders.length && defensePoints.length);
-  const rewards = profile === 'none' ? {} : {
-    1: reward(n.baseCurrency, profile === 'tiered' ? 'small' : 'event'),
-    ...(profile === 'tiered' ? { [n.bonusThreshold]: reward(n.bonusCurrency, 'event') } : {})
-  };
+  // The higher tier is what the whole defense is worth, the lower one a part of it.
+  const worth = profile === 'tiered' ? n.bonusCurrency : n.baseCurrency;
+  const rewardBudget = { size: 'event', ...(worth > 0 ? { herone: worth } : {}), shares: profile === 'tiered' ? { 1: Math.max(1, Math.round(n.baseCurrency / n.bonusCurrency * 100)), [n.bonusThreshold]: 100 } : { 1: 100 } };
   const followup = (event: string) => [{ key: 'next', type: 'start_event', event }];
   const yaml = ready ? stringify({
     displayName: name.trim(),
@@ -110,7 +103,7 @@ export function TimedDefenseWizard({ path, assets, pathError, onCreate }: {
     range: n.range,
     cooldown: n.cooldown,
     autoStart,
-    ...(profile === 'none' ? {} : { giveAllRewards: false, rewards }),
+    ...(profile === 'none' ? {} : { rewardBudget }),
     ...(success ? { onFinish: followup(success) } : {}),
     ...(failure ? { onFail: followup(failure) } : {}),
     stages: [{

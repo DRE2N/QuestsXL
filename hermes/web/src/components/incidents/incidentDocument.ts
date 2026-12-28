@@ -2,6 +2,7 @@ import { parseDocument, parse, stringify } from 'yaml';
 import type { Catalog, QxlDocument } from '../../api/types';
 import { asRecord } from '../../lib/values';
 import { parseQxlDocument, serializeQxlDocument, starterDoc, walkEntries } from '../../model/qxlDocument';
+import { patternUse } from '../../model/patterns';
 import type { StepIssue } from '../../model/steps';
 import { patchYaml } from '../../model/yamlPatch';
 import { needsScenery } from './incidents';
@@ -14,6 +15,7 @@ export function parseIncident(source: string, chosen: string, catalog: Catalog):
   const recipes = asRecord(asRecord(syntax.toJS()).recipes);
   const id = chosen in recipes ? chosen : chosen.startsWith('+') ? undefined : Object.keys(recipes)[0];
   if (id === undefined) return none;
+  if (patternUse(recipes[id])) return { ...none, patternRecipe: id };
   const { event, ...recipe } = asRecord(recipes[id]);
   return { ...parseQxlDocument(stringify(asRecord(event)), 'events', catalog), incident: { id, recipe } };
 }

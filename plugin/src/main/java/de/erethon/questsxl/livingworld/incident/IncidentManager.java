@@ -1,6 +1,7 @@
 package de.erethon.questsxl.livingworld.incident;
 
 import de.erethon.questsxl.QuestsXL;
+import de.erethon.questsxl.livingworld.EventRunTrace;
 import de.erethon.questsxl.livingworld.EventState;
 import de.erethon.questsxl.livingworld.QEvent;
 import de.erethon.questsxl.livingworld.QEventManager;
@@ -10,6 +11,8 @@ import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
 import org.bukkit.World;
+import org.bukkit.configuration.ConfigurationSection;
+import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 
 import java.io.File;
@@ -38,6 +41,13 @@ public final class IncidentManager {
     private final Map<String, Long> refillAt = new HashMap<>();
     private final Map<String, Long> retryRecipeAt = new HashMap<>();
     private volatile IncidentCatalog catalog = IncidentCatalog.EMPTY;
+    /** The last playtests, because their events are gone when they end. */
+    private final Map<String, EventRunTrace.Snapshot> finished = new LinkedHashMap<>() {
+        @Override
+        protected boolean removeEldestEntry(Map.Entry<String, EventRunTrace.Snapshot> eldest) {
+            return size() > 20;
+        }
+    };
     private int nextRecipe;
 
     public IncidentManager(QuestsXL plugin, QEventManager events) {
@@ -46,6 +56,7 @@ public final class IncidentManager {
     }
 
     public void load(File file) {
+        IncidentPatterns.saveDefault(new File(file.getParentFile(), IncidentPatterns.FILE), plugin);
         catalog = IncidentCatalog.load(file);
         catalog.errors().forEach(message -> plugin.getLogger().warning("Incident catalog — " + message));
     }
@@ -83,10 +94,9 @@ public final class IncidentManager {
         IncidentSelector.Selection selection = IncidentSelector.select(recipe, sites(snapshot), seed, centerId,
                 ignored -> true, ignored -> true, true);
         Map<String, SiteView> bindings = new LinkedHashMap<>();
-        selection.sites().forEach((slot, site) -> bindings.put(slot,
-                new SiteView(site.id(), site.world(), site.x(), site.y(), site.z())));
+        selection.sites().forEach((slot, site) -> bindings.put(slot, SiteView.of(site)));
         List<RejectionView> rejected = selection.rejected().stream()
-                .map(rejection -> new RejectionView(rejection.site(), rejection.reason())).toList();
+                .map(rejection -> RejectionView.of(rejection)).toList();
         return new Preview(recipeId, Long.toString(seed), bindings, rejected, selection.searchLimited());
     }
 
@@ -97,6 +107,77 @@ public final class IncidentManager {
 
     public String playtest(String recipeId, long seed, String centerId) {
         return start(requireRecipe(catalog, recipeId), seed, centerId, false, true, System.currentTimeMillis());
+    }
+
+    /**
+     * @param players how many players it is played for, at least. Enemies become as many and as strong as for them
+     * @param stage   where to start, null for the first
+     */
+    public record Rehearsal(int players, Integer stage) {}
+
+    /** Plays a draft without rewards or lasting effects. Nothing of it is saved. */
+    public String rehearse(IncidentDrafts drafts, String recipeId, List<OfferedSite> sites, String centerId, Map<String, String> variables, long seed, Rehearsal rehearsal) {
+        IncidentRecipe recipe = requireRecipe(drafts.catalog(), recipeId);
+        long now = System.currentTimeMillis();
+        IncidentSelector.Selection selection = IncidentSelector.select(recipe, drafts.sites(sites, plugin.getNamedLocationRegistry().getLocations()), seed, centerId,
+                site -> centerAvailable(site, recipe, false), site -> siteAvailable(site, now), true);
+        NamedLocation center = selection.sites().get(IncidentRecipe.CENTER);
+        if (center == null) {
+            throw new IllegalArgumentException("It does not fit here now. " + selection.rejected().stream().map(IncidentSelector.Rejection::reason).findFirst().orElse("There is no such place") + ".");
+        }
+        return rehearse(recipe, recipe.bind(selection.sites(), variables), selection.sites(), rehearsal);
+    }
+
+    /** Plays the draft of an ordinary event at its own place. */
+    public String rehearse(String name, YamlConfiguration document, NamedLocation center, Rehearsal rehearsal) {
+        IncidentRecipe recipe = IncidentRecipe.at(name, Math.max(1, document.getInt("range", 32)));
+        if (!centerAvailable(center, recipe, false)) throw new IllegalArgumentException("Another event is running here. Wait until it ends.");
+        return rehearse(recipe, document, Map.of(IncidentRecipe.CENTER, center), rehearsal);
+    }
+
+    private String rehearse(IncidentRecipe recipe, YamlConfiguration document, Map<String, NamedLocation> sites, Rehearsal rehearsal) {
+        String eventId = "rehearsal-" + recipe.id() + "-" + UUID.randomUUID().toString().substring(0, 8);
+        ownId(document, recipe.id(), eventId);
+        QEvent event = QEvent.incident(eventId, document, sites.get(IncidentRecipe.CENTER).toBukkitLocation());
+        if (!event.isValid()) throw new IllegalArgumentException("The event has errors. Fix them to play it.");
+        event.setPlaytest(true);
+        event.setAssumedPlayers(rehearsal.players());
+        event.setCreditProgress(recipe.regional() != null);
+        events.addEvent(event);
+        active.put(event, new Run(recipe, sites, System.currentTimeMillis()));
+        boolean started = false;
+        try {
+            started = event.forceStart();
+            if (started && rehearsal.stage() != null) event.setCurrentStage(rehearsal.stage());
+        } finally {
+            if (!started) {
+                events.removeIncident(event);
+                active.remove(event);
+            }
+        }
+        if (!started) throw new IllegalArgumentException("The event did not start.");
+        return eventId;
+    }
+
+    /** Steps that name their own event have to mean the one that is played, not the published one. */
+    private static void ownId(ConfigurationSection section, String id, String played) {
+        for (String key : section.getKeys(false)) {
+            ConfigurationSection child = section.getConfigurationSection(key);
+            if (child != null) ownId(child, id, played);
+            else if (Set.of("id", "event").contains(key) && Set.of("event_participation", "stop_event").contains(section.getString("type", "")) && id.equals(section.getString(key))) section.set(key, played);
+        }
+    }
+
+    public void stopRehearsal(String id) {
+        QEvent event = events.getByID(id);
+        if (event == null || !event.isPlaytest() || active.remove(event) == null) return;
+        finished.put(id, event.inspectRun());
+        events.removeIncident(event);
+    }
+
+    /** @return the end of a playtest that is over, or null */
+    public EventRunTrace.Snapshot finished(String id) {
+        return finished.get(id);
     }
 
     public NamedLocation capture(Player player, String tag, String name) {
@@ -175,6 +256,7 @@ public final class IncidentManager {
                 if (event.getState() == EventState.ACTIVE) {
                     events.recordRun(event, now >= run.expiresAt ? "timed_out" : "abandoned");
                 }
+                if (event.isPlaytest()) finished.put(event.getId(), event.inspectRun());
                 events.removeIncident(event);
                 active.remove(event);
                 if (!event.isPlaytest() && run.recipe.regional() == null) run.sites.values().forEach(site ->
@@ -334,9 +416,16 @@ public final class IncidentManager {
     }
 
     public record SiteView(String id, String world, double x, double y, double z) {
+        static SiteView of(NamedLocation site) {
+            return new SiteView(site.id(), site.world(), site.x(), site.y(), site.z());
+        }
     }
 
-    public record RejectionView(String site, String reason) {
+    public record RejectionView(String site, String reason, String world, double x, double y, double z) {
+        static RejectionView of(IncidentSelector.Rejection rejection) {
+            NamedLocation site = rejection.site();
+            return new RejectionView(site.id(), rejection.reason(), site.world(), site.x(), site.y(), site.z());
+        }
     }
 
     private static final class Run {

@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Button, Loader, Progress } from '@mantine/core';
-import { IconPlayerPlay, IconPlayerStop } from '@tabler/icons-react';
+import { IconPlayerStop } from '@tabler/icons-react';
 import { api } from '../../api/client';
 import type { QxlDocument, Selection } from '../../api/types';
 import { describeEntry, phraseText, type Names } from '../../model/describe';
@@ -14,8 +14,9 @@ import './liveRun.css';
 const RESULTS: Record<string, string> = { COMPLETED: 'Completed', NOT_STARTED: 'Not running', DISABLED: 'Turned off' };
 
 /** What the event does on the server at this moment. */
-export function LiveRun({ eventId, doc, names, note, onStart, onStop, onSelect }: {
-  eventId: string; doc: QxlDocument; names: Names; note?: string; onStart: () => void; onStop: () => Promise<void>; onSelect: (selection: Selection) => void;
+export function LiveRun({ eventId, doc, names, note, actions, onStop, onEnded, onSelect }: {
+  eventId: string; doc: QxlDocument; names: Names; note?: string; /** Buttons for a run that is over. */ actions?: (run: EventRun) => ReactNode;
+  onStop: () => Promise<void>; /** Called once when the run is over. */ onEnded?: () => void; onSelect: (selection: Selection) => void;
 }) {
   const [run, setRun] = useState<EventRun>();
   const [error, setError] = useState('');
@@ -39,6 +40,13 @@ export function LiveRun({ eventId, doc, names, note, onStart, onStop, onSelect }
     const timer = window.setInterval(() => void refresh(), 1500);
     return () => { gone = true; window.clearInterval(timer); };
   }, [eventId]);
+
+  const reported = useRef(false);
+  useEffect(() => {
+    if (!run || run.state === 'ACTIVE' || !run.startedAt || reported.current) return;
+    reported.current = true;
+    onEnded?.();
+  }, [run]);
 
   const known = useMemo(() => stepIds(doc), [doc]);
   if (error && !run) return <div className="liveRun"><p>{error}</p></div>;
@@ -64,7 +72,7 @@ export function LiveRun({ eventId, doc, names, note, onStart, onStop, onSelect }
         {active && <time>{clock((Date.now() - started) / 1000)}</time>}
         {active && run.playtest
           ? <Button size="xs" color="red" variant="light" leftSection={<IconPlayerStop size={15} />} loading={stopping} onClick={() => { setStopping(true); void onStop().finally(() => setStopping(false)); }}>Stop test</Button>
-          : !active && <Button size="xs" variant="light" leftSection={<IconPlayerPlay size={15} />} onClick={onStart}>{started ? 'Test again' : 'Test in game'}</Button>}
+          : !active && actions?.(run)}
       </header>
       {error && <p className="liveNote">The server does not answer: {error}</p>}
       {note && active && <p className="liveNote">{note}</p>}

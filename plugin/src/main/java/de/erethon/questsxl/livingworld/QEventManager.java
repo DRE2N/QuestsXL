@@ -23,6 +23,7 @@ public class QEventManager {
     private EventUpdater updater;
     private final EventRunMetrics metrics = new EventRunMetrics(
             QuestsXL.get().getDataFolder().toPath().resolve("event-runs.tsv"), QuestsXL.get().getLogger());
+    private boolean held;
     private final EventChainManager chains = new EventChainManager(QuestsXL.get(), this);
     private final Map<String, EventParticipationProfile> profiles = new HashMap<>();
     private final IncidentManager incidents = new IncidentManager(QuestsXL.get(), this);
@@ -39,6 +40,15 @@ public class QEventManager {
             updater.cancel();
             updater = null;
         }
+    }
+
+    /** While new content waits for the running events, no new ones begin. */
+    public void setHeld(boolean held) {
+        this.held = held;
+    }
+
+    public boolean isHeld() {
+        return held;
     }
 
     public QEvent getByID(String id) {
@@ -155,6 +165,12 @@ public class QEventManager {
                 event.getCurrentStage() == null ? "" : Integer.toString(event.getCurrentStage().getId()));
         new QEventRunEndEvent(event, site == null ? event.getId() : site.recipe(), site == null ? "" : site.center(), outcome,
                 event.getPresentInRun(), event.getContributors()).callEvent();
+    }
+
+    /** @return the id of the event, or of its recipe for an incident */
+    public String contentId(QEvent event) {
+        IncidentManager.RunSite site = incidents.runSite(event);
+        return site == null ? event.getId() : site.recipe();
     }
 
     public EventChainManager chains() {

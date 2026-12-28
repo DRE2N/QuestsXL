@@ -7,27 +7,32 @@ import { patchYaml } from '../../model/yamlPatch';
 import { Hint } from '../fields/FieldLabel';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 import { StructuredValueField } from '../fields/StructuredValueField';
+import { UsedByTab } from '../authoring/UsedBy';
+import { useDraft } from '../authoring/draft';
 import { InsightsSummary } from '../insights/InsightsLink';
 import './editor.css';
 
 export type FieldChange = (field: string, value: unknown) => void;
 export type EditorSection = { id: string; label: string; problems?: string[]; wide?: boolean; render: () => ReactNode };
-type ExtraTab = { id: string; label: string; content: ReactNode };
+export type ExtraTab = { id: string; label: string; content: ReactNode };
 
 /** One file as a form. Only one section of it is shown at a time. */
-export function EditorFrame({ title, path, yaml, disabled, error, sections, tabs = [], onYamlChange }: {
-  title: string; path: string; yaml: string; disabled: boolean; error?: string; sections: EditorSection[]; tabs?: ExtraTab[]; onYamlChange: (yaml: string) => void;
+export function EditorFrame({ title, path, yaml, disabled, error, sections, tabs = [], tab, onTab, notice, onYamlChange }: {
+  title: string; path: string; yaml: string; disabled: boolean; error?: string; sections: EditorSection[]; tabs?: ExtraTab[]; /** The open tab, if something else can change it. */ tab?: string; onTab?: (tab: string) => void; notice?: ReactNode; onYamlChange: (yaml: string) => void;
 }) {
   const [chosen, setChosen] = useState('');
   const section = sections.find((entry) => entry.id === chosen) ?? sections[0];
   const single = sections.length === 1;
+  const { draft } = useDraft();
+  const shown = draft?.path ? [...tabs, { id: 'connections', label: 'Connections', content: <UsedByTab /> }] : tabs;
   return (
     <div className="editorFrame">
       <header><Title order={2}>{title}</Title>{path && path !== title && <small>{path}</small>}<InsightsSummary /></header>
-      <Tabs defaultValue="editor" keepMounted={false}>
+      {notice}
+      <Tabs {...(onTab ? { value: tab === 'yaml' || shown.some(({ id }) => id === tab) ? tab : 'editor', onChange: (next: string | null) => onTab(next ?? 'editor') } : { defaultValue: 'editor' })} keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="editor">Editor</Tabs.Tab>
-          {tabs.map((tab) => <Tabs.Tab key={tab.id} value={tab.id}>{tab.label}</Tabs.Tab>)}
+          {shown.map((tab) => <Tabs.Tab key={tab.id} value={tab.id}>{tab.label}</Tabs.Tab>)}
           <Tabs.Tab value="yaml">Raw YAML</Tabs.Tab>
         </Tabs.List>
         <Tabs.Panel value="editor">
@@ -43,7 +48,7 @@ export function EditorFrame({ title, path, yaml, disabled, error, sections, tabs
             </div>
           )}
         </Tabs.Panel>
-        {tabs.map((tab) => <Tabs.Panel key={tab.id} value={tab.id}>{tab.content}</Tabs.Panel>)}
+        {shown.map((tab) => <Tabs.Panel key={tab.id} value={tab.id}>{tab.content}</Tabs.Panel>)}
         <Tabs.Panel value="yaml"><RawYamlEditor value={yaml} disabled={disabled} minRows={28} onChange={onYamlChange} /></Tabs.Panel>
       </Tabs>
     </div>

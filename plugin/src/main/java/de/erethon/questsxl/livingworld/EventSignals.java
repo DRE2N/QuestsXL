@@ -28,7 +28,7 @@ final class EventSignals {
         int points = profile.points(kind);
         if (first && points > 0) {
             event.withObjectiveInstigator(instigator, () -> event.getActionContributors().stream()
-                    .filter(event::acceptsSignalFrom).forEach(player -> event.participate(player, points)));
+                    .filter(event::acceptsSignalFrom).forEach(player -> event.participate(player, points, kind)));
         }
         event.getTrace().add("signal", kind + " counted for " + objective.getComponentPath());
         return true;

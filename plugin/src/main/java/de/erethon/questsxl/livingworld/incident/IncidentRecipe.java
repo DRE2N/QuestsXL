@@ -35,12 +35,13 @@ record IncidentRecipe(String id, boolean automatic, int activationRange, int dur
             requireKey(role);
             ConfigurationSection slot = requiredSection(slots, role);
             Set<String> tags = tags(slot.getStringList("tags"));
-            if (tags.isEmpty()) {
+            if (tags.isEmpty() && !slot.contains("at")) {
                 throw new IllegalArgumentException("Slot '" + role + "' requires at least one tag.");
             }
+            NamedLocation fixed = slot.contains("at") ? fixedPlace(id, role, requiredSection(slot, "at")) : null;
             int within = bounded(slot, "within", range, 1, range);
             int minimum = bounded(slot, "minDistance", 0, 0, within);
-            parsed.put(role, new Slot(tags, minimum, within));
+            parsed.put(role, new Slot(tags, minimum, within, fixed));
         }
         if (!parsed.containsKey(CENTER) || parsed.size() > 6) {
             throw new IllegalArgumentException("An incident needs a center slot and at most six slots total.");
@@ -54,12 +55,25 @@ record IncidentRecipe(String id, boolean automatic, int activationRange, int dur
         if (regional != null && config.getBoolean("automatic", false)) {
             throw new IllegalArgumentException("A recipe for regions cannot be automatic as well.");
         }
+        long fixed = parsed.values().stream().filter(slot -> slot.at() != null).count();
+        if (fixed > 0 && regional != null) throw new IllegalArgumentException("A recipe for regions cannot have fixed places, because the region picks them.");
+        if (fixed > 0 && parsed.get(CENTER).at() == null) throw new IllegalArgumentException("Fixed places need a fixed center as well.");
+        for (Slot slot : parsed.values()) {
+            if (slot.at() != null && IncidentSelector.distanceSquared(parsed.get(CENTER).at(), slot.at()) > (double) range * range) {
+                throw new IllegalArgumentException("The fixed place " + slot.at().id() + " is outside of the event range of " + range + " blocks.");
+            }
+        }
         validateSites(template, parsed.keySet(), regional != null);
         return new IncidentRecipe(id, config.getBoolean("automatic", false),
                 bounded(config, "activationRange", range, 1, range),
                 bounded(config, "durationSeconds", 300, 10, 1800),
                 bounded(config, "cooldownSeconds", 180, 15, 3600),
                 range, Map.copyOf(parsed), template, regional);
+    }
+
+    /** An event that has its own place. */
+    static IncidentRecipe at(String id, int range) {
+        return new IncidentRecipe(id, false, range, 1800, 15, range, Map.of(CENTER, new Slot(Set.of(), 0, range, null)), Map.of(), null);
     }
 
     YamlConfiguration bind(Map<String, NamedLocation> sites) {
@@ -161,7 +175,7 @@ record IncidentRecipe(String id, boolean automatic, int activationRange, int dur
         }
     }
 
-    private static ConfigurationSection requiredSection(ConfigurationSection parent, String key) {
+    static ConfigurationSection requiredSection(ConfigurationSection parent, String key) {
         ConfigurationSection section = parent.getConfigurationSection(key);
         if (section == null) {
             throw new IllegalArgumentException("Missing section '" + key + "'.");
@@ -177,6 +191,15 @@ record IncidentRecipe(String id, boolean automatic, int activationRange, int dur
         return value;
     }
 
-    record Slot(Set<String> tags, int minimumDistance, int maximumDistance) {
+    private static NamedLocation fixedPlace(String recipe, String role, ConfigurationSection at) {
+        for (String axis : List.of("x", "y", "z")) {
+            if (!(at.get(axis) instanceof Number)) throw new IllegalArgumentException("The fixed place of slot '" + role + "' needs " + axis + ".");
+        }
+        return new NamedLocation("fixed." + recipe + "." + role, at.getString("world", "Erethon"), at.getDouble("x"), at.getDouble("y"), at.getDouble("z"),
+                (float) at.getDouble("yaw"), (float) at.getDouble("pitch"), "", "", 0);
+    }
+
+    /** @param at the only place it can be at, null if the tags decide */
+    record Slot(Set<String> tags, int minimumDistance, int maximumDistance, NamedLocation at) {
     }
 }

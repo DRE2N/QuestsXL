@@ -86,4 +86,6 @@ export type QxlDocument = {
   parseError?: string;
   /** Set if the document is the event of an incident: its ID and everything around the event. */
   incident?: { id: string; recipe: Record<string, any> };
+  /** Set instead if the incident follows a pattern: its ID. */
+  patternRecipe?: string;
 };

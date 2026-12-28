@@ -2,6 +2,7 @@ import { readTranslation } from '../../lib/translations';
 import { asRecord } from '../../lib/values';
 import { FILLED, filledWords } from '../../model/filled';
 import { humanize } from '../../model/labels';
+import { patternUse } from '../../model/patterns';
 
 export const TASKS = ['hunt', 'escort', 'rescue', 'scout', 'repair', 'recover', 'defend'];
 export const SIDES = [{ value: 'any', label: 'All alliances' }, { value: 'home', label: 'The alliance of the region' }, { value: 'foreign', label: 'The other alliances' }];
@@ -13,7 +14,8 @@ export const isRecipeId = (id: string) => KEY.test(id);
 
 /** Its name for a list, with words in place of what is only known in the game. */
 export function incidentName(id: string, value: unknown): string {
-  const { en, any } = readTranslation(asRecord(asRecord(value).event).displayName);
+  const use = patternUse(value);
+  const { en, any } = readTranslation(use ? use.values.name : asRecord(asRecord(value).event).displayName);
   const name = filledWords(en || any || humanize(id));
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
@@ -36,6 +38,8 @@ export function recipeProblems(id: string, value: unknown): string[] {
   const recipe = asRecord(value), event = asRecord(recipe.event), slots = asRecord(recipe.slots);
   const problems: string[] = [];
   if (!KEY.test(id)) problems.push('The ID may only use small letters, digits, _ and -.');
+  // The server fills in the rest, and checks that as well.
+  if (patternUse(value)) return problems;
   if (!('center' in slots)) problems.push('A place called “center” is needed.');
   if (Object.keys(slots).length > 6) problems.push('At most six places are possible.');
   for (const [role, slot] of Object.entries(slots)) {

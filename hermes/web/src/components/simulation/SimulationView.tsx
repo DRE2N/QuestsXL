@@ -17,23 +17,12 @@ export function SimulationView({ doc, names, result, error, scenario, players, s
   onScenario: (id: string) => void; onPlayers: (count: number) => void; onSeed: (seed?: number) => void; onSelect: (selection: Selection) => void; onShowGraph: () => void;
 }) {
   const [everything, setEverything] = useState(false);
-  const entries = useMemo(() => {
-    const byId = new Map<string, QxlEntry>();
-    walkEntries(doc, (entry) => byId.set(entry.id, entry));
-    return byId;
-  }, [doc]);
-  const known = useMemo(() => stepIds(doc), [doc]);
+  const steps = useSteps(doc, names, selection, onSelect);
   if (error) return <Alert color="red" role="alert">{error}</Alert>;
   if (!result) return <Text c="dimmed">Playing it through…</Text>;
   const { report, defenses } = result;
   const run = report.runs.find((each) => each.scenario.id === scenario) ?? report.runs[0];
-  const find = (path: string) => stepAtPath(path, known, doc.type);
-  const select = (path: string) => {
-    const id = find(path);
-    if (id?.startsWith('stage:')) onSelect({ kind: 'stage', id: id.slice(6) });
-    else if (id) onSelect({ kind: 'entry', id });
-  };
-  const steps: Steps = { doc, names, entries, find, select, selected: selection.kind === 'entry' ? selection.id : undefined };
+  const { select } = steps;
   const isEvent = doc.type === 'events';
   return (
     <div className="simulation">
@@ -72,6 +61,27 @@ export function SimulationView({ doc, names, result, error, scenario, players, s
       <PathList title="Taken as given" hint="These depend on the world or the player, so the simulation assumes they work out." paths={report.assumed} steps={steps} />
     </div>
   );
+}
+
+function useSteps(doc: QxlDocument, names: Names, selection: Selection, onSelect: (selection: Selection) => void): Steps {
+  const entries = useMemo(() => {
+    const byId = new Map<string, QxlEntry>();
+    walkEntries(doc, (entry) => byId.set(entry.id, entry));
+    return byId;
+  }, [doc]);
+  const known = useMemo(() => stepIds(doc), [doc]);
+  const find = (path: string) => stepAtPath(path, known, doc.type);
+  const select = (path: string) => {
+    const id = find(path);
+    if (id?.startsWith('stage:')) onSelect({ kind: 'stage', id: id.slice(6) });
+    else if (id) onSelect({ kind: 'entry', id });
+  };
+  return { doc, names, entries, find, select, selected: selection.kind === 'entry' ? selection.id : undefined };
+}
+
+/** What happens in one run, for other views than the simulation. */
+export function RunTimeline({ run, doc, names, selection, onSelect }: { run: SimulatedRun; doc: QxlDocument; names: Names; selection: Selection; onSelect: (selection: Selection) => void }) {
+  return <div className="simulation"><Timeline run={run} everything={false} steps={useSteps(doc, names, selection, onSelect)} noun="event" /></div>;
 }
 
 type Steps = { doc: QxlDocument; names: Names; entries: Map<string, QxlEntry>; find: (path: string) => string | null; select: (path: string) => void; selected?: string };

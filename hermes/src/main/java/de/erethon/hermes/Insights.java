@@ -36,7 +36,7 @@ final class Insights {
     private static final int LONGEST_DAYS = 14;
     private static final long CACHE_MILLIS = 60_000;
     private static final Set<String> CONTEXTS = Set.of("PVE", "PVP", "ARENA", "DUNGEON");
-    private static final Map<String, Map<String, String>> DETAILS = Map.of("skill", InsightQueries.SKILL, "quest", InsightQueries.QUEST);
+    private static final Map<String, Map<String, String>> DETAILS = Map.of("skill", InsightQueries.SKILL, "quest", InsightQueries.QUEST, "event", InsightQueries.EVENT);
     private static final Pattern VALUE = Pattern.compile("\\$(\\d)");
     private static final Gson GSON = new GsonBuilder().serializeNulls().create();
 

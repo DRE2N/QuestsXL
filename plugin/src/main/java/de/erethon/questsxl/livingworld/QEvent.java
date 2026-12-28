@@ -68,6 +68,8 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     private int timeoutSeconds;
     private long runStartedAt;
 
+    private EventSelector.Purpose purpose = EventSelector.Purpose.WORLD;
+
     private int range;
     private int canActivateRange;
     private boolean autoStart;
@@ -86,9 +88,11 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     // State - runtime stuff
     private final Set<QPlayer> playersInRange = new HashSet<>();
     /** Characters who were in range at any time of this run. */
-    private final Set<UUID> presentInRun = new HashSet<>();
+    private final Map<UUID, EventVisit> visits = new LinkedHashMap<>();
     private final Map<UUID, Integer> eventParticipation = new HashMap<>();
     private boolean creditProgress;
+    private int assumedPlayers;
+    private final Map<UUID, Long> supportedAt = new HashMap<>();
     private final Map<UUID, Runnable> ownedMobs = new LinkedHashMap<>();
     private RuntimeScope stageTasks;
     private RuntimeScope runTasks;
@@ -154,6 +158,15 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         playtest = false;
         // Otherwise the event would start for real while its author is still standing there.
         timeLastCompleted = System.currentTimeMillis();
+    }
+
+    /** Lets a playtest be as hard as for a larger party. */
+    public void setAssumedPlayers(int players) {
+        assumedPlayers = players;
+    }
+
+    public int getAssumedPlayers() {
+        return assumedPlayers;
     }
 
     public boolean isPlaytest() {
@@ -278,6 +291,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     private boolean startEvent(boolean skipConditions, boolean force) {
         if (!ready || retired || starting || ending || state == EventState.ACTIVE
                 || (!force && (state == EventState.DISABLED || !cooldownElapsed()))) return false;
+        if (plugin.getEventManager().isHeld() && !playtest) return false;
         if (!plugin.getEventManager().chains().permitsStart(this)
                 || !plugin.getEventManager().getIncidentManager().permitsFixedStart(this)) return false;
         starting = true;
@@ -289,7 +303,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     }
 
     private boolean beginRun(boolean skipConditions, boolean force) {
-        presentInRun.clear();
+        visits.clear();
         refreshPlayersInRange();
         QStage first = stages.getFirst();
         if (!skipConditions) {
@@ -337,7 +351,8 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
             QPlayer qPlayer = databaseManager.getCurrentPlayer(player);
             if (qPlayer != null && qPlayer.isDataLoaded() && !qPlayer.isClosed()) {
                 playersInRange.add(qPlayer);
-                presentInRun.add(qPlayer.getCharacterId());
+                int stage = currentStage == null ? 0 : Math.max(0, stages.indexOf(currentStage));
+                visits.computeIfAbsent(qPlayer.getCharacterId(), ignored -> new EventVisit(System.currentTimeMillis(), stage)).see(System.currentTimeMillis(), stage);
                 if (state == EventState.ACTIVE) Hints.show(player, Hint.EVENT);
             }
         }
@@ -489,6 +504,15 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         return signals.award(this, participationProfile, objective, kind, entity, instigator);
     }
 
+    /** @return what the last run paid, by character */
+    public Map<UUID, EventRewards.Payout> getPayouts() {
+        return rewards.payouts();
+    }
+
+    public EventSelector.Purpose getPurpose() {
+        return purpose;
+    }
+
     public int getRewardTiersPaid() {
         return rewards.dispatches();
     }
@@ -506,6 +530,16 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         if (!creditProgress) return;
         if (objectiveContributors != null) objectiveContributors.forEach(player -> participate(player, 1));
         else if (instigator instanceof QPlayer player) participate(player, 1);
+    }
+
+    /** Someone was healed. Keeping others in the fight is taking part as well. */
+    public void creditSupport(QPlayer healer, QPlayer healed) {
+        int points = Math.max(participationProfile.points(EventParticipationProfile.Signal.SUPPORT), creditProgress ? 1 : 0);
+        if (points == 0 || state != EventState.ACTIVE || healer.equals(healed) || !eventParticipation.containsKey(healed.getCharacterId()) || !acceptsSignalFrom(healer)) return;
+        long now = System.currentTimeMillis();
+        if (now - supportedAt.getOrDefault(healer.getCharacterId(), 0L) < EventParticipationProfile.SUPPORT_SECONDS * 1000L) return;
+        supportedAt.put(healer.getCharacterId(), now);
+        participate(healer, points, EventParticipationProfile.Signal.SUPPORT);
     }
 
     public void withObjectiveInstigator(ObjectiveHolder instigator, Runnable action) {
@@ -549,6 +583,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         objectiveDisplayText = null;
         playersInRange.clear();
         eventParticipation.clear();
+        supportedAt.clear();
         scores.clear();
     }
 
@@ -621,10 +656,21 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     }
 
     public void participate(@NotNull QPlayer player, int amount) {
+        participate(player, amount, null);
+    }
+
+    /** @param signal what the character did, null for a task of the event */
+    public void participate(@NotNull QPlayer player, int amount, EventParticipationProfile.Signal signal) {
         if (state != EventState.ACTIVE || player.isClosed() || !player.isDataLoaded()
                 || !acceptsParticipant(player)) return;
         int total = eventParticipation.merge(player.getCharacterId(), amount, Integer::sum);
+        EventVisit visit = visits.get(player.getCharacterId());
+        if (visit != null) visit.count(signal);
         trace.add("credit", player.getName() + " received " + amount + " participation (" + total + " total)");
+    }
+
+    public int getParticipation(UUID character) {
+        return eventParticipation.getOrDefault(character, 0);
     }
 
     public int getEventParticipation(@NotNull QPlayer player) {
@@ -633,7 +679,12 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
 
     /** @return the characters who were in range at any time of the current run */
     public Set<UUID> getPresentInRun() {
-        return Set.copyOf(presentInRun);
+        return Set.copyOf(visits.keySet());
+    }
+
+    /** @return what everyone did who was in range at any time of the current run, by character */
+    public Map<UUID, EventVisit> getVisits() {
+        return java.util.Collections.unmodifiableMap(visits);
     }
 
     /** @return the characters who contributed to the current run, also those who are offline by now */
@@ -691,6 +742,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
 
         author = cfg.getString("author");
         if (author != null && author.isBlank()) author = null;
+        purpose = EventSelector.Purpose.byName(cfg.getString("purpose"));
         cooldown = cfg.getInt("cooldown", 0);
         timeoutSeconds = cfg.getInt("timeoutSeconds", 0);
         range = cfg.getInt("range", 32);

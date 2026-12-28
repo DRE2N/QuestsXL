@@ -61,7 +61,7 @@ export function findChangedFile(index: IndexEntry[], path: string): ContentFileR
 export function insightHash(type: string, path: string) {
   const kind = kindOf(type), name = encodeURIComponent(nameOf(path));
   if (!kind) return undefined;
-  return { skills: `skill=${name}`, enemies: `enemy=${name}`, quests: `quest=${name}`, disciplines: 'disciplines', events: 'events' }[kind];
+  return { skills: `skill=${name}`, enemies: `enemy=${name}`, quests: `quest=${name}`, disciplines: 'disciplines', events: `event=${name}` }[kind];
 }
 
 type Row = Record<string, any>;

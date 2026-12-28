@@ -41,6 +41,8 @@ export function textIn(value: unknown, language: 'en' | 'de'): string | undefine
 }
 
 /** The English text, or the German one if there is no other, without formatting tags. */
+const EVENT_KINDS: Record<string, string> = { world_events: 'any public event', fixed_events: 'any event at a fixed place', incidents: 'any incident' };
+
 export function plainText(value: unknown): string {
   return withoutTags(filledWords(textIn(value, 'en') ?? textIn(value, 'de') ?? ''));
 }
@@ -184,7 +186,8 @@ function describeObjective(entry: QxlEntry, names: Names): StepText | undefined 
     case 'pickup_item': return { title: s`Pick up ${goal} × ${names.item(p.item)}` };
     case 'consume_item': return { title: s`Eat or drink ${goal} × ${names.item(p.item)}` };
     case 'use_item': return { title: s`Use ${names.item(p.item)}` };
-    case 'complete_event': return { title: s`Complete ${goal} × ${listed(p.events ?? p.event ?? 'any event', (id) => humanize(String(id)))}` };
+    case 'complete_event': if (p.select) return { title: s`Complete ${goal} × ${EVENT_KINDS[String(p.select).toLowerCase()] ?? 'any event'}` };
+      return { title: s`Complete ${goal} × ${listed(p.events ?? p.event ?? 'any event', (id) => humanize(String(id)))}` };
     case 'complete_quest': return { title: s`Complete the quest ${humanize(String(p.quest ?? p.id ?? '?'))}` };
     default: return undefined;
   }

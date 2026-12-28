@@ -23,7 +23,9 @@ final class IncidentSelector {
     static Selection select(IncidentRecipe recipe, List<Site> sites, long seed, String centerId,
                             Predicate<NamedLocation> centerAvailable, Predicate<NamedLocation> siteAvailable,
                             boolean explain) {
+        NamedLocation fixed = recipe.slots().get(IncidentRecipe.CENTER).at();
         List<Site> ordered = new ArrayList<>(sites);
+        if (fixed != null) ordered.add(new Site(fixed, recipe.slots().get(IncidentRecipe.CENTER).tags()));
         ordered.sort(Comparator.comparing(site -> site.location().lookupKey()));
         Collections.shuffle(ordered, new Random(seed));
         List<Rejection> rejected = new ArrayList<>();
@@ -36,6 +38,7 @@ final class IncidentSelector {
             if (centerId != null && !center.id().equalsIgnoreCase(centerId)) {
                 continue;
             }
+            if (fixed != null && !center.equals(fixed)) continue;
             String reason;
             if (!site.tags().containsAll(recipe.slots().get(IncidentRecipe.CENTER).tags())) {
                 reason = "Missing required center tags";
@@ -53,7 +56,7 @@ final class IncidentSelector {
                 }
             }
             if (explain && rejected.size() < 100) {
-                rejected.add(new Rejection(center.id(), reason));
+                rejected.add(new Rejection(center, reason));
             }
         }
         return new Selection(selected, List.copyOf(rejected), limited);
@@ -67,7 +70,7 @@ final class IncidentSelector {
                 continue;
             }
             IncidentRecipe.Slot slot = recipe.slots().get(role);
-            List<NamedLocation> matches = sites.stream()
+            List<NamedLocation> matches = slot.at() != null ? java.util.stream.Stream.of(slot.at()).filter(available).toList() : sites.stream()
                     .filter(site -> site.tags().containsAll(slot.tags()))
                     .map(Site::location)
                     .filter(site -> !site.lookupKey().equals(center.lookupKey()))
@@ -75,7 +78,7 @@ final class IncidentSelector {
                     .filter(available)
                     .toList();
             if (matches.isEmpty()) {
-                return new Binding(Map.of(), "No nearby site fits slot '" + role + "'");
+                return new Binding(Map.of(), slot.at() != null ? "The fixed place for '" + role + "' is not free" : "No nearby site fits slot '" + role + "'");
             }
             candidates.put(role, matches);
         }
@@ -133,7 +136,7 @@ final class IncidentSelector {
     record Selection(Map<String, NamedLocation> sites, List<Rejection> rejected, boolean searchLimited) {
     }
 
-    record Rejection(String site, String reason) {
+    record Rejection(NamedLocation site, String reason) {
     }
 
     private record Binding(Map<String, NamedLocation> sites, String reason) {

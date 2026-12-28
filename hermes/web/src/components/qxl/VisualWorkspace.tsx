@@ -1,13 +1,15 @@
-import { IconPlayerPlay } from '@tabler/icons-react';
 import { InsightsSummary } from '../insights/InsightsLink';
-import { useEffect, useMemo, useState } from 'react';
-import { Badge, Box, Button, Group, Modal, Paper, ScrollArea, Tabs, Text, Title } from '@mantine/core';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Badge, Box, Button, Group, Paper, ScrollArea, Tabs, Text, Title } from '@mantine/core';
 import { api } from '../../api/client';
 import type { ContentItem, QxlDocument, Selection } from '../../api/types';
 import type { CheckMessage } from '../checks/CheckMessageCard';
 import { DaedalusModelsWorkspace } from '../daedalus/DaedalusModelsWorkspace';
 import { LiveRun } from '../events/LiveRun';
-import { JOIN_FIRST, useInGame } from '../ingame/InGame';
+import { BrokenPromise, JourneysView } from '../authoring/JourneysView';
+import { PayoutView } from '../authoring/PayoutView';
+import { RehearsalView } from '../authoring/RehearsalView';
+import { UsedByButton } from '../authoring/UsedBy';
 import { MapView } from '../map/MapView';
 import { IncidentsWorkspace } from '../incidents/IncidentsWorkspace';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
@@ -28,10 +30,6 @@ export type GraphProps = {
   sourceJump?: { line: number; column?: number };
   onSelect: (selection: Selection) => void;
   onMutate: MutateDoc;
-  /** Whether the server runs something else than what is open here. */
-  changed: boolean;
-  /** @return whether the open file was published */
-  onPublish: () => Promise<boolean>;
   notify: (message: string, tone?: 'success' | 'error') => void;
   /** The part of the incidents file that is open. */
   incident: string;
@@ -56,7 +54,11 @@ export function VisualWorkspace({ graph, selectedItem, onRefreshItems, onOpenPat
   return <Workspace key={selectedType === 'dialogues' ? selectedPath : selectedType} {...props} onOpenPath={onOpenPath} />;
 }
 
-function GraphWorkspace({ doc, contentId, selection, issues, sourceJump, changed, onSelect, onMutate, onPublish, notify, selectedType, selectedPath, yaml, catalog, assets, disabled, onYamlChange }: WorkspaceProps & GraphProps) {
+function Pane({ children }: { children: ReactNode }) {
+  return <ScrollArea h="calc(100dvh - var(--app-shell-header-height, 54px) - 111px)" type="auto">{children}</ScrollArea>;
+}
+
+function GraphWorkspace({ doc, contentId, selection, issues, sourceJump, onSelect, onMutate, notify, selectedType, selectedPath, yaml, catalog, assets, disabled, onYamlChange }: WorkspaceProps & GraphProps) {
   const [view, setView] = useState<string | null>('editor');
   const [scenario, setScenario] = useState('together');
   const [players, setPlayers] = useState(3);
@@ -67,32 +69,6 @@ function GraphWorkspace({ doc, contentId, selection, issues, sourceJump, changed
   const isEvent = selectedType === 'events';
   const canSimulate = isEvent || selectedType === 'quests' && doc.stages.length > 0;
   const hasMap = ['events', 'quests', 'interactions'].includes(selectedType);
-  const game = useInGame();
-  const [asking, setAsking] = useState(false);
-  const [starting, setStarting] = useState(false);
-  const [note, setNote] = useState('');
-  const startTest = async () => {
-    setStarting(true);
-    try {
-      if (changed && !await onPublish()) return;
-      const result = await api<{ started: boolean; note: string }>('/api/events/test', { method: 'POST', body: JSON.stringify({ id: contentId }) });
-      if (!result.started) notify(result.note, 'error');
-      else {
-        setNote(result.note);
-        setView('run');
-      }
-    } catch (failure) {
-      notify(failure instanceof Error ? failure.message : String(failure), 'error');
-    } finally {
-      setStarting(false);
-      setAsking(false);
-    }
-  };
-  const test = () => {
-    if (!game.online) notify(`${JOIN_FIRST}.`, 'error');
-    else if (changed) setAsking(true);
-    else void startTest();
-  };
   const stopTest = async () => {
     try {
       await api('/api/events/test', { method: 'DELETE', body: JSON.stringify({ id: contentId }) });
@@ -115,23 +91,18 @@ function GraphWorkspace({ doc, contentId, selection, issues, sourceJump, changed
         {folder && <Text c="dimmed" size="sm">{folder}</Text>}
         {disabled && <Badge color="gray" variant="light">Read only</Badge>}
         <InsightsSummary />
-        {isEvent && !disabled && view !== 'run' && <Button size="xs" ml="auto" variant="light" leftSection={<IconPlayerPlay size={15} />} loading={starting} disabled={Boolean(doc.parseError)}
-          title={game.online ? 'Takes you there and starts the event without rewards' : JOIN_FIRST} onClick={test}>Test in game</Button>}
+        {isEvent && <UsedByButton />}
       </Group>
-      <Modal opened={asking} onClose={() => setAsking(false)} title="Publish and test?">
-        <Text size="sm">The server only knows the published version of {name}. Your changes go live for everybody on the server, and the test starts right after.</Text>
-        <Group justify="flex-end" mt="md">
-          <Button variant="subtle" onClick={() => setAsking(false)}>Cancel</Button>
-          <Button loading={starting} onClick={() => void startTest()}>Publish and test</Button>
-        </Group>
-      </Modal>
+      {isEvent && !doc.parseError && view !== 'players' && <BrokenPromise />}
       <Tabs value={view} onChange={setView} className="centerTabs" keepMounted={false}>
         <Tabs.List>
           <Tabs.Tab value="editor">Editor</Tabs.Tab>
           {hasMap && <Tabs.Tab value="map">Map</Tabs.Tab>}
           <Tabs.Tab value="yaml">Raw YAML</Tabs.Tab>
           {canSimulate && <Tabs.Tab value="simulation">Simulation</Tabs.Tab>}
-          {isEvent && !disabled && <Tabs.Tab value="run">Live run</Tabs.Tab>}
+          {isEvent && <Tabs.Tab value="players">Players</Tabs.Tab>}
+          {isEvent && <Tabs.Tab value="payout">Payout</Tabs.Tab>}
+          {isEvent && !disabled && <Tabs.Tab value="run">In game</Tabs.Tab>}
         </Tabs.List>
         <Tabs.Panel value="editor" pt="md">
           <ScrollArea h="calc(100dvh - var(--app-shell-header-height, 54px) - 111px)" type="auto">
@@ -156,9 +127,12 @@ function GraphWorkspace({ doc, contentId, selection, issues, sourceJump, changed
               selection={selection} onScenario={setScenario} onPlayers={setPlayers} onSeed={setSeed} onSelect={onSelect} onShowGraph={() => { setOnGraph(true); setView('editor'); }} />
           </ScrollArea>
         </Tabs.Panel>}
-        {isEvent && !disabled && <Tabs.Panel value="run" pt="md">
-          <ScrollArea h="calc(100dvh - var(--app-shell-header-height, 54px) - 111px)"><LiveRun key={contentId} eventId={contentId} doc={doc} names={names} note={note} onStart={test} onStop={stopTest} onSelect={onSelect} /></ScrollArea>
-        </Tabs.Panel>}
+        {isEvent && <Tabs.Panel value="players" pt="md"><Pane><JourneysView doc={doc} names={names} selection={selection} onSelect={onSelect} /></Pane></Tabs.Panel>}
+        {isEvent && <Tabs.Panel value="payout" pt="md"><Pane><PayoutView /></Pane></Tabs.Panel>}
+        {isEvent && !disabled && <Tabs.Panel value="run" pt="md"><Pane>
+          <RehearsalView key={contentId} doc={doc} names={names} onSelect={onSelect} />
+          <details className="publishedRun"><summary>The published event right now</summary><LiveRun key={contentId} eventId={contentId} doc={doc} names={names} onStop={stopTest} onSelect={onSelect} /></details>
+        </Pane></Tabs.Panel>}
       </Tabs>
     </Box>
   );

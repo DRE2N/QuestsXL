@@ -24,7 +24,9 @@ public enum HermesContentType {
     LOCATIONS("locations", "Named Locations", false, () -> QuestsXL.LOCATIONS),
     GLOBAL_OBJECTIVES("globalObjectives", "Global Objectives", false, () -> QuestsXL.GLOBAL_OBJ),
     PERIODIC_QUESTS("periodicQuests", "Periodic Quests", false, () -> QuestsXL.PERIODIC_QUESTS),
+    INCIDENT_PATTERNS("incidentPatterns", "Incident patterns", false, () -> pluginDataFolder("QuestsXL", "incidentPatterns.yml")),
     INCIDENTS("incidents", "Incidents", false, () -> pluginDataFolder("QuestsXL", "incidents.yml")),
+    PARTICIPATION_PROFILES("participationProfiles", "Participation rules", false, () -> pluginDataFolder("QuestsXL", "participationProfiles.yml")),
     WORLD_POINTS("worldPoints", "Watchtowers & Courses", false, () -> pluginDataFolder("QuestsXL", "worldPoints.yml")),
     AETHER_MOBS("aetherMobs", "Mobs", true, () -> pluginDataFolder("Aether", "creatures")),
     AETHER_CURVES("aetherCurves", "Mob Curves", false, () -> pluginDataFolder("Aether", "mob-attribute-curves.yml")),
@@ -116,7 +118,7 @@ public enum HermesContentType {
     public String gitRootName() {
         return switch (this) {
             case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, ANIMATIONS, BLOCKS, SCENERY, REGIONS, RESPAWNS,
-                    EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, INCIDENTS, WORLD_POINTS -> "QuestsXL";
+                    EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, INCIDENTS, INCIDENT_PATTERNS, PARTICIPATION_PROFILES, WORLD_POINTS -> "QuestsXL";
             case LOCATIONS -> "QuestsXL";
             case AETHER_MOBS, AETHER_CURVES, AETHER_SPAWNS -> "Aether";
             case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES, HEPHAESTUS_JOBS, HEPHAESTUS_VANILLA_RECIPES,
@@ -142,6 +144,8 @@ public enum HermesContentType {
             case GLOBAL_OBJECTIVES -> "globalObjectives.yml";
             case PERIODIC_QUESTS -> "periodicQuests.yml";
             case INCIDENTS -> "incidents.yml";
+            case INCIDENT_PATTERNS -> "incidentPatterns.yml";
+            case PARTICIPATION_PROFILES -> "participationProfiles.yml";
             case WORLD_POINTS -> "worldPoints.yml";
             case AETHER_MOBS -> "creatures/" + normalized;
             case AETHER_CURVES -> "mob-attribute-curves.yml";

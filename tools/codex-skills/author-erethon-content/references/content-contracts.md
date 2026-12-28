@@ -25,6 +25,7 @@ All content lives under `server/plugins/`:
 | Incident recipes & site tags | `QuestsXL\incidents.yml` |
 | Event chains | `QuestsXL\eventChains.yml` |
 | Participation profiles | `QuestsXL\participationProfiles.yml` |
+| Incident patterns | `QuestsXL\incidentPatterns.yml` |
 | Periodic quests & Chronicle | `QuestsXL\periodicQuests.yml` |
 | Watchtowers & courses | `QuestsXL\worldPoints.yml` |
 | Aether mobs | `Aether\creatures` |
@@ -52,7 +53,11 @@ Named locations are stored in `server/plugins/QuestsXL/locations.yml` and expose
 ## Regional events
 
 - Declare every chain step's success and failure targets in `eventChains.yml`. Use `reset` for terminal outcomes.
-- Point `participationProfile` at a shared profile in `participationProfiles.yml`. Remove matching scripted participation awards to avoid double credit.
+- Point `participationProfile` at a shared profile in `participationProfiles.yml`. Remove matching scripted participation awards to avoid double credit. `support` gives points for healing somebody who takes part, at most every 10 seconds.
+- Pay events with `rewardBudget` instead of fixed `rewards`: `size` (`none`, `small`, `side_quest`, `event`, `story_quest`, `dungeon`), `herone` and `shares`, which map the participation needed to a percentage, for example `{1: 40, 5: 100}`. Players get the highest share they reached. `rewards` still work for unique grants and come on top.
+- Mark events for training or tests with `purpose: training` or `purpose: test`, so that they never count for daily and weekly quests.
+- Let `complete_event` objectives pick events with `select: world_events`, `fixed_events` or `incidents`, plus `exclude` for exceptions, instead of listing IDs that go stale.
+- For the story of a broken road, fill in a pattern: `pattern: restore_route`, `version: <number>`, `values`, and `overrides` for exceptions. The parameters are in `incidentPatterns.yml`. Never change a version that is in use, add the next number.
 - Use `incidentSite` for recipe location slots. Populate tags using existing named locations.
 - Everything a goal mentions has to be visible. Give `use_prop` and `location` a `scenery`, show camps, posts and meeting points with `place_scenery` in `onStart`, and leave repaired things behind with `place_scenery` in `onComplete`. Builders add scenery in the game: build it, select it with WorldEdit, `/q scenery save <name>`; `/q scenery` explains the steps.
 - Mark a stage `validateSpawnBudget: true` when its required kills are supplied by direct, fixed `spawn_mob` actions in that stage's `onStart`.

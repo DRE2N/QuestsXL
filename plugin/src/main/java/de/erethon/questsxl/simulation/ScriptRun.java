@@ -23,6 +23,8 @@ final class ScriptRun {
     private static final int LONGEST_RUN = 60 * 60 * 20;
     private static final int UPDATE_INTERVAL = 100;
     private static final int PLAYER_INTERVAL = 60;
+    private static final int VETERAN_INTERVAL = 15;
+    private static final int AWAY = 20 * 20;
     private static final int LOSS_INTERVAL = 20;
     private static final int MOST_STEPS = 20_000;
     private static final int MOST_ENTRIES = 1500;
@@ -40,15 +42,24 @@ final class ScriptRun {
         private final String name;
         private final Map<String, Integer> scores = new HashMap<>();
         private final List<Integer> tiers = new ArrayList<>();
+        private final Map<Prey, Integer> kills = new LinkedHashMap<>();
+        private final Scenario.Guest guest;
         private long nextAction;
+        private long comes;
+        private long supported = -1000;
+        private long leaves = Long.MAX_VALUE;
+        private long returns = Long.MAX_VALUE;
 
-        private Player(String name, long nextAction) {
+        private Player(String name, Scenario.Guest guest, long nextAction) {
             this.name = name;
+            this.guest = guest;
             this.nextAction = nextAction;
         }
     }
 
-    private record Mob(String id, String tag, Goal defense) {
+    private record Prey(String mob, int level, boolean certain) {}
+
+    private record Mob(String id, String tag, Goal defense, int level, boolean certain) {
         boolean matches(Set<String> ids) {
             return ids.contains(id.toLowerCase(Locale.ROOT)) || !tag.isEmpty() && ids.contains(tag.toLowerCase(Locale.ROOT));
         }
@@ -111,12 +122,50 @@ final class ScriptRun {
     private int depth;
     private int guardedSpawned;
     private int guardedLost;
+    private boolean everyoneCounts;
+
+    /** Everyone who helps with an objective takes part, as in the incidents of living regions. */
+    ScriptRun creditingEveryone(boolean everyone) {
+        everyoneCounts = everyone;
+        return this;
+    }
+
+    /** @param half when half of an ordinary run is over */
+    ScriptRun withHalf(double half) {
+        long tick = Math.max(20, Math.round(half * 20));
+        for (Player player : players) {
+            if (player.guest == Scenario.Guest.LATE) {
+                player.comes = tick;
+                player.nextAction = tick + 20;
+            }
+            if (player.guest == Scenario.Guest.DISCONNECTED) {
+                player.leaves = tick;
+                player.returns = tick + AWAY;
+            }
+        }
+        return this;
+    }
+
+    private boolean isPresent(Player player) {
+        return tick >= player.comes && (tick < player.leaves || tick >= player.returns);
+    }
+
+    private List<Player> present() {
+        return players.stream().filter(this::isPresent).toList();
+    }
 
     ScriptRun(Script script, Scenario scenario, EventParticipationProfile profile) {
         this.script = script;
         this.scenario = scenario;
         this.profile = profile;
-        for (int i = 0; i < scenario.players(); i++) players.add(new Player("Player " + (i + 1), 40 + i * 20L));
+        for (int i = 0; i < scenario.players(); i++) players.add(new Player("Player " + (i + 1), null, 40 + i * 20L));
+        if (scenario.guest() != null) players.add(new Player(switch (scenario.guest()) {
+            case HEALER -> "Healer";
+            case BYSTANDER -> "Bystander";
+            case LATE -> "Late joiner";
+            case DISCONNECTED -> "Player who disconnects";
+            case VETERAN -> "Veteran";
+        }, scenario.guest(), 30));
         for (Script.Stage each : script.stages()) {
             for (ScriptNode objective : each.objectives()) {
                 if (script.protectsMobs(objective)) guarded.addAll(objective.ids("mobs", "mob"));
@@ -150,8 +199,9 @@ final class ScriptRun {
         if (outcome == null) outcome = tick > LONGEST_RUN ? Outcome.RUNNING : Outcome.STUCK;
         boolean over = outcome == Outcome.COMPLETED || outcome == Outcome.FAILED || outcome == Outcome.NOT_STARTED;
         return new SimulatedRun(scenario, outcome, seconds(), stage == null ? null : String.valueOf(stage.id()), endedBy, List.copyOf(entries),
-                over ? List.of() : waiting(), players.stream().map(player -> new SimulatedRun.Participant(player.name,
-                participation.getOrDefault(player, 0), List.copyOf(player.tiers))).toList(), guardedSpawned, guardedLost);
+                over ? List.of() : waiting(), players.stream().map(player -> new SimulatedRun.Participant(player.name, player.guest,
+                participation.getOrDefault(player, 0), List.copyOf(player.tiers), player.kills.entrySet().stream().map(kill -> new SimulatedRun.Kill(
+                kill.getKey().mob, kill.getKey().level, kill.getValue(), kill.getKey().certain)).toList())).toList(), guardedSpawned, guardedLost);
     }
 
     // The run
@@ -191,9 +241,10 @@ final class ScriptRun {
         if (outcome == null && loss <= tick) loseGuardedMob();
         if (outcome == null && scenario.active()) {
             for (Player player : players) {
+                if (outcome == null && isPresent(player)) support(player);
                 if (player.nextAction > tick) continue;
-                player.nextAction = tick + PLAYER_INTERVAL;
-                if (outcome == null) act(player);
+                player.nextAction = tick + (player.guest == Scenario.Guest.VETERAN ? VETERAN_INTERVAL : PLAYER_INTERVAL);
+                if (outcome == null && isPresent(player) && player.guest != Scenario.Guest.BYSTANDER) act(player);
             }
         }
         if (outcome == null && update <= tick) {
@@ -247,12 +298,12 @@ final class ScriptRun {
         }
         goal.target = goal.plan.killGoal();
         later(scope, 0, () -> {
-            goal.plan.defenders().forEach(spawn -> addMob(new Mob(spawn.mob(), "defender", goal)));
+            goal.plan.defenders().forEach(spawn -> addMob(new Mob(spawn.mob(), "defender", goal, 0, true)));
             log(Kind.SPAWN, goal.node.path(), goal.plan.defenders().size() + " defenders");
         });
         for (DefensePlan.Wave wave : goal.plan.waves()) {
             later(scope, wave.atSeconds() * 20L, () -> {
-                wave.attackers().forEach(spawn -> addMob(new Mob(spawn.mob(), "", goal)));
+                wave.attackers().forEach(spawn -> addMob(new Mob(spawn.mob(), "", goal, 0, true)));
                 log(Kind.SPAWN, goal.node.path(), wave.attackers().size() + " attackers");
             });
         }
@@ -326,6 +377,8 @@ final class ScriptRun {
     private void reward() {
         boolean all = script.document().getBoolean("giveAllRewards", true);
         participation.forEach((player, points) -> {
+            // Only who is online is paid.
+            if (!isPresent(player)) return;
             List<Integer> reached = script.rewards().keySet().stream().filter(threshold -> threshold <= points).sorted().toList();
             for (int threshold : all || reached.isEmpty() ? reached : List.of(reached.getLast())) {
                 player.tiers.add(threshold);
@@ -445,7 +498,7 @@ final class ScriptRun {
 
     private List<Player> targets(ScriptNode node, Player self) {
         if (self != null) return List.of(self);
-        if (!node.text("mode").equalsIgnoreCase("event_participants")) return List.copyOf(players);
+        if (!node.text("mode").equalsIgnoreCase("event_participants")) return present();
         int least = number(node, "value", 0);
         return participation.entrySet().stream().filter(entry -> entry.getValue() >= least).map(Map.Entry::getKey).toList();
     }
@@ -456,8 +509,10 @@ final class ScriptRun {
             amount = Math.max(1, Math.round(amount * Math.clamp(players.size(), 2, 40) / 10f));
         }
         String mob = node.text("mob").isEmpty() ? node.text("id") : node.text("mob");
+        int level = Math.max(0, number(node, "level", 0));
+        boolean certain = !node.values().contains("amount") || node.text("amount").matches("\\d+");
         if (outcome == null) {
-            for (int i = 0; i < amount; i++) addMob(new Mob(mob, node.text("tag"), null));
+            for (int i = 0; i < amount; i++) addMob(new Mob(mob, node.text("tag"), null, level, certain));
         }
         log(Kind.SPAWN, node.path(), amount + " × " + mob);
     }
@@ -501,7 +556,7 @@ final class ScriptRun {
     }
 
     private Set<Player> credited() {
-        return contributors == null ? new LinkedHashSet<>(players) : contributors;
+        return contributors == null ? new LinkedHashSet<>(present()) : contributors;
     }
 
     private void participate(Player player, int amount, String path) {
@@ -512,10 +567,22 @@ final class ScriptRun {
 
     // Objectives
 
+    /** Heals someone who is already in the fight. */
+    private void support(Player player) {
+        int support = Math.max(profile.support(), everyoneCounts ? 1 : 0);
+        if (player.guest == Scenario.Guest.HEALER && support > 0 && script.event() && participation.keySet().stream().anyMatch(other -> other != player && isPresent(other))
+                && tick - player.supported >= EventParticipationProfile.SUPPORT_SECONDS * 20L) {
+            player.supported = tick;
+            participate(player, support, "participationProfile");
+        }
+    }
+
     private void act(Player player) {
         List<Goal> candidates = new ArrayList<>(goals.stream().filter(goal -> goal.open() && !goal.done).toList());
+        // Where nothing else ends the stage, the optional objectives are the options of a decision.
+        boolean decision = candidates.stream().anyMatch(goal -> goal.node.type().equals("impossible") && required(goal));
         // One of the scenarios takes the side goals along, so that their steps run as well.
-        if (scenario.equals(Scenario.ALONE)) candidates.removeIf(goal -> !required(goal));
+        if (scenario.equals(Scenario.ALONE) && !decision) candidates.removeIf(goal -> !required(goal));
         else candidates.sort(java.util.Comparator.comparing(ScriptRun::required));
         for (Goal goal : candidates) {
             if (goal.open() && work(goal, player)) return;
@@ -525,6 +592,7 @@ final class ScriptRun {
     /** @return whether the player got something done */
     private boolean work(Goal goal, Player player) {
         ScriptNode node = goal.node;
+        if (player.guest == Scenario.Guest.HEALER && Set.of("kill_mob", "timed_defense").contains(node.type())) return false;
         switch (node.type()) {
             case "timer", "wait", "instant", "impossible" -> {
                 return false;
@@ -559,7 +627,7 @@ final class ScriptRun {
         Mob mob = mobs.stream().filter(each -> ids.contains(each.id.toLowerCase(Locale.ROOT)) && !guarded(each)).findFirst().orElse(null);
         if (mob != null || ids.isEmpty() || !outsideMobs(node)) return mob;
         assumed.add(node.path());
-        mob = new Mob(ids.iterator().next(), "", null);
+        mob = new Mob(ids.iterator().next(), "", null, 0, false);
         addMob(mob);
         return mob;
     }
@@ -585,7 +653,8 @@ final class ScriptRun {
         Set<Player> credited = new LinkedHashSet<>();
         if (killer != null) {
             credited.add(killer);
-            credited.add(players.get((players.indexOf(killer) + 1) % players.size()));
+            if (killer.guest != Scenario.Guest.VETERAN) helper(killer, credited);
+            credited.forEach(player -> player.kills.merge(new Prey(mob.id, mob.level, mob.certain), 1, Integer::sum));
         }
         Set<Player> previous = contributors;
         contributors = credited;
@@ -614,6 +683,16 @@ final class ScriptRun {
         }
     }
 
+    /** Whoever fights next to the killer helped. */
+    private void helper(Player killer, Set<Player> credited) {
+        for (int step = 1; step < players.size(); step++) {
+            Player next = players.get((players.indexOf(killer) + step) % players.size());
+            if (!isPresent(next) || next.guest == Scenario.Guest.HEALER || next.guest == Scenario.Guest.BYSTANDER || next.guest == Scenario.Guest.VETERAN) continue;
+            credited.add(next);
+            return;
+        }
+    }
+
     private boolean objectiveConditions(Goal goal, Player instigator) {
         for (ScriptNode condition : goal.node.slot("conditions")) {
             if (check(condition, instigator)) continue;
@@ -627,6 +706,8 @@ final class ScriptRun {
         if (!goal.open() || outcome != null) return;
         goal.progress++;
         changes++;
+        if (everyoneCounts) (contributors != null ? List.copyOf(contributors) : instigator == null ? List.<Player>of() : List.of(instigator))
+                .forEach(player -> participate(player, 1, goal.node.path()));
         ran.add(goal.node.path());
         log(Kind.PROGRESS, goal.node.path(), goal.progress + " of " + goal.target);
         withInstigator(instigator, () -> play(goal.node.slot("onProgress"), actor(goal.node, "scopeProgress", instigator), null));
@@ -702,7 +783,7 @@ final class ScriptRun {
             case "players_in_range" -> {
                 String event = condition.text("event"), mode = condition.text("mode").toLowerCase(Locale.ROOT);
                 if (!script.event() || mode.equals("in_range_player") || !event.isEmpty() && !event.equals(script.id())) yield null;
-                int count = mode.equals("participating") ? participation.size() : players.size();
+                int count = mode.equals("participating") ? participation.size() : present().size();
                 yield count >= number(condition, "min_players", 0) && count <= number(condition, "max_players", 0);
             }
             case "stage" -> !script.event() && self != null && stage != null && condition.text("quest").equals(script.id())

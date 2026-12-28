@@ -4,7 +4,7 @@ import { IconAlertTriangle, IconArrowRight, IconCircleCheck } from '@tabler/icon
 import type { Catalog, ContentType, QxlDocument } from '../../api/types';
 import type { Names } from '../../model/describe';
 import { outgoingConnections } from '../../model/connections';
-import type { UsedBy } from '../../model/editBuffers';
+import { UseList, useUses } from '../authoring/UsedBy';
 import type { CheckMessage } from '../checks/CheckMessageCard';
 
 export type PanelTab = 'edit' | 'problems' | 'connections';
@@ -58,21 +58,16 @@ export function ProblemList({ messages, checked, onNavigate }: { messages: Check
   );
 }
 
-export function ConnectionList({ doc, catalog, names, usedBy, path, types, onOpenId, onOpenPath }: {
-  doc: QxlDocument; catalog: Catalog; names: Names; usedBy: UsedBy[]; path: string; types: ContentType[];
-  onOpenId: (type: string, id: string) => void; onOpenPath: (type: string, path: string) => void;
+export function ConnectionList({ doc, catalog, names, types, onOpenId }: {
+  doc: QxlDocument; catalog: Catalog; names: Names; types: ContentType[]; onOpenId: (type: string, id: string) => void;
 }) {
   const uses = useMemo(() => outgoingConnections(doc, catalog, names), [doc, catalog, names]);
   const label = (type: string) => types.find((item) => item.id === type)?.label ?? type;
-  const users = Array.from(new Set(usedBy.map((use) => use.source))).filter((source) => source !== path && source.includes('/'));
+  const { result: usedBy, error } = useUses();
   return (
     <Stack p="md" gap={4}>
       <Text fw={600}>Used by</Text>
-      {users.length === 0 && <Text size="sm" c="dimmed">No other file refers to this one.</Text>}
-      {users.map((source) => {
-        const slash = source.indexOf('/');
-        return <ConnectionButton key={source} label={source.slice(slash + 1).replace(/\.ya?ml$/, '')} kind={label(source.slice(0, slash))} onClick={() => onOpenPath(source.slice(0, slash), source.slice(slash + 1))} />;
-      })}
+      {usedBy ? <UseList uses={usedBy} /> : <Text size="sm" c="dimmed">{error ?? 'Looking…'}</Text>}
       <Text fw={600} mt="md">Uses</Text>
       {uses.length === 0 && <Text size="sm" c="dimmed">No mobs, items, quests or dialogues yet.</Text>}
       {uses.map((use) => <ConnectionButton key={`${use.type}/${use.id}`} label={use.label} kind={label(use.type)} onClick={() => onOpenId(use.type, use.id)} />)}
