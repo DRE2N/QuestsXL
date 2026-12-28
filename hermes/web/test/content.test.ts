@@ -71,8 +71,10 @@ describe('files', () => {
       expect(text).toContain(type === 'interactions' ? 'some_id:' : 'Some name');
       if (type === 'interactions') expect(content.some_id.objectives.length).toBeGreaterThan(0);
       else if (type === 'hephaestusItems') expect(JSON.parse(content.patch)['minecraft:custom_data']).toContain(content.key);
+      else if (type === 'aetherMobs') expect(content.ai.goals.length).toBeGreaterThan(0);
+      else if (type === 'factionsBuildings') expect(Object.keys(content.effects).length).toBeGreaterThan(0);
       else expect(content.stages.length).toBeGreaterThan(0);
-      expect(text).not.toMatch(/undefined|NaN|\[object/);
+      expect(text).not.toMatch(/undefined|NaN|\[object|&a1/);
     }
   });
 });

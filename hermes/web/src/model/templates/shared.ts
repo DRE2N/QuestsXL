@@ -3,8 +3,11 @@ import type { Point } from '../places';
 
 export type Answers = Record<string, string | number>;
 export type Question = {
-  id: string; label: string; kind: 'mob' | 'item' | 'number' | 'dialogue' | 'quest' | 'upgrade' | 'stat' | 'block' | 'text' | 'choice';
+  id: string; label: string; kind: 'mob' | 'item' | 'number' | 'dialogue' | 'quest' | 'upgrade' | 'stat' | 'block' | 'text' | 'choice'
+    | 'entity' | 'spell' | 'shop' | 'building' | 'resource' | 'population';
   value?: string | number; optional?: boolean;
+  /** The lowest number, usually 1. */
+  min?: number;
   /** The answers of a choice. */
   options?: Array<{ value: string; label: string }>;
 };
@@ -26,7 +29,7 @@ export type Template = {
 export const ADVANCED = 'More advanced';
 export const HERE: TemplatePlace = { id: 'place', label: 'Place' };
 
-export const yaml = (content: unknown) => stringify(content, { lineWidth: 0 });
+export const yaml = (content: unknown) => stringify(content, { lineWidth: 0, aliasDuplicateObjects: false });
 export const both = (en: string, de: string) => `en=${en}; de=${de}`;
 export const message = (en: string, de: string, key = 'message') => ({ key, type: 'message', message: both(en, de) });
 export const sound = (id: string, key = 'sound') => ({ key, type: 'play_sound', sound: id });

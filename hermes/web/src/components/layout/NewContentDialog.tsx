@@ -18,8 +18,8 @@ import { JOIN_FIRST, useInGame } from '../ingame/InGame';
 const SHARED_FILES: Record<string, string> = { hephaestusJobs: 'jobs.yml', hephaestusVanillaRecipes: 'vanilla_recipes.yml', hephaestusJobRecipes: 'recipes.yml' };
 const BLANK = 'blank';
 const TIMED_DEFENSE = 'timedDefense';
-/** Items are found by their ID in lower case. */
-const LOWER_CASE = [WIKI, 'hephaestusItems'];
+/** Items are found by their ID in lower case, and all buildings have one. */
+const LOWER_CASE = [WIKI, 'hephaestusItems', 'factionsBuildings'];
 
 /** Chooses a place in the game. */
 function PlaceRow({ place, chosen, onChoose }: { place: TemplatePlace; chosen: Places[string]; onChoose: (point: Places[string]) => void }) {
@@ -50,6 +50,12 @@ function choicesFor(kind: Question['kind'], assets: AssetCatalog): Choice[] {
   if (kind === 'dialogue') return assetChoices(assets.dialogues);
   if (kind === 'quest') return assetChoices(assets.quests);
   if (kind === 'upgrade') return assetChoices(assets.hephaestusUpgrades);
+  if (kind === 'entity') return assetChoices(assets.entityTypes).map(({ value, label }) => ({ value: value.replace('minecraft:', ''), label }));
+  if (kind === 'spell') return assetChoices(assets.spellbookSpells);
+  if (kind === 'shop') return assetChoices(assets.hephaestusShops);
+  if (kind === 'building') return assetChoices(assets.factionsBuildings);
+  if (kind === 'resource') return assetChoices(assets.factionsResources);
+  if (kind === 'population') return assetChoices(assets.factionsPopulationLevels);
   if (kind === 'block') return assetChoices((assets.blocks ?? []).filter(({ id }) => id.startsWith('minecraft:')));
   if (kind === 'stat') return (assets.attributes ?? []).map(({ id }) => ({ value: id.replace('minecraft:', ''), label: attributeLabel(id) }));
   return craftingItems(assets);
@@ -128,7 +134,7 @@ export function NewContentDialog({ opened, onClose, type, typeLabel, folder: cur
         {template && <div className="fieldRow" style={{ gridTemplateColumns: '1fr 1fr' }}>
           {template.questions.map((question) => {
             const set = (value: string | number) => setAnswers((current) => ({ ...current, [question.id]: value }));
-            if (question.kind === 'number') return <NumberInput key={question.id} label={question.label} min={1} value={answer(question)} onChange={set} />;
+            if (question.kind === 'number') return <NumberInput key={question.id} label={question.label} min={question.min ?? 1} value={answer(question)} onChange={set} />;
             if (question.kind === 'text') return <TextInput key={question.id} label={question.label} placeholder={question.optional ? 'Optional' : undefined} value={answer(question)} onChange={(event) => set(event.currentTarget.value)} />;
             if (question.kind === 'choice') return <Select key={question.id} label={question.label} allowDeselect={false} data={question.options} value={String(answer(question))} onChange={(value) => value && set(value)} />;
             return <AssetSelect key={question.id} label={question.label} placeholder={question.optional ? 'None' : 'Choose'} choices={choicesFor(question.kind, assets)} value={answer(question)} disabled={false} onChange={set} />;
