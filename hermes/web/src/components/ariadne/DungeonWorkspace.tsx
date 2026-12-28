@@ -10,7 +10,7 @@ import { FieldLabel } from '../fields/FieldLabel';
 import { PlainTranslationField } from '../fields/TranslationField';
 import type { WorkspaceProps } from '../workspaces';
 import { DungeonExample } from './DungeonExample';
-import { BLOCKS, GROUP_ROLES, DOORS, HAZARDS, KINDS, LEVELS, LEVEL_RULES, OATHS, PATTERNS, ROLES, TRIALS, TWISTS, attacksOf, withAttacks, type Attack, MAX_RAID_PLAYERS, asRaid, doorsToFights, dungeonProblems, floorsOf, isPiece, raidOf, mixShares } from './dungeon';
+import { type BuiltChamber, BLOCKS, GROUP_ROLES, DOORS, HAZARDS, KINDS, LEVELS, LEVEL_RULES, OATHS, PATTERNS, ROLES, TRIALS, TWISTS, attacksOf, withAttacks, type Attack, MAX_RAID_PLAYERS, asRaid, doorsToFights, dungeonProblems, floorsOf, isPiece, raidOf, mixShares } from './dungeon';
 import './ariadne.css';
 
 const KNOWN = ['name', 'level', 'itemLevel', 'maxPlayers', 'floors', 'chambersPerFloor', 'hordes', 'creatures', 'mixes', 'blocks', 'handmade', 'minLevel', 'difficulty', 'shop', 'twists', 'doors', 'secrets', 'rewards', 'floorStyles', 'hazards', 'trials', 'raid'];
@@ -323,7 +323,6 @@ function Rewards({ data, assets, disabled, update }: SectionProps) {
   </>;
 }
 
-type BuiltChamber = { name: string; kind: string; problems: string[] };
 
 function Chambers({ data, disabled, update }: SectionProps) {
   const [built, setBuilt] = useState<BuiltChamber[]>([]);

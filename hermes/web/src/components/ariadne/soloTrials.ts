@@ -12,6 +12,9 @@ export const TASKS = [
 const TWISTS = ['darkness', 'collapse', 'braziers'];
 export const TRIAL_ID = /^[a-z0-9_]{1,80}$/;
 
+/** A duel needs a chamber for a guardian. */
+export const chamberKind = (task: string) => task === 'duel' ? 'guardian' : 'trial';
+
 /** Mistakes in one trial. Mirrors SoloTrial.load. */
 export function soloTrialProblems(id: string, value: unknown): string[] {
   const trial = asRecord(value);

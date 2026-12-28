@@ -82,6 +82,8 @@ final class HermesDungeons {
         List<String> problems = new ArrayList<>();
         for (SoloTrial trial : SoloTrial.load(config).values()) {
             if (!ariadne().dungeons().containsKey(trial.dungeon())) problems.add(trial.id() + ": There is no dungeon called " + trial.dungeon() + ".");
+            String chamber = trial.chamberProblem(ariadne().chambers().all());
+            if (chamber != null) problems.add(trial.id() + ": " + chamber);
             if (trial.companion() != null && Aether.getInstance().getCreatureManager().getByID(trial.companion()) == null) {
                 problems.add(trial.id() + ": There is no mob called " + trial.companion() + ".");
             }

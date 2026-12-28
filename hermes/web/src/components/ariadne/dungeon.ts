@@ -85,6 +85,8 @@ export const TRIALS = [
 
 export const MAX_RAID_PLAYERS = 8;
 
+export type BuiltChamber = { name: string; kind: string; problems: string[] };
+
 /** The chambers of a raid in their order, or null for a dungeon that is different every time. */
 export const raidOf = (data: Record<string, any>): string[] | null => data.raid && typeof data.raid === 'object' ? (Array.isArray(data.raid.chambers) ? data.raid.chambers.map(String) : []) : null;
 

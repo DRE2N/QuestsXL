@@ -7,16 +7,18 @@ import { humanize } from '../../model/labels';
 import { Card, EditorFrame, EmptyNote, OtherFields, RemoveButton, useYamlForm, type EditorSection } from '../editor/EditorFrame';
 import { AssetSelect, assetChoices, type Choice } from '../fields/AssetSelect';
 import type { WorkspaceProps } from '../workspaces';
-import { TWISTS } from './dungeon';
-import { TASKS, TRIAL_ID, soloTrialProblems } from './soloTrials';
+import { TWISTS, type BuiltChamber } from './dungeon';
+import { TASKS, TRIAL_ID, chamberKind, soloTrialProblems } from './soloTrials';
 
-const KNOWN = ['dungeon', 'floor', 'task', 'strength', 'twist', 'companion'];
+const KNOWN = ['dungeon', 'floor', 'task', 'strength', 'twist', 'companion', 'chamber'];
 
 /** Editor for Ariadne's trials.yml: the chambers behind the trials of Hecate. */
 export function SoloTrialsWorkspace({ selectedPath, yaml, assets, disabled, onYamlChange }: WorkspaceProps) {
   const { data, error, update } = useYamlForm(yaml, onYamlChange);
   const [added, setAdded] = useState('');
   const [dungeons, setDungeons] = useState<Choice[]>([]);
+  const [chambers, setChambers] = useState<BuiltChamber[]>([]);
+  useEffect(() => { void api<BuiltChamber[]>('/api/dungeons/chambers').then(setChambers).catch(() => undefined); }, []);
   useEffect(() => {
     let active = true;
     // Without the list, the ID can still be typed.
@@ -39,10 +41,14 @@ export function SoloTrialsWorkspace({ selectedPath, yaml, assets, disabled, onYa
         <Card title={humanize(id)} hint={`Put the way in into the world with /dungeon entrance create trial:${id}. Name and hint are in Hecate, Trials.`}
           action={<RemoveButton label="Remove trial" disabled={disabled} onClick={() => update('trials', omit(trials, [id]))} />}>
           <Select label="Task" description={TASKS.find((entry) => entry.value === task)?.hint} allowDeselect={false} disabled={disabled} data={TASKS.map(({ value, label }) => ({ value, label }))} value={task || null}
-            onChange={(next) => next && change({ task: next, companion: next === 'companion' ? trial.companion : undefined })} />
+            onChange={(next) => next && change({ task: next, companion: next === 'companion' ? trial.companion : undefined, chamber: chamberKind(next) === chamberKind(task) ? trial.chamber : undefined })} />
           {task === 'companion' && <AssetSelect label="Who to protect" choices={assetChoices(assets.mobs)} value={trial.companion} disabled={disabled} onChange={(next) => change({ companion: next })} />}
           <Select label="Twist" description={TWISTS.find((entry) => entry.value === trial.twist)?.hint} placeholder="None" clearable disabled={disabled} data={TWISTS.map(({ value, label }) => ({ value, label }))}
             value={trial.twist ? String(trial.twist).toLowerCase() : null} onChange={(next) => change({ twist: next ?? undefined })} />
+        </Card>
+        <Card title="Chamber">
+          <AssetSelect label="Built chamber" hint="The same one every time. Without it, one is generated from the blocks of the dungeon." value={trial.chamber} disabled={disabled} onChange={(chamber) => change({ chamber })}
+            choices={chambers.filter((chamber) => chamber.kind === chamberKind(task)).map(({ name }) => ({ value: name, label: humanize(name) }))} />
         </Card>
         <Card title="Enemies and look">
           <AssetSelect label="Dungeon" hint="Its enemies, blocks and level are used." choices={dungeons} value={trial.dungeon} disabled={disabled} onChange={(dungeon) => change({ dungeon })} />
