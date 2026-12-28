@@ -106,7 +106,6 @@ function AdvancedSection({ data, assets, disabled, update, replace }: SectionPro
       <Card title="Natural spawning">
         <div className="fieldRow">
           <Select label="Counts as" allowDeselect={false} data={MOB_CATEGORIES.map((category) => ({ value: category, label: humanize(category) }))} value={String(data.mobCategory || 'MONSTER')} disabled={disabled} onChange={(value) => update('mobCategory', value)} />
-          <AssetSelect label="Spawns in the same places as" choices={entityChoices(assets)} value={stripMinecraft(data.naturalSpawnType || 'zombie')} disabled={disabled} onChange={(value) => update('naturalSpawnType', value || undefined)} />
         </div>
       </Card>
       <Card title="For developers">
