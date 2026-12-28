@@ -5,6 +5,7 @@ import type { AssetCatalog, AssetOption, Catalog, QxlEntry } from '../../api/typ
 import { asRecord, isPlainObject, omit } from '../../lib/values';
 import { plainText } from '../../model/describe';
 import { humanize, slotLabel } from '../../model/labels';
+import { mobClass } from '../../model/mobs';
 import { parseEntryCollection, serializeEntries } from '../../model/qxlDocument';
 import { Advanced, Card, EditorFrame, EmptyNote, OtherFields, useYamlForm } from '../editor/EditorFrame';
 import { AssetSelect } from '../fields/AssetSelect';
@@ -19,21 +20,21 @@ type GoalRow = { priority: number; type: string; args: string[]; raw: string };
 type LootItemRow = { item: string; chance: number };
 type AttributeRow = { key: string; id: string; value?: number; min?: number; max?: number; extras: Record<string, unknown> };
 type LevelRow = { level: string; weight: number; xpMin: number; xpMax: number; xpMode: 'value' | 'range'; items: LootItemRow[]; attributes: AttributeRow[]; extras: Record<string, unknown> };
-type SpellTrigger = 'onAttack' | 'onDamaged' | 'onTimer' | 'onDeath' | 'onTarget';
+type SpellTrigger = 'onAttack' | 'onDamaged' | 'onDeath' | 'onTarget';
 type BehaviorLine = { type: string; args: string[]; raw: string };
 type GoalArgSpec = { name: string; kind: 'entity' | 'spell' | 'boolean' | 'enum' | 'number' | 'string'; default?: string | number | boolean; options?: string[]; description?: string };
 type GoalSpec = { id: string; args: GoalArgSpec[] };
 type BehaviorSpec = { id: string; hint: string; args?: GoalArgSpec[] };
 
-const SPELL_TRIGGERS: SpellTrigger[] = ['onAttack', 'onDamaged', 'onTimer', 'onDeath', 'onTarget'];
+const SPELL_TRIGGERS: SpellTrigger[] = ['onAttack', 'onDamaged', 'onDeath', 'onTarget'];
 const BEHAVIOR_ACTION_SLOTS = ['onEnter', 'onExit', 'onTick', 'onDamaged', 'onAttack', 'onTarget', 'onDeath'];
-const TRIGGER_LABELS: Record<SpellTrigger, string> = { onAttack: 'When it attacks', onDamaged: 'When it takes damage', onTimer: 'From time to time', onDeath: 'When it dies', onTarget: 'When it finds a target' };
+const TRIGGER_LABELS: Record<SpellTrigger, string> = { onAttack: 'When it attacks', onDamaged: 'When it takes damage', onDeath: 'When it dies', onTarget: 'When it finds a target' };
 
 export function AetherMobWorkspace({ selectedPath, yaml, catalog, assets, disabled, onYamlChange }: WorkspaceProps) {
   const { data, error, update, patch } = useYamlForm(yaml, onYamlChange);
   const errors = useMemo(() => validateMob(data, assets), [data, assets]);
   const problems = (...prefixes: string[]) => Object.entries(errors).filter(([field]) => prefixes.some((prefix) => field.startsWith(prefix))).map(([, message]) => message);
-  const props = { data, assets, disabled, update, replace: (field: string, value: unknown) => patch({ [field]: value }) };
+  const props = { data, assets, disabled, update, replace: (field: string, value: unknown) => patch({ [field]: value }), patch };
   return (
     <EditorFrame title={plainText(data.name) || selectedPath || 'New mob'} path={selectedPath} yaml={yaml} disabled={disabled} error={error} onYamlChange={onYamlChange} sections={[
       { id: 'about', label: 'About', problems: problems('class', 'displayType'), render: () => <AboutSection {...props} /> },
@@ -52,13 +53,14 @@ export function AetherMobWorkspace({ selectedPath, yaml, catalog, assets, disabl
 const ELEMENTS = [{ value: 'fire', label: 'Fire' }, { value: 'water', label: 'Water' }, { value: 'earth', label: 'Earth' }, { value: 'air', label: 'Air' }];
 const RANKS = ['trash', 'veteran', 'elite', 'boss'];
 
-function AboutSection({ data, assets, disabled, update, replace }: SectionProps) {
+function AboutSection({ data, assets, disabled, update, replace, patch }: SectionProps) {
+  const look = (fields: Record<string, unknown>) => patch({ ...fields, class: mobClass({ ...data, ...fields }) });
   const isPlayer = String(data.displayType) === 'player';
   return (
     <Card title="About">
       <LocalizedText label="Name" value={data.name} disabled={disabled} onChange={(value) => update('name', value)} />
       <div className="fieldRow">
-        <AssetSelect label="Looks like" choices={entityChoices(assets)} value={stripMinecraft(data.displayType || 'pig')} disabled={disabled} onChange={(value) => update('displayType', value || 'pig')} />
+        <AssetSelect label="Looks like" choices={entityChoices(assets)} value={stripMinecraft(data.displayType || 'pig')} disabled={disabled} onChange={(value) => look({ displayType: value || 'pig' })} />
         <Select label="Rank" description="Stronger ranks have more health and damage at the same level." placeholder="Trash" clearable data={[...new Set([...RANKS, ...(data.rank ? [String(data.rank)] : [])])].map((rank) => ({ value: rank, label: humanize(rank) }))}
           value={data.rank ? String(data.rank) : null} disabled={disabled} onChange={(value) => replace('rank', value || undefined)} />
         <Select label="Weak to" description="Players with a coating of this element deal more damage to it." placeholder="Nothing" clearable data={ELEMENTS}
@@ -66,7 +68,7 @@ function AboutSection({ data, assets, disabled, update, replace }: SectionProps)
       </div>
       {(isPlayer || data.skin) && <TextInput label="Skin" description="The ID or address of a skin on mineskin.org." value={String(data.skin ?? '')} disabled={disabled} onChange={(event) => replace('skin', event.currentTarget.value || undefined)} />}
       {(isPlayer || data.skins) && <TagsInput label="More skins" description="Each mob gets one of them at random." value={listValue(data.skins)} disabled={disabled} onChange={(value) => replace('skins', value.length > 0 ? value : undefined)} />}
-      <TextInput label="Custom model" placeholder="None" value={String(data.modelId ?? data.model ?? '')} disabled={disabled} onChange={(event) => replace(data.modelId != null ? 'modelId' : 'model', event.currentTarget.value || undefined)} />
+      <TextInput label="Custom model" description="The ID of a model from Models." placeholder="None" value={String(data.modelId ?? '')} disabled={disabled} onChange={(event) => look({ modelId: event.currentTarget.value || undefined })} />
       {data.modelId && <NumberInput label="Size of the model" suffix=" %" min={10} max={1000} step={10} maw={240} value={Math.round(Number(data.modelScale ?? 1) * 100)} disabled={disabled} onChange={(value) => value !== '' && replace('modelScale', Number(value) === 100 ? undefined : Number(value) / 100)} />}
     </Card>
   );
@@ -98,7 +100,7 @@ function AdvancedSection({ data, assets, disabled, update, replace }: SectionPro
         <div className="fieldRow">{FLAGS.map(([field, label]) => <Checkbox key={field} label={label} checked={Boolean(config[field] ?? defaultConfigFlag(field))} disabled={disabled} onChange={(event) => update(`config.${field}`, event.currentTarget.checked)} />)}</div>
         <Checkbox label="Every player has one of their own" checked={Boolean(data.instancable)} disabled={disabled} onChange={(event) => update('instancable', event.currentTarget.checked)} />
         <div className="fieldRow">
-          <NumberInput label="Time between two hits (ticks)" min={0} value={Number(config.noDamageTicks ?? 20)} disabled={disabled} onChange={(value) => update('config.noDamageTicks', Number(value || 0))} />
+          <NumberInput label="Time between two hits (ticks)" min={0} value={Number(config.noDamageTicks ?? 3)} disabled={disabled} onChange={(value) => update('config.noDamageTicks', Number(value || 0))} />
           <NumberInput label="Breath under water (ticks)" min={0} value={Number(config.maximumAir ?? 20)} disabled={disabled} onChange={(value) => update('config.maximumAir', Number(value || 0))} />
           <TextInput label="Team" value={String(data.team ?? '')} disabled={disabled} onChange={(event) => replace('team', event.currentTarget.value || undefined)} />
         </div>
@@ -257,7 +259,7 @@ function BehaviorSection({ data, assets, disabled, update }: SectionProps) {
     <Stack gap="sm">
       <Paper p="md" withBorder className="slotBox">
         <Group grow>
-          <ValueField label="Checks every (ticks)" value={behavior.tickInterval ?? 1} kind="number" disabled={disabled} onChange={(value) => mutateBehavior((draft) => { draft.tickInterval = value; })} />
+          <ValueField label="Checks every (ticks)" value={behavior.tickInterval ?? 2} kind="number" disabled={disabled} onChange={(value) => mutateBehavior((draft) => { draft.tickInterval = value; })} />
           <Select label="Starts with" data={stateIds} value={String(behavior.initialState || '')} disabled={disabled} searchable onChange={(value) => mutateBehavior((draft) => { draft.initialState = value || ''; })} />
         </Group>
       </Paper>
@@ -377,6 +379,7 @@ type SectionProps = {
   disabled: boolean;
   update: (path: string, value: unknown) => void;
   replace: (field: string, value: unknown) => void;
+  patch: (fields: Record<string, unknown>) => void;
 };
 
 function GoalTable({ title, value, assets, disabled, onChange }: { title: string; value: string[]; assets: AssetCatalog; disabled: boolean; onChange: (value: string[]) => void }) {
@@ -964,7 +967,7 @@ const MOB_CATEGORIES = ['MONSTER', 'CREATURE', 'AMBIENT', 'AXOLOTLS', 'UNDERGROU
 const GOAL_TYPES: GoalSpec[] = [
   { id: 'float', args: [] },
   { id: 'melee_attack', args: [{ name: 'speed', kind: 'number', default: 1 }, { name: 'followTargetIfNotSeen', kind: 'boolean', default: false }] },
-  { id: 'look_at_players', args: [{ name: 'lookDistance', kind: 'number', default: 20 }, { name: 'probability', kind: 'number', default: 20 }] },
+  { id: 'look_at_players', args: [{ name: 'lookDistance', kind: 'number', default: 20 }, { name: 'probability', kind: 'number', default: 0.02 }] },
   { id: 'random_stroll', args: [{ name: 'speed', kind: 'number', default: 1 }, { name: 'interval', kind: 'number', default: 20 }, { name: 'checkNoActionTime', kind: 'boolean', default: false }] },
   { id: 'random_look_around', args: [] },
   { id: 'random_swim', args: [{ name: 'speed', kind: 'number', default: 1 }, { name: 'interval', kind: 'number', default: 20 }] },
@@ -976,11 +979,9 @@ const GOAL_TYPES: GoalSpec[] = [
   { id: 'ranged_crossbow_attack', args: [{ name: 'attackIntervalMin', kind: 'number', default: 20 }, { name: 'range', kind: 'number', default: 15 }] },
   { id: 'restrict_sun', args: [] },
   { id: 'flee_sun', args: [{ name: 'speed', kind: 'number', default: 1 }] },
-  { id: 'avoid_water', args: [{ name: 'speed', kind: 'number', default: 1 }] },
-  { id: 'door_interact', args: [] },
-  { id: 'avoid_target', args: [{ name: 'entity', kind: 'entity', default: 'player' }, { name: 'maxDistance', kind: 'number', default: 8 }, { name: 'walkSpeed', kind: 'number', default: 1 }, { name: 'sprintSpeed', kind: 'number', default: 1.2 }] },
-  { id: 'cast_spellbook_spell', args: [{ name: 'spell', kind: 'spell', default: '' }, { name: 'mode', kind: 'enum', options: ['SELF', 'TARGET', 'LOCATION'], default: 'TARGET' }, { name: 'cooldown', kind: 'number', default: 100 }, { name: 'range', kind: 'number', default: 16 }] },
-  { id: 'enemy_team_target', args: [{ name: 'checkVisibility', kind: 'boolean', default: false }] }
+  { id: 'avoid_water', args: [{ name: 'speed', kind: 'number', default: 1 }, { name: 'interval', kind: 'number', default: 20 }, { name: 'checkNoActionTime', kind: 'boolean', default: false }] },
+  { id: 'door_interact', args: [{ name: 'closeDoor', kind: 'boolean', default: true }] },
+  { id: 'avoid_target', args: [{ name: 'entity', kind: 'entity', default: 'player' }, { name: 'maxDistance', kind: 'number', default: 8 }, { name: 'walkSpeed', kind: 'number', default: 1 }, { name: 'sprintSpeed', kind: 'number', default: 1.2 }] }
 ] as const;
 
 const BEHAVIOR_ACTIONS: BehaviorSpec[] = [
@@ -988,18 +989,19 @@ const BEHAVIOR_ACTIONS: BehaviorSpec[] = [
   { id: 'set_target_last_attacker', hint: '', args: [] },
   { id: 'clear_target', hint: '', args: [] },
   { id: 'look_at_target', hint: 'maxYaw;maxPitch', args: [{ name: 'maxYaw', kind: 'number', default: 30 }, { name: 'maxPitch', kind: 'number', default: 30 }] },
-  { id: 'move_to_target', hint: 'speed;stopDistance', args: [{ name: 'speed', kind: 'number', default: 1 }, { name: 'stopDistance', kind: 'number', default: 2 }] },
-  { id: 'move_away_from_attacker', hint: 'speed;distance', args: [{ name: 'speed', kind: 'number', default: 1 }, { name: 'distance', kind: 'number', default: 8 }] },
+  { id: 'move_to_target', hint: 'speed', args: [{ name: 'speed', kind: 'number', default: 1 }] },
+  { id: 'move_away_from_attacker', hint: 'distance;speed', args: [{ name: 'distance', kind: 'number', default: 8 }, { name: 'speed', kind: 'number', default: 1 }] },
   {
     id: 'cast_spell',
     hint: 'spell;mode;cooldown;range',
     args: [
       { name: 'spell', kind: 'spell', default: '' },
-      { name: 'mode', kind: 'enum', options: ['SELF', 'TARGET', 'LOCATION'], default: 'TARGET' },
+      { name: 'mode', kind: 'enum', options: ['TARGET', 'NEAREST', 'LAST_DAMAGE', 'SELF'], default: 'TARGET' },
       { name: 'cooldown', kind: 'number', default: 100 },
       { name: 'range', kind: 'number', default: 16 }
     ]
   },
+  { id: 'open_breakbar', hint: '', args: [] },
   { id: 'set_cooldown', hint: 'key;ticks', args: [{ name: 'key', kind: 'string', default: 'default' }, { name: 'ticks', kind: 'number', default: 100 }] },
   { id: 'clear_goals', hint: '', args: [] },
   { id: 'reset_default_goals', hint: '', args: [] },
@@ -1013,11 +1015,13 @@ const BEHAVIOR_CONDITIONS: BehaviorSpec[] = [
   { id: 'target_distance_gt', hint: 'distance', args: [{ name: 'distance', kind: 'number', default: 8 }] },
   { id: 'attacker_distance_lt', hint: 'distance', args: [{ name: 'distance', kind: 'number', default: 8 }] },
   { id: 'attacker_distance_gt', hint: 'distance', args: [{ name: 'distance', kind: 'number', default: 8 }] },
-  { id: 'health_below_percent', hint: 'percent', args: [{ name: 'health %', kind: 'number', default: 50 }] },
-  { id: 'health_above_percent', hint: 'percent', args: [{ name: 'health %', kind: 'number', default: 50 }] },
+  { id: 'health_below_pct', hint: 'percent', args: [{ name: 'health %', kind: 'number', default: 50 }] },
+  { id: 'health_above_pct', hint: 'percent', args: [{ name: 'health %', kind: 'number', default: 50 }] },
   { id: 'state_time_at_least', hint: 'ticks', args: [{ name: 'ticks', kind: 'number', default: 20 }] },
   { id: 'has_target', hint: '', args: [] },
   { id: 'cooldown_ready', hint: 'key', args: [{ name: 'key', kind: 'string', default: 'default' }] },
+  { id: 'breakbar_broken', hint: '', args: [] },
+  { id: 'breakbar_failed', hint: '', args: [] },
   { id: 'qxl_visibility', hint: '', args: [] },
   { id: 'qxl_spawn', hint: '', args: [] }
 ];

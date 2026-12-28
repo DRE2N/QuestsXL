@@ -46,7 +46,7 @@ export function FactionsBuildingWorkspace({ selectedPath, yaml, assets, disabled
           id: 'building', label: 'Building', problems: errors, render: () => <>
             <Card title="Building">
               <div className="fieldRow">
-                <NumberInput label="Size" description="Length of each side in blocks." min={1} value={Number(data.size ?? 1)} disabled={disabled} onChange={(value) => update('size', Number(value || 1))} />
+                <NumberInput label="Size" description="Blocks from the middle to each side." min={1} value={Number(data.size ?? 1)} disabled={disabled} onChange={(value) => update('size', Number(value || 1))} />
                 <Select label="From faction level" data={LEVELS} allowDeselect={false} value={String(data.requiredLevel ?? 'HAMLET').toUpperCase()} disabled={disabled} onChange={(value) => update('requiredLevel', value === 'HAMLET' ? undefined : value)} />
                 <AssetSelect label="Icon in the menu" placeholder="Chest" choices={materialChoices(assets)} value={data.icon} disabled={disabled} onChange={(value) => update('icon', value || undefined)} />
               </div>

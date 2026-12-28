@@ -231,7 +231,6 @@ public class QxlComponentCatalogService {
                 addSynthetic(params, componentId, "conditions", "Conditions required before this objective can progress.", "", false, "Set");
                 addSynthetic(params, componentId, "onConditionFail", "Actions to run when objective conditions fail.", "", false, "Set");
                 addSynthetic(params, componentId, "onProgress", "Actions to run when the objective progresses.", "", false, "Set");
-                addSynthetic(params, componentId, "onFail", "Actions to run when the objective fails.", "", false, "Set");
                 addSynthetic(params, componentId, "onComplete", "Actions to run when the objective completes.", "", false, "Set");
                 addSynthetic(params, componentId, "optional", "Allow this objective to be skipped by stage progression.", "false", false, "boolean");
                 addSynthetic(params, componentId, "persistent", "Keep objective progress across reloads where supported.", "false", false, "boolean");
@@ -240,7 +239,6 @@ public class QxlComponentCatalogService {
                 addSynthetic(params, componentId, "scopeSuccess", "Action scope for success/completion handling.", "", false, "ActionScope");
                 addSynthetic(params, componentId, "scopeProgress", "Action scope for progress actions.", "", false, "ActionScope");
                 addSynthetic(params, componentId, "scopeConditionFail", "Action scope for condition-fail actions.", "", false, "ActionScope");
-                addSynthetic(params, componentId, "scopeFail", "Action scope for fail actions.", "", false, "ActionScope");
                 addSynthetic(params, componentId, "scopeComplete", "Action scope for completion actions.", "", false, "ActionScope");
             }
             default -> {
