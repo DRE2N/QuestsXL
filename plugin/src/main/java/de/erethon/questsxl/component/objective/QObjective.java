@@ -47,6 +47,11 @@ public interface QObjective<T extends Event> extends QComponent {
         return null;
     }
 
+    /** What the content guide calls the way to this objective, null for the name of the event. */
+    default QTranslatable guideName() {
+        return null;
+    }
+
     /** Whether the content guide may lead to a mob of the event while this objective is open. */
     default boolean leadsTo(org.bukkit.entity.Entity entity) {
         return false;

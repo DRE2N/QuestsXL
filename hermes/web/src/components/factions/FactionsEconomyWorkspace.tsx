@@ -15,6 +15,7 @@ export function FactionsEconomyWorkspace({ selectedPath, yaml, disabled, onYamlC
   const data = parsed.data;
   const upkeep: Data = data.upkeep && typeof data.upkeep === 'object' ? data.upkeep : {};
   const disbanding: Data = data.disbanding && typeof data.disbanding === 'object' ? data.disbanding : {};
+  const town: Data = data.townContracts && typeof data.townContracts === 'object' ? data.townContracts : {};
   const deliveries: Data = data.deliveries && typeof data.deliveries === 'object' ? data.deliveries : {};
   const hints = validate(data);
 
@@ -57,6 +58,7 @@ export function FactionsEconomyWorkspace({ selectedPath, yaml, disabled, onYamlC
             <Tabs.List>
               <Tabs.Tab value="editor">Editor</Tabs.Tab>
               <Tabs.Tab value="deliveries">Deliveries</Tabs.Tab>
+              <Tabs.Tab value="contracts">Town contracts</Tabs.Tab>
               <Tabs.Tab value="yaml">Raw YAML</Tabs.Tab>
             </Tabs.List>
             <Tabs.Panel value="editor" pt="md">
@@ -140,6 +142,20 @@ export function FactionsEconomyWorkspace({ selectedPath, yaml, disabled, onYamlC
                 </Group>
               </Stack>
             </Tabs.Panel>
+            <Tabs.Panel value="contracts" pt="md">
+              <Paper p="md" withBorder className="slotBox">
+                <Stack gap="sm">
+                  <Text size="sm" c="dimmed">Leaders and officers can ask for goods on the contract boards. Players of the alliance deliver them and are paid from the town treasury. The goods are those listed under Deliveries.</Text>
+                  <Switch label="Towns can post contracts" checked={town.enabled !== false} disabled={disabled} onChange={(event) => setIn(['townContracts', 'enabled'], event.currentTarget.checked)} />
+                  <SimpleGrid cols={{ base: 1, md: 2 }}>
+                    <NumberInput label="Open contracts per town" value={Number(town.perTown ?? 5)} min={1} max={100} disabled={disabled} onChange={(value) => setIn(['townContracts', 'perTown'], Math.floor(Number(value || 1)))} />
+                    <NumberInput label="Days until a contract ends" description="What is left of the reward goes back to the town." value={Number(town.days ?? 7)} min={1} max={60} disabled={disabled} onChange={(value) => setIn(['townContracts', 'days'], Math.floor(Number(value || 1)))} />
+                    <NumberInput label="Most units per contract" value={Number(town.maximumUnits ?? 1000)} min={1} max={100000} disabled={disabled} onChange={(value) => setIn(['townContracts', 'maximumUnits'], Math.floor(Number(value || 1)))} />
+                    <NumberInput label="Most Herone per unit" description="Keeps officers from emptying the treasury for a friend." value={Number(town.maximumPerUnit ?? 5)} min={0.01} max={10000} decimalScale={2} disabled={disabled} onChange={(value) => setIn(['townContracts', 'maximumPerUnit'], Number(value || 0.01))} />
+                  </SimpleGrid>
+                </Stack>
+              </Paper>
+            </Tabs.Panel>
             <Tabs.Panel value="yaml" pt="md">
               <RawYamlEditor value={yaml} disabled={disabled} onChange={onYamlChange} />
             </Tabs.Panel>
@@ -172,6 +188,15 @@ function validate(data: Data): string[] {
     if (!(growth >= 1 && growth <= 3)) problems.push('upkeep.growth must be between 1 and 3.');
     const penalty = Number(upkeep.unpaidProductionPenalty ?? 0.25);
     if (!(penalty >= 0 && penalty <= 1)) problems.push('upkeep.unpaidProductionPenalty must be between 0 and 1.');
+  }
+  const town = data.townContracts;
+  if (town && typeof town === 'object') {
+    if ('enabled' in town && typeof town.enabled !== 'boolean') problems.push('townContracts.enabled must be true or false.');
+    for (const [key, most] of Object.entries({ perTown: 100, days: 60, maximumUnits: 100000 })) {
+      if (key in town && (!Number.isInteger(town[key]) || town[key] < 1 || town[key] > most)) problems.push(`townContracts.${key} must be a whole number between 1 and ${most}.`);
+    }
+    const price = Number(town.maximumPerUnit ?? 5);
+    if (!(price >= 0.01 && price <= 10000)) problems.push('townContracts.maximumPerUnit must be between 0.01 and 10000.');
   }
   const dis = data.disbanding;
   if (dis && typeof dis === 'object') {

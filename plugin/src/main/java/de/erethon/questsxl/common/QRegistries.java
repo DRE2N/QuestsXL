@@ -177,6 +177,7 @@ public class QRegistries {
         ACTIONS.register("title", SendTitleAction::new);
         ACTIONS.register("enter_combat_mode", de.erethon.questsxl.component.action.EnterCombatModeAction::new);
         ACTIONS.register("leave_combat_mode", de.erethon.questsxl.component.action.LeaveCombatModeAction::new);
+        ACTIONS.register("place_scenery", de.erethon.questsxl.component.action.PlaceSceneryAction::new);
         ACTIONS.register("set_block", SetBlockAction::new);
         ACTIONS.register("set_tracked_event", SetTrackedEventAction::new);
         ACTIONS.register("set_tracked_quest", SetTrackedQuestAction::new);

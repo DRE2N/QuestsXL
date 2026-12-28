@@ -20,6 +20,31 @@ export function incidentName(id: string, value: unknown): string {
   return name.charAt(0).toUpperCase() + name.slice(1);
 }
 
+const SCENERY_STEPS = ['use_prop', 'location', 'place_scenery'];
+
+export type SceneryStep = { key: string; type: string; scenery?: string; set: (scenery: string | undefined) => unknown };
+
+/** Every step of the stages that can show scenery. `set` returns the stages with another choice. */
+export function scenerySteps(stages: unknown): SceneryStep[] {
+  const steps: SceneryStep[] = [];
+  const visit = (value: unknown, replace: (next: unknown) => unknown, name = '') => {
+    if (Array.isArray(value)) value.forEach((entry, at) => visit(entry, (next) => replace(value.map((other, index) => index === at ? next : other))));
+    else if (value && typeof value === 'object') {
+      const step = value as Record<string, unknown>;
+      if (SCENERY_STEPS.includes(String(step.type))) {
+        const { scenery, ...rest } = step;
+        steps.push({
+          key: String(step.key ?? name), type: String(step.type), scenery: scenery == null ? undefined : String(scenery),
+          set: (next) => replace(next ? { ...rest, scenery: next } : rest)
+        });
+      }
+      for (const [key, child] of Object.entries(step)) if (key !== 'location') visit(child, (next) => replace({ ...step, [key]: next }), key);
+    }
+  };
+  visit(stages, (next) => next);
+  return steps;
+}
+
 /** The most common mistakes in a recipe. The server checks the steps as well. */
 export function recipeProblems(id: string, value: unknown): string[] {
   const recipe = asRecord(value), event = asRecord(recipe.event), slots = asRecord(recipe.slots);
@@ -38,6 +63,9 @@ export function recipeProblems(id: string, value: unknown): string[] {
     const regional = asRecord(recipe.regional);
     if (recipe.automatic === true) problems.push('An incident for living regions cannot start by itself as well.');
     if (Number(regional.minThreat ?? 0) > Number(regional.maxThreat ?? 3)) problems.push('The lowest threat is above the highest.');
+  }
+  if ('regional' in recipe) for (const step of scenerySteps(event.stages)) {
+    if (!step.scenery) problems.push(`Players cannot see where “${step.key}” is. Pick its scenery.`);
   }
   const used = JSON.stringify([event, recipe.regional ?? null]).matchAll(/\{\{\s*([A-Za-z0-9_.-]+)\s*}}/g);
   for (const name of new Set([...used].map((match) => match[1]))) {

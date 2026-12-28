@@ -66,7 +66,7 @@ function Pay({ data, disabled, update, items }: Props & { items: Choice[] }) {
   const number = (band: Record<string, any>, index: number, key: string, label: string) => <NumberInput label={label} min={0} allowDecimal={false} value={Number(band[key] ?? 0)} disabled={disabled} onChange={(next) => next !== '' && change(index, { [key]: Number(next) })} />;
   const last = Number(bands.at(-1)?.to ?? 0);
   return (
-    <Card title="Pay by level" hint="Players in the same range of levels get the same contracts.">
+    <Card title="Pay by level" hint="Everyone sees the same contracts and is paid by their own level.">
       {bands.map((band, index) => {
         const paid = Object.entries(asRecord(band.items));
         const write = (next: Array<[string, unknown]>) => change(index, { items: Object.fromEntries(next) });

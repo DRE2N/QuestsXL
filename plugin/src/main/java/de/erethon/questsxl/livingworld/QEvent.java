@@ -91,6 +91,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
     private boolean creditProgress;
     private final Map<UUID, Runnable> ownedMobs = new LinkedHashMap<>();
     private RuntimeScope stageTasks;
+    private RuntimeScope runTasks;
     private EventParticipationProfile participationProfile = EventParticipationProfile.NONE;
     private final EventSignals signals = new EventSignals();
     private boolean playtest;
@@ -308,6 +309,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         timeLastCompleted = 0;
         currentStage = first;
         stageTasks = new RuntimeScope();
+        runTasks = new RuntimeScope();
         saveState();
         if (playActions(startActions, stageTasks)) activateStage(first);
         return true;
@@ -449,6 +451,11 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         return stageTasks;
     }
 
+    /** Lasts through all stages, null while the event is not running. */
+    public RuntimeScope getRunTasks() {
+        return runTasks;
+    }
+
     public UUID getRunId() {
         return runId;
     }
@@ -523,6 +530,8 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         if (stageTasks != null) stageTasks.close();
         stageTasks = null;
         clearObjectives();
+        if (runTasks != null) runTasks.close();
+        runTasks = null;
         runId = null;
         signals.clear();
         List<Runnable> cleanupActions = List.copyOf(ownedMobs.values());

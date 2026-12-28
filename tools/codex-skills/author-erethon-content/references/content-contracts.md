@@ -54,6 +54,7 @@ Named locations are stored in `server/plugins/QuestsXL/locations.yml` and expose
 - Declare every chain step's success and failure targets in `eventChains.yml`. Use `reset` for terminal outcomes.
 - Point `participationProfile` at a shared profile in `participationProfiles.yml`. Remove matching scripted participation awards to avoid double credit.
 - Use `incidentSite` for recipe location slots. Populate tags using existing named locations.
+- Everything a goal mentions has to be visible. Give `use_prop` and `location` a `scenery`, show camps, posts and meeting points with `place_scenery` in `onStart`, and leave repaired things behind with `place_scenery` in `onComplete`.
 - Mark a stage `validateSpawnBudget: true` when its required kills are supplied by direct, fixed `spawn_mob` actions in that stage's `onStart`.
 - Keep generated `event-chain-state.yml` and `event-runs.tsv` out of authoring bundles.
 

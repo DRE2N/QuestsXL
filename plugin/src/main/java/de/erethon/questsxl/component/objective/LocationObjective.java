@@ -8,6 +8,9 @@ import de.erethon.questsxl.common.script.QTranslatable;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
 import de.erethon.questsxl.livingworld.ContentGuide;
+import de.erethon.questsxl.livingworld.QEvent;
+import de.erethon.questsxl.scenery.PlacedScenery;
+import de.erethon.questsxl.scenery.Scenery;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.event.player.PlayerMoveEvent;
@@ -37,9 +40,18 @@ public class LocationObjective extends QBaseObjective<PlayerMoveEvent> {
     private int range;
     @QParamDoc(name = "guide", description = "Whether the content guide and the minimap lead players here. Turn this off if finding the place is part of the challenge", def = "true")
     private boolean guide;
+    @QParamDoc(name = "scenery", description = "Shows this at the place, with the objective's text above it. Only in events")
+    private Scenery scenery;
 
     public QLocation getLocation() {
         return loc;
+    }
+
+    @Override
+    public void onStart(ActiveObjective active) {
+        super.onStart(active);
+        if (scenery == null || !(active.getHolder() instanceof QEvent event)) return;
+        PlacedScenery.of(event, loc.get(event.getLocation()), scenery, 1).labelled(guideName() == null ? null : guideName().get()).marked(guide).start(active.getRuntimeScope());
     }
 
     @Override
@@ -72,6 +84,7 @@ public class LocationObjective extends QBaseObjective<PlayerMoveEvent> {
         loc = cfg.getQLocation("location");
         range = cfg.getInt("range", 1);
         guide = cfg.getBoolean("guide", true);
+        scenery = cfg.contains("scenery") ? Scenery.byName(cfg.getString("scenery")) : null;
         if (range <= 0) {
             throw new RuntimeException("The location objective in " + cfg.getName() + " contains a negative range.");
         }

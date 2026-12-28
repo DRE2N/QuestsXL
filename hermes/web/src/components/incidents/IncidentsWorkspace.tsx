@@ -8,17 +8,18 @@ import { AssetSelect, assetChoices } from '../fields/AssetSelect';
 import { StructuredValueField } from '../fields/StructuredValueField';
 import { TranslationField } from '../fields/TranslationField';
 import type { WorkspaceProps } from '../workspaces';
-import { GROUPS, SIDES, TASKS, THREATS, VARIABLES, incidentName, isRecipeId, recipeProblems } from './incidents';
+import { GROUPS, SIDES, TASKS, THREATS, VARIABLES, incidentName, isRecipeId, recipeProblems, scenerySteps } from './incidents';
 
 type RecipeProps = { recipe: Record<string, any>; disabled: boolean; change: (fields: Record<string, unknown>) => void };
 
 const withoutEmpty = (value: Record<string, unknown>) => Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined));
 
 /** Editor for incidents.yml. An incident is an event that happens at places picked by their tags. */
-export function IncidentsWorkspace({ selectedPath, yaml, assets, disabled, onYamlChange }: WorkspaceProps) {
+export function IncidentsWorkspace({ selectedPath, yaml, catalog, assets, disabled, onYamlChange }: WorkspaceProps) {
   const { data, error, update } = useYamlForm(yaml, onYamlChange);
   const [added, setAdded] = useState('');
   const recipes = asRecord(data.recipes);
+  const scenery = catalog.objectives.find((entry) => entry.id === 'use_prop')?.params.find((param) => param.name === 'scenery')?.options ?? [];
   const add = (id: string, recipe: unknown) => update('recipes', { ...recipes, [id]: recipe });
   const freeCopy = (id: string) => { let number = 2; while (`${id}_${number}` in recipes) number++; return `${id}_${number}`; };
   const sections: EditorSection[] = Object.entries(recipes).map(([id, value]) => {
@@ -31,6 +32,7 @@ export function IncidentsWorkspace({ selectedPath, yaml, assets, disabled, onYam
         <About {...props} id={id} onCopy={() => add(freeCopy(id), structuredClone(recipe))} onRemove={() => update('recipes', omit(recipes, [id]))} />
         <Regional {...props} />
         <Places {...props} />
+        <SceneryCard {...props} options={scenery} />
         <Card title="Stages" hint={`Goals and steps as in an event. A location can be “incidentSite” with the name of a place.${recipe.regional ? ` Living regions fill in ${VARIABLES.map((name) => `{{${name}}}`).join(', ')}.` : ''}`}>
           <Advanced label="Edit stages"><StructuredValueField label="Stages" value={recipe.event?.stages ?? []} disabled={disabled} onChange={(stages) => change({ event: { ...asRecord(recipe.event), stages } })} /></Advanced>
           <pre className="incidentSteps">{stringify(recipe.event?.stages ?? [])}</pre>
@@ -131,6 +133,19 @@ function Regional({ recipe, disabled, change }: RecipeProps) {
           </div>
         </Advanced>
       </>}
+    </Card>
+  );
+}
+
+function SceneryCard({ recipe, disabled, change, options }: RecipeProps & { options: string[] }) {
+  const event = asRecord(recipe.event), steps = scenerySteps(event.stages);
+  if (steps.length === 0) return null;
+  return (
+    <Card title="Scenery" hint="What players see at the places. It appears with the incident and does not change the map.">
+      <div className="fieldRow">
+        {steps.map((step, index) => <Select key={index} label={humanize(step.key)} placeholder="Nothing" clearable={step.type === 'location'} allowDeselect={false} searchable data={[...new Set([...options, ...(step.scenery ? [step.scenery] : [])])].map((value) => ({ value, label: humanize(value) }))}
+          value={step.scenery ?? null} disabled={disabled} onChange={(next) => change({ event: { ...event, stages: step.set(next ?? undefined) } })} />)}
+      </div>
     </Card>
   );
 }

@@ -1,6 +1,6 @@
 import { asRecord } from '../../lib/values';
 
-export type NumberField = { key: string; label: string; hint?: string; min: number; max: number; whole?: boolean; share?: boolean; advanced?: boolean };
+export type NumberField = { key: string; label: string; hint?: string; min: number; max: number; whole?: boolean; share?: boolean; advanced?: boolean; optional?: boolean };
 
 /** The numbers of living.yml. Limits are those of LivingConfig.validate. */
 export const LIVING_FIELDS: Record<string, NumberField[]> = {
@@ -41,11 +41,12 @@ export const LIVING_FIELDS: Record<string, NumberField[]> = {
     { key: 'sitesPerRegion', label: 'Places in a region', min: 1, max: 30, whole: true, advanced: true }
   ],
   contracts: [
-    { key: 'home', label: 'In own regions', hint: 'Per day.', min: 0, max: 10, whole: true },
-    { key: 'foreign', label: 'In regions of others', hint: 'Per day.', min: 0, max: 10, whole: true },
+    { key: 'home', label: 'In own regions', hint: 'Per day, for the whole alliance.', min: 0, max: 10, whole: true },
+    { key: 'foreign', label: 'In regions of others', hint: 'Per day, for the whole alliance.', min: 0, max: 10, whole: true },
     { key: 'solo', label: 'Of these for one player', min: 0, max: 10, whole: true },
     { key: 'group', label: 'Of these for a group', min: 0, max: 10, whole: true },
-    { key: 'groupBonus', label: 'Extra pay for group contracts', min: 0, max: 10, share: true }
+    { key: 'groupBonus', label: 'Extra pay for group contracts', min: 0, max: 10, share: true },
+    { key: 'reach', label: 'Levels above the player', hint: 'Weaker players can start contracts up to this many levels above them. Empty is 2.', min: 0, max: 100, whole: true, optional: true }
   ],
   leaders: [
     { key: 'maximumPerAlliance', label: 'At most per alliance', min: 0, max: 20, whole: true },
@@ -59,8 +60,9 @@ export type LivingProblems = Record<'regions' | 'incidents' | 'contracts' | 'lea
 
 /** Mistakes by section. Mirrors LivingConfig.validate. */
 export function livingProblems(data: Record<string, any>): LivingProblems {
-  const numbers = (section: string) => LIVING_FIELDS[section].flatMap(({ key, label, min, max, whole, share }) => {
+  const numbers = (section: string) => LIVING_FIELDS[section].flatMap(({ key, label, min, max, whole, share, optional }) => {
     const value = asRecord(data[section])[key];
+    if (optional && value == null) return [];
     if (typeof value !== 'number' || !Number.isFinite(value) || (whole && !Number.isInteger(value))) return [`${label}: enter a ${whole ? 'whole ' : ''}number.`];
     return value < min || value > max ? [`${label}: must be from ${share ? min * 100 : min} to ${share ? `${max * 100} %` : max}.`] : [];
   });

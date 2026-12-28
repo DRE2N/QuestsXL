@@ -255,6 +255,8 @@ public class ContentGuide {
 
     private void updateTarget() {
         Location from = player.getPlayer().getLocation();
+        // The way to an incident ends where it begins, from there on its objectives show the way.
+        if (tracked != null && objective != null && leadsToIncident(tracked, from)) stopTracking();
         Target next = course != null ? course : tracked;
         if (next == null || next.location().getWorld() != from.getWorld()) {
             next = objective;
@@ -268,6 +270,13 @@ public class ContentGuide {
             next = null;
         }
         target = next;
+    }
+
+    private boolean leadsToIncident(Target place, Location from) {
+        QEvent event = player.getTrackedEvent();
+        if (event == null || !event.isIncident() || !place.location().getWorld().equals(from.getWorld())) return false;
+        Location center = event.getCenterLocation();
+        return Math.hypot(place.location().getX() - center.getX(), place.location().getZ() - center.getZ()) <= WAYPOINT_DISTANCE;
     }
 
     private static boolean hasReached(Target place, Location from) {
@@ -334,6 +343,7 @@ public class ContentGuide {
     private Target closestObjective(Set<ActiveObjective> objectives, Completable owner, Kind kind, String id, QTranslatable name) {
         Location from = player.getPlayer().getLocation();
         Location best = null;
+        QTranslatable bestName = name;
         // Nobody knows the places of incidents, so their mobs are shown as well.
         QEvent mobs = kind == Kind.EVENT && player.getTrackedEvent() != null && player.getTrackedEvent().isIncident() ? player.getTrackedEvent() : null;
         for (ActiveObjective active : objectives) {
@@ -345,7 +355,10 @@ public class ContentGuide {
                     Entity mob = Bukkit.getEntity(mobId);
                     if (mob == null || mob.isDead() || mob.getWorld() != from.getWorld() || !active.getObjective().leadsTo(mob)) continue;
                     Location location = mob.getLocation();
-                    if (best == null || location.distanceSquared(from) < best.distanceSquared(from)) best = location;
+                    if (best == null || location.distanceSquared(from) < best.distanceSquared(from)) {
+                        best = location;
+                        bestName = nameOf(active, kind, name);
+                    }
                 }
             }
             QLocation goal = active.getObjective().guideLocation();
@@ -360,9 +373,16 @@ public class ContentGuide {
             }
             if (location.getWorld() == from.getWorld() && (best == null || location.distanceSquared(from) < best.distanceSquared(from))) {
                 best = location;
+                bestName = nameOf(active, kind, name);
             }
         }
-        return best == null ? null : new Target(id, kind, name == null ? Component.text(id) : name.get(), best);
+        return best == null ? null : new Target(id, kind, bestName == null ? Component.text(id) : bestName.get(), best);
+    }
+
+    /** The name of an event is already above its objectives. */
+    private static QTranslatable nameOf(ActiveObjective active, Kind kind, QTranslatable name) {
+        QTranslatable goal = kind == Kind.EVENT ? active.getObjective().guideName() : null;
+        return goal == null ? name : goal;
     }
 
     private Explorable getClosestInSet(ExplorationSet set) {

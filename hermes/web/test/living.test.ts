@@ -3,7 +3,7 @@ import { parse } from 'yaml';
 import { soloTrialProblems } from '../src/components/ariadne/soloTrials';
 import { livingProblems } from '../src/components/factions/living';
 import { NEW_RECIPE } from '../src/components/incidents/IncidentsWorkspace';
-import { incidentName, recipeProblems } from '../src/components/incidents/incidents';
+import { incidentName, recipeProblems, scenerySteps } from '../src/components/incidents/incidents';
 import { starterYaml } from '../src/model/starters';
 
 const starter = (type: string) => parse(starterYaml(type, 'x.yml', {} as never));
@@ -34,6 +34,12 @@ describe('solo trials', () => {
 });
 
 describe('incidents', () => {
+  test('changes scenery deep inside the stages only', () => {
+    const stages = [{ id: 0, objectives: [{ key: 'mark', type: 'use_prop', scenery: 'marker_broken', onComplete: [{ key: 'restored', type: 'place_scenery', scenery: 'marker' }] }] }];
+    const steps = scenerySteps(stages);
+    expect(steps.map((step) => step.key)).toEqual(['mark', 'restored']);
+    expect(steps[1].set('planks')).toEqual([{ id: 0, objectives: [{ ...stages[0].objectives[0], onComplete: [{ key: 'restored', type: 'place_scenery', scenery: 'planks' }] }] }]);
+  });
   test('a new incident has no mistakes', () => expect(recipeProblems('living_new', NEW_RECIPE)).toEqual([]));
 
   test('names have words for what is only known in the game', () => {

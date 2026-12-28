@@ -9,6 +9,7 @@ import java.util.List;
 public final class RuntimeScope implements AutoCloseable {
 
     private final List<BukkitTask> tasks = new ArrayList<>();
+    private final List<Runnable> cleanups = new ArrayList<>();
     private boolean closed;
 
     public synchronized BukkitTask later(Runnable runnable, long delayTicks) {
@@ -23,6 +24,12 @@ public final class RuntimeScope implements AutoCloseable {
         BukkitTask task = QuestsXL.get().getServer().getScheduler().runTaskTimer(QuestsXL.get(), runnable, delayTicks, periodTicks);
         tasks.add(task);
         return task;
+    }
+
+    /** Runs once when the scope ends. */
+    public synchronized void onClose(Runnable cleanup) {
+        ensureOpen();
+        cleanups.add(cleanup);
     }
 
     public synchronized int queuedTasks() {
@@ -50,5 +57,8 @@ public final class RuntimeScope implements AutoCloseable {
             if (!task.isCancelled()) task.cancel();
         });
         tasks.clear();
+        List<Runnable> closing = List.copyOf(cleanups);
+        cleanups.clear();
+        closing.forEach(Runnable::run);
     }
 }

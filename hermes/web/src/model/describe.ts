@@ -147,6 +147,7 @@ function describeAction(entry: QxlEntry, names: Names): StepText | undefined {
     case 'play_cutscene': return { title: s`Play the cutscene ${p.cutscene ?? '?'}` };
     case 'teleport': return { title: s`Teleport to ${place(p.target ?? p.location) || '?'}` };
     case 'track_location': return { title: s`Show the way to ${plainText(p.name) || place(p.location) || '?'}` };
+    case 'place_scenery': return { title: s`Show ${humanize(String(p.scenery ?? '?')).toLowerCase()}${place(p.location) ? ` at ${place(p.location)}` : ''}` };
     case 'set_block': return { title: s`Change the block at ${place(p.location) || '?'} to ${names.item(p.material)}` };
     case 'enter_instance': return { title: s`Show the version ${humanize(String(p.template ?? '?'))} of this place` };
     case 'exit_instance': return { title: ['Show the normal version of this place'] };
@@ -168,7 +169,7 @@ function describeObjective(entry: QxlEntry, names: Names): StepText | undefined 
     case 'interact_mob': return { title: s`Talk to ${listed(p.mob ?? p.mobs, names.mob)}` };
     case 'deliver_item': return { title: s`Bring ${goal} × ${names.item(p.item)} to ${listed(p.mob ?? p.mobs, names.mob)}` };
     case 'block_interact': return { title: s`Use the block at ${place(p.location) || '?'}`, detail: details(Number(p.holdTime ?? 0) > 0 && `hold for ${duration(p.holdTime)}`) };
-    case 'use_prop': return { title: s`Use ${names.item(p.block)}${place(p.location) ? ` at ${place(p.location)}` : ''}`, detail: details(Number(p.holdTime ?? 0) > 0 && `hold for ${duration(p.holdTime)}`) };
+    case 'use_prop': return { title: s`Use ${p.scenery ? humanize(String(p.scenery)).toLowerCase() : names.item(p.block)}${place(p.location) ? ` at ${place(p.location)}` : ''}`, detail: details(Number(p.holdTime ?? 0) > 0 && `hold for ${duration(p.holdTime)}`) };
     case 'escort_mob': return { title: s`Escort ${names.mob(p.mob)} to ${place(p.destination) || '?'}` };
     case 'break_block': return { title: s`Break ${goal} × ${listed(p.block ?? p.blocks, names.item)}` };
     case 'location': return { title: s`Reach ${place(p.location) || '?'}`, detail: details(p.range != null && `within ${p.range} blocks`) };

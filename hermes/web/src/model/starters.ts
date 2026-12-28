@@ -168,6 +168,7 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
       memberView: true,
       deliveryBatch: 64,
       deliveries: { GRAIN: { item: 'WHEAT', itemsPerUnit: 1 }, WOOD: { item: 'OAK_LOG', itemsPerUnit: 1 } },
+      townContracts: { enabled: true, perTown: 5, days: 7, maximumUnits: 1000, maximumPerUnit: 5 },
       disbanding: { enabled: false, inactiveDays: 21, minimumUpkeep: 25, escalationPerWeek: 0.5, protectionDays: 14, ruinDays: 90, renature: true }
     });
   }

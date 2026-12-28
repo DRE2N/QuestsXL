@@ -417,6 +417,11 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
         return failActions;
     }
 
+    @Override
+    public QTranslatable guideName() {
+        return displayText;
+    }
+
     /**
      * @return the text that is displayed to the player.
      */
