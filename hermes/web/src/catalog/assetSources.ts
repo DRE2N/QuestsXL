@@ -1,4 +1,4 @@
-import type { AssetCatalog, AssetOption, EditorKind } from '../api/types';
+import type { AssetCatalog, AssetOption, ComponentParam, EditorKind } from '../api/types';
 
 const sources: Record<string, keyof AssetCatalog> = {
   'qxl.quests': 'quests', 'qxl.events': 'events', 'qxl.dialogues': 'dialogues',
@@ -19,6 +19,11 @@ const legacy: Partial<Record<EditorKind, [string, boolean?]>> = {
   traitline: ['hecate.traitlines'], traitlineList: ['hecate.traitlines', true],
   world: ['bukkit.worlds'], material: ['bukkit.materials']
 };
+
+/** Some steps read several values from a single text with commas instead of a list. */
+export function isCommaText(kind: EditorKind | undefined, param?: ComponentParam) {
+  return kind === 'blockList' || Boolean(param?.multiple) && param?.javaType === 'Set';
+}
 
 export function assetBinding(assets: AssetCatalog, kind: EditorKind | undefined, source?: string, multiple?: boolean) {
   const binding = kind ? legacy[kind] : undefined;

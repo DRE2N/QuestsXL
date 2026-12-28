@@ -183,9 +183,10 @@ function describeObjective(entry: QxlEntry, names: Names): StepText | undefined 
     case 'timed_defense': return { title: s`Defend for ${duration(p.duration ?? p.time)}` };
     case 'job_craft_item': return { title: s`Craft ${goal} × ${names.item(p.item)}` };
     case 'drop_item': return { title: s`Drop ${goal} × ${names.item(p.item)}` };
-    case 'pickup_item': return { title: s`Pick up ${goal} × ${names.item(p.item)}` };
-    case 'consume_item': return { title: s`Eat or drink ${goal} × ${names.item(p.item)}` };
-    case 'use_item': return { title: s`Use ${names.item(p.item)}` };
+    case 'catch_fish': return { title: s`Catch ${goal} × ${p.item && String(p.item) ? listed(p.item, names.item) : 'any fish'}` };
+    case 'pickup_item': return { title: s`Pick up ${goal} × ${listed(p.item, names.item)}` };
+    case 'consume_item': return { title: s`Eat or drink ${goal} × ${listed(p.item, names.item)}` };
+    case 'use_item': return { title: s`Use ${listed(p.item, names.item)}` };
     case 'complete_event': if (p.select) return { title: s`Complete ${goal} × ${EVENT_KINDS[String(p.select).toLowerCase()] ?? 'any event'}` };
       return { title: s`Complete ${goal} × ${listed(p.events ?? p.event ?? 'any event', (id) => humanize(String(id)))}` };
     case 'complete_quest': return { title: s`Complete the quest ${humanize(String(p.quest ?? p.id ?? '?'))}` };

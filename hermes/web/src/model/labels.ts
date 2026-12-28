@@ -49,6 +49,7 @@ const COMPONENT_LABELS: Record<string, string> = {
   'objective:job_craft_item': 'Craft a job item',
   'objective:break_block': 'Break blocks',
   'objective:place_item': 'Place a block',
+  'objective:catch_fish': 'Catch fish',
   'objective:pickup_item': 'Pick up items',
   'objective:drop_item': 'Drop an item',
   'objective:consume_item': 'Eat or drink something',

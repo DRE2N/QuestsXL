@@ -278,6 +278,7 @@ public class QRegistries {
         OBJECTIVES.register("wait", WaitObjective::new);
         if (qxl.isHephaestusEnabled()) {
             QuestsXL.log("Found Hephaestus, enabling Hephaestus objectives.");
+            OBJECTIVES.register("catch_fish", de.erethon.questsxl.component.objective.CatchFishObjective::new);
             OBJECTIVES.register("consume_item", ConsumeItemObjective::new);
             OBJECTIVES.register("break_block", BreakBlockObjective::new);
             OBJECTIVES.register("job_craft_item", JobCraftItemObjective::new);

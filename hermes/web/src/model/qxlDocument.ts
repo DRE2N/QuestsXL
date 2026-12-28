@@ -1,5 +1,6 @@
 import { isMap, isScalar, parseDocument, stringify } from 'yaml';
 import type { Catalog, ComponentEntry, ComponentParam, ContentType, EditorKind, EntryCategory, QxlDocument, QxlEntry, QxlStage, RewardSlot, Selection } from '../api/types';
+import { isCommaText } from '../catalog/assetSources';
 
 export type AddTarget = {
   id: string;
@@ -704,7 +705,7 @@ function newEntry(type: string, category: EntryCategory, catalog: Catalog, sibli
 }
 
 function defaultValue(param: ComponentParam) {
-  if (param.multiple) return [];
+  if (param.multiple) return isCommaText(param.editorKind, param) ? '' : [];
   if (param.defaultValue && param.defaultValue !== ' ') return parseScalar(param.defaultValue.replaceAll('`', ''));
   if (param.editorKind === 'boolean') return false;
   if (param.editorKind === 'number') return 0;

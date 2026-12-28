@@ -28,7 +28,7 @@ public class ConsumeItemObjective extends QBaseObjective<PlayerItemConsumeEvent>
 
     private final HItemLibrary itemLibrary = QuestsXL.get().getItemLibrary();
 
-    @QParamDoc(name = "item", description = "The key(s) of the item(s) that need to be consumed (comma-separated for multiple items). Same as in /give", required = true)
+    @QParamDoc(name = "item", description = "The key(s) of the item(s) that need to be consumed (comma-separated for multiple items). Same as in /give", catalog = "hephaestus.items", multiple = true, required = true)
     private final Set<Identifier> itemIDs = new HashSet<>();
 
     @Override
@@ -44,13 +44,7 @@ public class ConsumeItemObjective extends QBaseObjective<PlayerItemConsumeEvent>
     @Override
     public void load(QConfig cfg) {
         super.load(cfg);
-        String itemStr = cfg.getString("item");
-        if (itemStr == null || itemStr.trim().isEmpty()) {
-            return;
-        }
-
-        String[] items = itemStr.split(",");
-        for (String item : items) {
+        for (String item : cfg.getStringArray("item", new String[0])) {
             String trimmedItem = item.trim();
             try {
                 Identifier itemID = Identifier.parse(trimmedItem);

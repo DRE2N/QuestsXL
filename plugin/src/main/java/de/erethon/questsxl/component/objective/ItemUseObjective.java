@@ -32,7 +32,7 @@ public class ItemUseObjective extends QBaseObjective<PlayerInteractEvent> implem
 
     private final HItemLibrary itemLibrary = QuestsXL.get().getItemLibrary();
 
-    @QParamDoc(name = "item", description = "The key(s) of the item(s) that need to be used (comma-separated for multiple items). Same as in /give", required = true)
+    @QParamDoc(name = "item", description = "The key(s) of the item(s) that need to be used (comma-separated for multiple items). Same as in /give", catalog = "hephaestus.items", multiple = true, required = true)
     private final Set<Identifier> itemIDs = new HashSet<>();
     @QParamDoc(name = "amount", description = "The amount of items that need to be in the used stack. Objective progress will be increased by amount", def = "1")
     private int amount = 1;
@@ -71,13 +71,7 @@ public class ItemUseObjective extends QBaseObjective<PlayerInteractEvent> implem
     @Override
     public void load(QConfig cfg) {
         super.load(cfg);
-        String itemStr = cfg.getString("item");
-        if (itemStr == null || itemStr.trim().isEmpty()) {
-            return;
-        }
-
-        String[] items = itemStr.split(",");
-        for (String item : items) {
+        for (String item : cfg.getStringArray("item", new String[0])) {
             String trimmedItem = item.trim();
             try {
                 Identifier itemID = Identifier.parse(trimmedItem);

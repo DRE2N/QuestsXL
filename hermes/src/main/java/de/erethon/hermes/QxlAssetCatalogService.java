@@ -102,6 +102,7 @@ public class QxlAssetCatalogService {
                 Map.entry("bukkit.worlds", "worlds"),
                 Map.entry("bukkit.materials", "materials"), Map.entry("bukkit.entityTypes", "entityTypes"))
                 .forEach((name, key) -> sources.put(name, result.get(key)));
+        sources.put("bukkit.animals", safeAssets("animals", this::animals, catalogWarnings));
         de.erethon.questsxl.common.doc.AuthoringAssets.sources().forEach((name, provider) -> {
             try {
                 sources.put(name, List.copyOf(provider.get()));
@@ -486,6 +487,16 @@ public class QxlAssetCatalogService {
         } catch (Throwable e) {
             return List.of();
         }
+    }
+
+    /** Everything players can breed, with the plain names that steps use. */
+    private List<Map<String, Object>> animals() {
+        return Arrays.stream(EntityType.values())
+                .filter(type -> type.getEntityClass() != null && org.bukkit.entity.Animals.class.isAssignableFrom(type.getEntityClass()))
+                .map(type -> type.name().toLowerCase(java.util.Locale.ROOT))
+                .sorted()
+                .map(name -> Map.<String, Object>of("id", name, "label", name))
+                .toList();
     }
 
     private String entityTypeName(EntityType type) {

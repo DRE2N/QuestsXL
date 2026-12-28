@@ -33,7 +33,7 @@ import java.util.List;
 )
 public class BreedObjective extends QBaseObjective<EntityBreedEvent> implements ComponentValidationContributor {
 
-    @QParamDoc(name = "entity_type", description = "The entity type(s) that have to be bred (comma-separated for multiple types)", required = true)
+    @QParamDoc(name = "entity_type", description = "The entity type(s) that have to be bred (comma-separated for multiple types)", catalog = "bukkit.animals", multiple = true, required = true)
     private final Set<EntityType> entityTypes = new HashSet<>();
 
     @Override
@@ -53,10 +53,7 @@ public class BreedObjective extends QBaseObjective<EntityBreedEvent> implements 
     @Override
     public void load(QConfig cfg) {
         super.load(cfg);
-        String entityTypeStr = cfg.getString("entity_type");
-        String[] types = entityTypeStr != null
-                ? entityTypeStr.split(",")
-                : cfg.getStringArray("entity_type", new String[0]);
+        String[] types = cfg.getStringArray("entity_type", new String[0]);
         if (types.length == 0) {
             plugin.addRuntimeError(new FriendlyError(cfg.getName(), "Missing entity_type parameter", "No entity types specified", "Make sure to specify at least one entity type."));
             return;

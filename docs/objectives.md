@@ -42,6 +42,25 @@ breed:
   entity_type: cow
 ```
 
+## catch_fish
+The player has to catch something with a fishing rod. Only the catch itself counts, so dropping and picking up a fish again does not.
+
+#### Parameters:
+
+| Parameter | Description | Default | Required |
+|-----------|-------------|---------|----------|
+| `item` | What has to be caught, separated by commas. Any of them counts. Leave it out for every kind of fish. Junk and treasure only count if they are listed here. |  | false |
+
+```yaml
+catch_fish: goal=10
+```
+
+```yaml
+catch_fish:
+  item: 'minecraft:cod,minecraft:salmon' # Needs to be quoted due to the colon.
+  goal: 10
+```
+
 ## chat
 This objective is completed when the player sends a message.
 

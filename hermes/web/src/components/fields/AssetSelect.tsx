@@ -1,4 +1,4 @@
-import { MultiSelect, Select, TextInput, type ComboboxItem, type OptionsFilter } from '@mantine/core';
+import { MultiSelect, Select, TagsInput, TextInput, type ComboboxItem, type OptionsFilter } from '@mantine/core';
 import type { AssetOption } from '../../api/types';
 import { plainText } from '../../model/describe';
 import { humanize } from '../../model/labels';
@@ -45,5 +45,8 @@ export function AssetSelect({ label, hideLabel, hint, error, choices, value, dis
 
 export function AssetMultiSelect({ label, hint, error, choices, value, disabled, placeholder, onChange }: Props & { value: unknown; onChange: (value: string[]) => void }) {
   const current = Array.isArray(value) ? value.map(String) : [];
-  return <MultiSelect label={label} description={hint} error={error} disabled={disabled} placeholder={current.length === 0 ? placeholder : undefined} searchable filter={byNameOrId} limit={100} nothingFoundMessage="Nothing found" value={current} data={withCurrent(choices, current)} onChange={onChange} />;
+  const shared = { label, description: hint, error, disabled, value: current, onChange };
+  // Without a catalog, such as offline, the ids can still be typed.
+  if (choices.length === 0) return <TagsInput {...shared} placeholder={current.length === 0 ? 'Type an ID and press Enter' : undefined} acceptValueOnBlur />;
+  return <MultiSelect {...shared} placeholder={current.length === 0 ? placeholder ?? 'Search' : undefined} searchable clearable filter={byNameOrId} limit={100} nothingFoundMessage="Nothing found" data={withCurrent(choices, current)} />;
 }

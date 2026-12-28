@@ -1,5 +1,5 @@
 import {
-  IconArrowBigRightLines, IconBolt, IconBox, IconChecklist, IconClock, IconCoin, IconCube, IconFilter, IconFlag, IconGhost, IconGift, IconHandClick, IconHourglass, IconMapPin,
+  IconArrowBigRightLines, IconBolt, IconBox, IconChecklist, IconClock, IconCoin, IconCube, IconFilter, IconFish, IconFlag, IconGhost, IconGift, IconHandClick, IconHourglass, IconMapPin,
   IconMessage, IconMessageCircle, IconPlayerStop, IconRepeat, IconRun, IconScoreboard, IconShield, IconSkull, IconStar, IconSwords, IconTarget, IconTrash, IconUserOff, IconUsers, IconVolume, type Icon
 } from '@tabler/icons-react';
 import type { EntryCategory } from '../../../api/types';
@@ -12,7 +12,7 @@ const ICONS: Record<string, Icon> = {
   stop_event: IconPlayerStop, stage: IconArrowBigRightLines, play_sound: IconVolume, teleport: IconMapPin, track_location: IconMapPin, start_quest: IconFlag, start_event: IconFlag,
   set_block: IconCube, place_scenery: IconCube, set_instance_block: IconCube, kill_mob: IconSwords, kill_player: IconSkull, interact_mob: IconMessageCircle, block_interact: IconHandClick, use_prop: IconHandClick, escort_mob: IconRun, entity_interact: IconHandClick,
   location: IconMapPin, enter_region: IconMapPin, wait: IconHourglass, timer: IconClock, timed_defense: IconShield, break_block: IconCube, place_item: IconCube,
-  deliver_item: IconBox, pickup_item: IconBox, drop_item: IconBox, job_craft_item: IconBox, complete_event: IconChecklist, complete_quest: IconChecklist
+  deliver_item: IconBox, catch_fish: IconFish, pickup_item: IconBox, drop_item: IconBox, job_craft_item: IconBox, complete_event: IconChecklist, complete_quest: IconChecklist
 };
 
 export function StepIcon({ category, type }: { category: EntryCategory; type: string }) {

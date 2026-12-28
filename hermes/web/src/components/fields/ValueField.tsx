@@ -1,12 +1,13 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Checkbox, Group, Menu, MultiSelect, NumberInput, Select, TextInput, Textarea } from '@mantine/core';
+import { Checkbox, Group, Menu, NumberInput, Select, TextInput, Textarea } from '@mantine/core';
 import { IconBraces } from '@tabler/icons-react';
 import type { AssetCatalog, AssetOption, ComponentParam, EditorKind, VariableOption } from '../../api/types';
-import { assetBinding } from '../../catalog/assetSources';
+import { assetBinding, isCommaText } from '../../catalog/assetSources';
 import { variableSelectData } from '../../catalog/variables';
 import { isPlainObject, parseScalar } from '../../lib/values';
 import { filledName, filledNumbers } from '../../model/filled';
 import { humanize } from '../../model/labels';
+import { AssetMultiSelect, assetChoices } from './AssetSelect';
 import { IncidentFieldsProvider, useIncidentFields } from './IncidentFields';
 import { LocationField } from './LocationField';
 import { MiniMessageField } from './MiniMessageField';
@@ -39,8 +40,9 @@ function TypedField(props: ValueFieldProps) {
     : <NumberInput label={label} description={description} error={error} value={currentValue == null || currentValue === '' ? '' : Number(currentValue)} placeholder={UNSET_PLACEHOLDER} disabled={disabled} onChange={(next) => onChange(next === '' ? undefined : Number(next))} />;
   const binding = assetBinding(assets, inferred, param?.optionsSource, param?.multiple);
   if (binding) {
-    const Field = binding.multiple ? (inferred === 'blockList' ? CommaSeparatedListPickerField : ListPickerField) : PickerField;
-    return <Field label={label} value={currentValue} description={description} error={error} disabled={disabled}
+    if (binding.multiple) return <AssetMultiSelect label={label} hint={description} error={error} disabled={disabled} choices={assetChoices(binding.options)} value={listValue(currentValue)}
+      onChange={(next) => onChange(isCommaText(inferred, param) ? next.join(',') : next)} />;
+    return <PickerField label={label} value={currentValue} description={description} error={error} disabled={disabled}
       options={binding.options} fallbackPlaceholder={label} onChange={onChange} />;
   }
   if (inferred === 'enum') return <EnumField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={param?.options || []} onChange={onChange} />;
@@ -71,38 +73,6 @@ export function PickerField({ label, value, description, error, disabled, option
     return <TextInput label={label} description={description} error={error} placeholder={fallbackPlaceholder} value={current} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)} />;
   }
   return <Select label={label} description={description} error={error} value={current} disabled={disabled} data={data} searchable clearable nothingFoundMessage="No matches" onChange={(next) => onChange(next || '')} />;
-}
-
-function ListPickerField({ label, value, description, error, disabled, options, fallbackPlaceholder, onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; options: AssetOption[]; fallbackPlaceholder: string; onChange: (value: unknown) => void }) {
-  const current = listValue(value);
-  const optionData = uniqueAssetOptions(options).map((option) => ({ value: option.id, label: optionLabel(option) }));
-  const data = [
-    ...optionData,
-    ...current.filter((item) => !optionData.some((option) => option.value === item)).map((item) => ({ value: item, label: item }))
-  ];
-  if (optionData.length === 0) {
-    return <TextInput label={label} description={description} error={error} placeholder={fallbackPlaceholder} value={current.join(', ')} disabled={disabled} onChange={(event) => onChange(listValue(event.currentTarget.value))} />;
-  }
-  return (
-    <MultiSelect
-      label={label}
-      description={description}
-      error={error}
-      value={current}
-      disabled={disabled}
-      data={data}
-      searchable
-      clearable
-      hidePickedOptions={false}
-      maxDropdownHeight={320}
-      nothingFoundMessage="No matches"
-      onChange={onChange}
-    />
-  );
-}
-
-function CommaSeparatedListPickerField({ onChange, ...props }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; options: AssetOption[]; fallbackPlaceholder: string; onChange: (value: unknown) => void }) {
-  return <ListPickerField {...props} onChange={(next) => onChange(listValue(next).join(','))} />;
 }
 
 function EnumField({ label, value, description, error, disabled, options, onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; options: string[]; onChange: (value: unknown) => void }) {

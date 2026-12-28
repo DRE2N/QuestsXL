@@ -54,7 +54,7 @@ public final class ComponentValidators {
         return (node, context, diagnostics) -> {
             String raw = node.parameter(parameter);
             if (raw == null || raw.isBlank() || raw.contains("%")) return;
-            for (String entry : raw.split(",")) {
+            for (String entry : node.parameterValues(parameter)) {
                 String candidate = entry.trim().replace('-', '_');
                 if (candidate.isEmpty()) continue;
                 boolean known = false;
@@ -81,7 +81,7 @@ public final class ComponentValidators {
             if (raw == null || raw.isBlank() || raw.contains("%")) return;
             var plugin = QuestsXL.get();
             if (plugin == null || !plugin.isHephaestusEnabled()) return;
-            for (String entry : commaSeparated ? raw.split(",") : new String[]{raw}) {
+            for (String entry : commaSeparated ? node.parameterValues(parameter) : List.of(raw)) {
                 String candidate = entry.trim();
                 try {
                     Identifier id = Identifier.parse(candidate);
