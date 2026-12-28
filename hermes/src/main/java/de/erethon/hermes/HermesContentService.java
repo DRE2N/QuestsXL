@@ -437,6 +437,9 @@ public class HermesContentService {
                 return Map.of("valid", false, "errors", logisticsValidation.errors());
             }
         }
+        if (type == HermesContentType.AETHER_SPAWNS) {
+            return validateMobSpawns(itemPath, yaml, Set.of());
+        }
         if (type == HermesContentType.ARIADNE_DUNGEONS || type == HermesContentType.ARIADNE_POWERS || type == HermesContentType.ARIADNE_TRIALS) {
             ValidationResult dungeonValidation = validateDungeons(type, itemPath, yaml, false);
             if (!dungeonValidation.valid()) {
@@ -620,7 +623,7 @@ public class HermesContentService {
                 return CompletableFuture.completedFuture(Map.of("success", false, "errors", dungeonValidation.errors()));
             }
         }
-        if (type == HermesContentType.AETHER_MOBS || type == HermesContentType.BALANCE_PROFILES) {
+        if (type == HermesContentType.AETHER_MOBS || type == HermesContentType.AETHER_SPAWNS || type == HermesContentType.BALANCE_PROFILES) {
             Map<String, Object> balanceValidation = validate(type, itemPath, yaml);
             if (!Boolean.TRUE.equals(balanceValidation.get("valid"))) {
                 return CompletableFuture.completedFuture(Map.of("success", false,
@@ -679,6 +682,8 @@ public class HermesContentService {
     public CompletableFuture<Map<String, Object>> publishBatch(List<Map<String, String>> items) {
         List<BatchItem> batchItems = new ArrayList<>();
         List<Map<String, Object>> fileResults = new ArrayList<>();
+        Set<String> newMobs = mobIds(items.stream().filter(item -> HermesContentType.AETHER_MOBS.id().equalsIgnoreCase(item.get("type")))
+                .map(item -> item.getOrDefault("path", "")));
         for (Map<String, String> item : items) {
             HermesContentType type;
             String path = item.getOrDefault("path", "");
@@ -691,7 +696,7 @@ public class HermesContentService {
                 continue;
             }
             List<Map<String, Object>> validationErrors = isQxlScriptContent(type)
-                    ? validateYaml(yaml).errors() : validateForPublish(type, path, yaml);
+                    ? validateYaml(yaml).errors() : validateForPublish(type, path, yaml, newMobs);
             if (!validationErrors.isEmpty()) {
                 fileResults.add(fileResult(type.id(), displayPathSafe(type, path), false, validationErrors));
                 continue;
@@ -852,6 +857,7 @@ public class HermesContentService {
         Map<ContentFile, FileOutcome> outcomes = new LinkedHashMap<>();
         Map<ContentFile, String> direct = new LinkedHashMap<>();
         List<ContentFile> scripts = new ArrayList<>();
+        Set<String> newMobs = mobIds(files.keySet().stream().filter(file -> file.type() == HermesContentType.AETHER_MOBS).map(ContentFile::itemPath));
         files.forEach((file, yaml) -> {
             if (!file.whole() && isQxlScriptContent(file.type())) {
                 scripts.add(file);
@@ -859,7 +865,7 @@ public class HermesContentService {
             }
             List<Map<String, Object>> errors = file.type() == HermesContentType.WIKI_ARTICLES ? validateWikiFile(file, yaml)
                     : file.whole() ? validateYaml(yaml).errors()
-                    : validateForPublish(file.type(), file.itemPath(), yaml);
+                    : validateForPublish(file.type(), file.itemPath(), yaml, newMobs);
             if (errors.isEmpty()) {
                 direct.put(file, yaml);
             } else {
@@ -1004,10 +1010,14 @@ public class HermesContentService {
         );
     }
 
-    private List<Map<String, Object>> validateForPublish(HermesContentType type, String itemPath, String yaml) {
+    /** @param newMobs the IDs of mobs that are published together with the file */
+    private List<Map<String, Object>> validateForPublish(HermesContentType type, String itemPath, String yaml, Set<String> newMobs) {
         ValidationResult validation = validateYaml(yaml);
         if (!validation.valid()) {
             return validation.errors();
+        }
+        if (type == HermesContentType.AETHER_SPAWNS) {
+            return validationMessages(validateMobSpawns(itemPath, yaml, newMobs), "errors");
         }
         if (isQxlScriptContent(type)) {
             return qxlOverlayErrors(validateQxlOverlay(type, itemPath, yaml), type, itemPath);
@@ -1249,6 +1259,7 @@ public class HermesContentService {
         return switch (type) {
             case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, RESPAWNS, EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, INCIDENTS, WORLD_POINTS -> "QuestsXL";
             case AETHER_MOBS, AETHER_CURVES -> "Aether";
+            case AETHER_SPAWNS -> "Monster camps";
             case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES, HEPHAESTUS_JOBS, HEPHAESTUS_VANILLA_RECIPES,
                     HEPHAESTUS_JOB_RECIPES, HEPHAESTUS_SHOPS, HEPHAESTUS_COSMETICS, HEPHAESTUS_SILK_DROPS, HEPHAESTUS_REFINING -> "Hephaestus";
             case HECATE_CLASSES, HECATE_TRAITLINES, HECATE_COMBAT, HECATE_MASTERIES, HECATE_TRIALS, HECATE_TRAVEL_LOOKS -> "Hecate";
@@ -1266,6 +1277,7 @@ public class HermesContentService {
         return switch (group.toLowerCase(java.util.Locale.ROOT)) {
             case "questsxl" -> reloadAllQxlContent();
             case "aether" -> reloadAether();
+            case "monster camps" -> reloadMobSpawns();
             case "hephaestus" -> reloadAllHephaestusContent();
             case "hecate", "spellbook" -> reloadHecate();
             case "hermesbalance" -> List.of();
@@ -1794,6 +1806,7 @@ public class HermesContentService {
                 case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, RESPAWNS, EXPLORABLES,
                         EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, INCIDENTS -> reloadAllQxlContent();
                 case AETHER_MOBS, AETHER_CURVES -> reloadAether();
+                case AETHER_SPAWNS -> reloadMobSpawns();
                 case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES -> reloadHephaestusItems();
                 case HEPHAESTUS_JOBS -> reloadHephaestusJobs();
                 case HEPHAESTUS_VANILLA_RECIPES -> reloadHephaestusVanillaRecipes();
@@ -2124,6 +2137,19 @@ public class HermesContentService {
             return List.of();
         } catch (Throwable e) {
             return List.of(exceptionError("Reload failed", e, "Aether"));
+        }
+    }
+
+    private List<Map<String, Object>> reloadMobSpawns() {
+        Plugin target = Bukkit.getPluginManager().getPlugin("Aether");
+        if (!(target instanceof Aether aether) || !target.isEnabled()) {
+            return List.of(error("Reload skipped", "Aether is not enabled on this server.", "Aether"));
+        }
+        try {
+            aether.reloadMobSpawns();
+            return List.of();
+        } catch (Throwable e) {
+            return List.of(exceptionError("Reload failed", e, "Monster camps"));
         }
     }
 
@@ -2524,6 +2550,9 @@ public class HermesContentService {
                     "Invalid world boss timetable", cfg -> validateMetaTimetable(cfg, qxlOverlay));
             return Map.of("valid", metaValidation.valid(), "errors", metaValidation.errors(), "warnings", List.of());
         }
+        if (type == HermesContentType.AETHER_SPAWNS) {
+            return validateMobSpawns(itemPath, yaml, mobIds(batchItems.stream().filter(item -> item.type() == HermesContentType.AETHER_MOBS).map(BatchItem::path)));
+        }
         Map<String, Object> base = validate(type, itemPath, yaml);
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> errors = new ArrayList<>((List<Map<String, Object>>) base.getOrDefault("errors", List.of()));
@@ -2536,6 +2565,35 @@ public class HermesContentService {
             warnings.addAll(validateTrialCrossReferences(itemPath, yaml, qxlOverlay, batchItems));
         }
         return Map.of("valid", errors.isEmpty(), "errors", errors, "warnings", warnings);
+    }
+
+    /** @param newMobs the IDs of mobs that are published together with the file, in lower case */
+    private Map<String, Object> validateMobSpawns(String itemPath, String yaml, Set<String> newMobs) {
+        Map<String, Boolean> monsters = new HashMap<>();
+        if (Bukkit.getPluginManager().getPlugin("Aether") instanceof Aether aether && aether.isEnabled()) {
+            for (var mob : aether.getCreatureManager().getCreatures()) {
+                monsters.put(mob.getID().toLowerCase(java.util.Locale.ROOT), mob.getMobCategoryOverride() == net.minecraft.world.entity.MobCategory.MONSTER);
+            }
+        }
+        Set<String> regions = new java.util.HashSet<>();
+        if (Bukkit.getPluginManager().getPlugin("Factions") instanceof Factions factions && factions.isEnabled()) {
+            factions.getRegionManager().getCaches().values().forEach(cache -> cache.forEach(region -> regions.add(region.getName())));
+        }
+        Set<String> biomes = new java.util.HashSet<>(QxlAssetCatalogService.biomeIds());
+        ValidationResult result = validateFactionsConfig(HermesContentType.AETHER_SPAWNS, itemPath, yaml, "Invalid monster camps", config -> MobSpawnValidator.validate(config, regions, biomes, mob -> {
+            String id = mob.toLowerCase(java.util.Locale.ROOT);
+            return monsters.isEmpty() || monsters.containsKey(id) || newMobs.contains(id);
+        }));
+        // Mobs from the same batch may have become monsters
+        ValidationResult others = validateFactionsConfig(HermesContentType.AETHER_SPAWNS, itemPath, yaml, "Not a monster", config -> MobSpawnValidator.notMonsters(config, mob -> {
+            String id = mob.toLowerCase(java.util.Locale.ROOT);
+            return !newMobs.contains(id) && Boolean.FALSE.equals(monsters.get(id));
+        }));
+        return Map.of("valid", result.valid(), "errors", result.errors(), "warnings", result.valid() ? others.errors() : List.of());
+    }
+
+    private static Set<String> mobIds(Stream<String> paths) {
+        return paths.map(path -> idFromPath(path).toLowerCase(java.util.Locale.ROOT)).collect(java.util.stream.Collectors.toSet());
     }
 
     private List<Map<String, Object>> validateWorldPointRespawns(String itemPath, String yaml, List<BatchItem> batchItems) {

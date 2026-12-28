@@ -68,6 +68,9 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
       chronicle: { enabled: true, day: 'SUNDAY', hour: 20, discordChannelId: '' }
     });
   }
+  if (type === 'aetherSpawns') {
+    return stringify({ regions: {}, biomes: {} });
+  }
   if (type === 'aetherCurves') {
     return stringify({
       attributeCurves: {

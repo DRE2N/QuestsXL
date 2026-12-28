@@ -11,11 +11,14 @@ import de.erethon.hephaestus.Hephaestus;
 import de.erethon.hephaestus.items.HItem;
 import de.erethon.hephaestus.items.HRarity;
 import de.erethon.hephaestus.jobs.HJob;
+import io.papermc.paper.registry.RegistryAccess;
+import io.papermc.paper.registry.RegistryKey;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.resources.Identifier;
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.NamespacedKey;
 import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
@@ -63,6 +66,7 @@ public class QxlAssetCatalogService {
         result.put("spellbookTraits", safeAssets("spellbook.traits", () -> spellbookAssets("traits"), catalogWarnings));
         result.put("spellbookEffects", safeAssets("spellbook.effects", () -> spellbookAssets("effects"), catalogWarnings));
         result.put("entityTypes", safeAssets("entityTypes", this::entityTypes, catalogWarnings));
+        result.put("biomes", safeAssets("biomes", () -> biomeIds().stream().map(id -> Map.<String, Object>of("id", id, "label", id)).toList(), catalogWarnings));
         result.put("worlds", safeAssets("worlds", this::worlds, catalogWarnings));
         result.put("namedLocations", safeAssets("namedLocations", this::namedLocations, catalogWarnings));
         result.put("materials", safeAssets("materials", this::materials, catalogWarnings));
@@ -465,6 +469,11 @@ public class QxlAssetCatalogService {
         return sortedUniqueById(result);
     }
 
+    /** The IDs of all biomes on this server, also those from data packs. */
+    static List<String> biomeIds() {
+        return RegistryAccess.registryAccess().getRegistry(RegistryKey.BIOME).keyStream().map(NamespacedKey::toString).sorted().toList();
+    }
+
     public List<Map<String, Object>> entityTypes() {
         try {
             return Arrays.stream(EntityType.values())
@@ -719,6 +728,7 @@ public class QxlAssetCatalogService {
                         dto.put("label", name + (type.isBlank() ? "" : " (" + type + ")"));
                         dto.put("name", name);
                         dto.put("type", type);
+                        dto.put("mode", cfg.getString("mode", ""));
                         dto.put("chunks", chunks);
                         result.add(dto);
                     });

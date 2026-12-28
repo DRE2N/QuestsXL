@@ -27,6 +27,7 @@ public enum HermesContentType {
     WORLD_POINTS("worldPoints", "Watchtowers & Courses", false, () -> pluginDataFolder("QuestsXL", "worldPoints.yml")),
     AETHER_MOBS("aetherMobs", "Mobs", true, () -> pluginDataFolder("Aether", "creatures")),
     AETHER_CURVES("aetherCurves", "Mob Curves", false, () -> pluginDataFolder("Aether", "mob-attribute-curves.yml")),
+    AETHER_SPAWNS("aetherSpawns", "Monster Camps", false, () -> pluginDataFolder("Aether", "mob-spawns.yml")),
     HEPHAESTUS_ITEMS("hephaestusItems", "Items", true, () -> pluginDataFolder("Hephaestus", "items")),
     HEPHAESTUS_UPGRADES("hephaestusUpgrades", "Item Upgrades", true, () -> pluginDataFolder("Hephaestus", "upgrades")),
     HEPHAESTUS_JOBS("hephaestusJobs", "Jobs", true, () -> pluginDataFolder("Hephaestus", "")),
@@ -116,7 +117,7 @@ public enum HermesContentType {
             case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, ANIMATIONS, BLOCKS, REGIONS, RESPAWNS,
                     EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, INCIDENTS, WORLD_POINTS -> "QuestsXL";
             case LOCATIONS -> "QuestsXL";
-            case AETHER_MOBS, AETHER_CURVES -> "Aether";
+            case AETHER_MOBS, AETHER_CURVES, AETHER_SPAWNS -> "Aether";
             case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES, HEPHAESTUS_JOBS, HEPHAESTUS_VANILLA_RECIPES,
                     HEPHAESTUS_JOB_RECIPES, HEPHAESTUS_SHOPS, HEPHAESTUS_COSMETICS, HEPHAESTUS_SILK_DROPS, HEPHAESTUS_REFINING -> "Hephaestus";
             case HECATE_CLASSES, HECATE_TRAITLINES, HECATE_COMBAT, HECATE_MASTERIES, HECATE_TRIALS, HECATE_TRAVEL_LOOKS -> "Hecate";
@@ -143,6 +144,7 @@ public enum HermesContentType {
             case WORLD_POINTS -> "worldPoints.yml";
             case AETHER_MOBS -> "creatures/" + normalized;
             case AETHER_CURVES -> "mob-attribute-curves.yml";
+            case AETHER_SPAWNS -> "mob-spawns.yml";
             case HEPHAESTUS_ITEMS -> "items/" + normalized;
             case HEPHAESTUS_UPGRADES -> "upgrades/" + normalized;
             case HEPHAESTUS_JOBS -> "jobs.yml";
