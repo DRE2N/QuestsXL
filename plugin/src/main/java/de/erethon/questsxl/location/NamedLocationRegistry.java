@@ -114,6 +114,28 @@ public final class NamedLocationRegistry {
     }
 
     /**
+     * Moves every location of a group, for places that were moved together with their blocks.
+     *
+     * @param group the part of the ids before a dot, e.g. "tutorial" for tutorial.start but not tutorial_exit.blue
+     * @return how many locations were moved
+     */
+    public synchronized int move(String group, double x, double y, double z, String updatedBy) {
+        String prefix = NamedLocation.lookupKey(group) + ".";
+        Map<String, NamedLocation> previous = new LinkedHashMap<>(locations);
+        List<String> moved = new ArrayList<>();
+        locations.replaceAll((key, old) -> {
+            if (!key.startsWith(prefix)) return old;
+            moved.add(old.id());
+            return new NamedLocation(old.id(), old.world(), old.x() + x, old.y() + y, old.z() + z, old.yaw(), old.pitch(),
+                    old.description(), updatedBy, System.currentTimeMillis());
+        });
+        if (moved.isEmpty()) return 0;
+        persistOrRestore(previous);
+        moved.forEach(id -> changeListener.accept(id, false));
+        return moved.size();
+    }
+
+    /**
      * Reloads the complete registry. Invalid files leave the previous working
      * snapshot active.
      *

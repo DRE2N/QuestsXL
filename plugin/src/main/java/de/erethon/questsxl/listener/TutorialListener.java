@@ -29,86 +29,75 @@ import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
-import org.bukkit.util.BoundingBox;
+
+import java.util.Locale;
 
 /**
- * Keeps the tutorial island safe and running. The island lies in the void far outside the map.
- * What happens there is up to the quest "Tutorial". Where the island is comes from the named location
- * {@value #ANCHOR}.
+ * Keeps the tutorial safe and running. It may stand in the void or next to other places, so everything except the
+ * protection of its blocks only concerns players who are doing the tutorial.
+ * What happens there is up to the quest "Tutorial". Where it happens comes from the named locations of
+ * {@link TutorialPlaces}.
  */
 public class TutorialListener implements Listener {
 
     public static final String QUEST = "Tutorial";
-    /**
-     * Arrival spot on the island. Every other place of the tutorial is measured from here, so moving this named
-     * location together with the island blocks moves the whole tutorial.
-     */
-    public static final String ANCHOR = "tutorial.start";
-    private static final Anchor DEFAULT_ANCHOR = new Anchor("Erethon", 60000.5, 101, 60000.5);
-    private static volatile Anchor anchor = DEFAULT_ANCHOR;
+    private static volatile TutorialPlaces places;
 
-    // Offsets from the anchor
-    private static final double CENTER_DZ = 50;
-    private static final double RADIUS = 250;
-    private static final double FALL_DY = -16;
-    /** Z offset of every place the island path returns to after a fall, in order. */
-    private static final double[] CHECKPOINTS_DZ = {0, 16, 43, 77};
-
-    /** Every player gets a private copy of the fight section, so the quest's mobs are theirs alone. */
+    /** Every player gets a private copy of the fight area, so the quest's mobs are theirs alone. The envoys stay in the shared world. */
     public static final String INSTANCE = "tutorial_island";
-    /** From the arrival platform to the bridge before the envoys. The envoy platform stays in the shared world. */
-    private static final BoundingBox INSTANCE_OFFSETS = new BoundingBox(-30.5, -16, -15.5, 29.5, 29, 70.5);
-
-    /** Leaving the private copy before the ambush is over would make the quest's mobs disappear. */
-    private static final double FIGHT_END_DZ = 67.5;
+    /** Leaving the fight area before the ambush is over would make the quest's mobs disappear. */
     private static final int LAST_FIGHT_STAGE = 5;
-
-    private record Anchor(String world, double x, double y, double z) {
-        BoundingBox instanceBounds() {
-            return INSTANCE_OFFSETS.clone().shift(x, y, z);
-        }
-    }
 
     private final QuestsXL plugin;
 
     public TutorialListener(QuestsXL plugin) {
         this.plugin = plugin;
-        loadAnchor();
+        loadPlaces();
         InstanceManager instances = plugin.getInstanceManager();
-        if (instances != null) instances.whenTemplatesLoaded().thenRun(() -> createInstanceTemplate(instances));
+        if (instances != null) instances.whenTemplatesLoaded().thenRun(() -> updateInstanceTemplate(instances));
     }
 
-    private void loadAnchor() {
-        NamedLocation location = plugin.getNamedLocationRegistry().get(ANCHOR).orElse(null);
-        if (location == null) {
-            QuestsXL.log("Named location '" + ANCHOR + "' is missing, the tutorial uses its default position.");
-            anchor = DEFAULT_ANCHOR;
-            return;
+    private void loadPlaces() {
+        places = TutorialPlaces.read(plugin.getNamedLocationRegistry()::get);
+        if (places == null) {
+            QuestsXL.log("Named location '" + TutorialPlaces.START + "' is missing, the tutorial has no island.");
+        } else if (places.fight() == null) {
+            QuestsXL.log("Named locations '" + TutorialPlaces.FIGHT_CORNER_1 + "' and '" + TutorialPlaces.FIGHT_CORNER_2
+                    + "' are missing or too far apart, the tutorial fights are not private.");
         }
-        anchor = new Anchor(location.world(), location.x(), location.y(), location.z());
     }
 
     @EventHandler
-    public void onAnchorChanged(NamedLocationChangedEvent event) {
-        if (ANCHOR.equalsIgnoreCase(event.getLocationId())) loadAnchor();
-    }
-
-    /** Sets the anchor directly, for tests. */
-    static void setAnchor(String world, double x, double y, double z) {
-        anchor = world == null ? DEFAULT_ANCHOR : new Anchor(world, x, y, z);
+    public void onPlaceChanged(NamedLocationChangedEvent event) {
+        if (!event.getLocationId().toLowerCase(Locale.ROOT).startsWith(TutorialPlaces.GROUP + ".")) return;
+        loadPlaces();
+        InstanceManager instances = plugin.getInstanceManager();
+        if (instances == null) return;
+        // Hermes saves locations from its own threads
+        Bukkit.getScheduler().runTask(plugin, () -> instances.whenTemplatesLoaded().thenRun(() -> updateInstanceTemplate(instances)));
     }
 
     /**
      * The island stays in the shared world, the instance only keeps each player's mobs private. A template from
      * before that captured the island blocks is deleted first, which puts the blocks back.
      */
-    private void createInstanceTemplate(InstanceManager instances) {
+    private void updateInstanceTemplate(InstanceManager instances) {
+        TutorialPlaces current = places;
+        if (current == null || current.fight() == null) return;
+        World world = Bukkit.getWorld(current.world());
+        if (world == null) return;
         InstanceTemplate existing = instances.getTemplate(INSTANCE);
-        if (existing != null && existing.isEntitiesOnly()) return;
+        if (existing != null && existing.isEntitiesOnly()) {
+            if (world.equals(existing.getWorld()) && current.fight().equals(existing.getBounds())) return;
+            existing.setWorld(world);
+            existing.setBounds(current.fight());
+            instances.saveTemplate(existing);
+            return;
+        }
         if (existing != null) {
             instances.deleteTemplate(INSTANCE).whenComplete((deleted, error) -> {
                 if (Boolean.TRUE.equals(deleted)) {
-                    Bukkit.getScheduler().runTask(plugin, () -> createInstanceTemplate(instances));
+                    Bukkit.getScheduler().runTask(plugin, () -> updateInstanceTemplate(instances));
                 } else {
                     QuestsXL.log("Could not replace the old tutorial instance template: "
                             + (error != null ? error.getMessage() : "delete refused"));
@@ -116,77 +105,84 @@ public class TutorialListener implements Listener {
             });
             return;
         }
-        Anchor current = anchor;
-        World world = Bukkit.getWorld(current.world());
-        if (world == null) return;
         try {
-            instances.createTemplate(INSTANCE, world, current.instanceBounds(), true);
+            instances.createTemplate(INSTANCE, world, current.fight(), true);
         } catch (RuntimeException e) {
             QuestsXL.log("Could not create the tutorial instance: " + e.getMessage());
         }
     }
 
+    /** Whether this is in the area of the tutorial, at any height. */
     public static boolean isInside(String world, double x, double z) {
-        Anchor current = anchor;
-        return current.world().equals(world) && Math.abs(x - current.x()) <= RADIUS
-                && Math.abs(z - (current.z() + CENTER_DZ)) <= RADIUS;
+        TutorialPlaces current = places;
+        return current != null && current.isNearby(world, x, z);
     }
 
-    private static boolean isInside(Location location) {
+    private static boolean isNearby(Location location) {
+        TutorialPlaces current = places;
         World world = location.getWorld();
-        return world != null && isInside(world.getName(), location.getX(), location.getZ());
+        return current != null && world != null && current.isNearby(world.getName(), location.getX(), location.getY(), location.getZ());
     }
 
-    /** The last checkpoint at or before this place, so a fall never costs more than one platform. */
-    public static double checkpointZ(double z) {
-        double startZ = anchor.z();
-        double best = startZ + CHECKPOINTS_DZ[0];
-        for (double offset : CHECKPOINTS_DZ) {
-            if (startZ + offset <= z) best = startZ + offset;
-        }
-        return best;
+    private ActiveQuest activeTutorial(Player player) {
+        QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(player);
+        QQuest quest = plugin.getQuestManager().getByName(QUEST);
+        return qPlayer == null || quest == null ? null : qPlayer.getActiveQuest(quest);
+    }
+
+    /** Whether the player is doing the tutorial and has not wandered off somewhere else. */
+    private boolean isInTutorial(Player player, Location location) {
+        return isNearby(location) && activeTutorial(player) != null;
     }
 
     private static Location checkpoint(Location from) {
-        Anchor current = anchor;
-        return new Location(from.getWorld(), current.x(), current.y(), checkpointZ(from.getZ()), 0, 0);
+        NamedLocation checkpoint = places.checkpoint(from.getX(), from.getZ());
+        return new Location(from.getWorld(), checkpoint.x(), checkpoint.y(), checkpoint.z(), checkpoint.yaw(), checkpoint.pitch());
     }
 
     // Class selection happens after the character login, so a new character needs its own start
     @EventHandler(priority = EventPriority.MONITOR)
     public void onClassSelected(PlayerSelectedClassEvent event) {
-        resume(event.getPlayer());
+        resume(event.getPlayer(), true);
     }
 
     @EventHandler(priority = EventPriority.MONITOR)
     public void onLogin(QCharacterLoginEvent event) {
-        resume(event.getPlayer());
+        resume(event.getPlayer(), false);
     }
 
-    private void resume(Player player) {
-        if (!isInside(player.getLocation())) return;
+    private void resume(Player player, boolean newCharacter) {
+        if (!isNearby(player.getLocation())) return;
         QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(player);
         if (qPlayer == null) return;
         qPlayer.runWhenReady(() -> {
             QQuest quest = plugin.getQuestManager().getByName(QUEST);
-            if (quest != null && !Hecate.getInstance().getHintManager().isTutorialDone(player.getUniqueId())) {
-                boolean resumed = qPlayer.hasQuest(quest);
-                qPlayer.startQuest(quest);
-                if (qPlayer.hasQuest(quest)) {
-                    // A fresh start enters the instance through the quest, a resumed one has to get back in here
-                    if (resumed) reenterInstance(qPlayer, player);
-                    return;
-                }
+            if (quest != null && qPlayer.getActiveQuest(quest) != null) {
+                reenterInstance(qPlayer, player);
+                return;
             }
-            // Nothing left to do here. Nobody may be stuck on the island, builders excepted.
-            if (player.getGameMode() != GameMode.CREATIVE && player.getGameMode() != GameMode.SPECTATOR) leave(player);
+            // Others may just be passing by
+            if (!newCharacter && !isAtStart(player.getLocation())) return;
+            if (quest != null && !Hecate.getInstance().getHintManager().isTutorialDone(player.getUniqueId())) {
+                // Enters the instance through the quest
+                qPlayer.startQuest(quest);
+                if (qPlayer.hasQuest(quest)) return;
+            }
+            // A new character that cannot do the tutorial may not be stuck there, builders excepted.
+            if (newCharacter && player.getGameMode() != GameMode.CREATIVE && player.getGameMode() != GameMode.SPECTATOR) leave(player);
         });
+    }
+
+    private static boolean isAtStart(Location location) {
+        TutorialPlaces current = places;
+        return current != null && current.isAtStart(location.getWorld().getName(), location.getX(), location.getY(), location.getZ());
     }
 
     private void reenterInstance(QPlayer qPlayer, Player player) {
         InstanceManager instances = plugin.getInstanceManager();
         if (instances == null || instances.getTemplate(INSTANCE) == null || instances.getActiveInstance(qPlayer) != null) return;
-        if (!anchor.instanceBounds().contains(player.getLocation().toVector())) return;
+        TutorialPlaces current = places;
+        if (current == null || current.fight() == null || !current.fight().contains(player.getLocation().toVector())) return;
         instances.enterInstance(qPlayer, INSTANCE);
     }
 
@@ -197,18 +193,18 @@ public class TutorialListener implements Listener {
 
     @EventHandler(ignoreCancelled = true)
     public void onLeaveFight(PlayerMoveEvent event) {
+        Location from = event.getFrom();
         Location to = event.getTo();
-        double fightEndZ = anchor.z() + FIGHT_END_DZ;
-        if (to.getZ() <= fightEndZ || event.getFrom().getZ() > fightEndZ || !isInside(to)) return;
+        TutorialPlaces current = places;
+        if (current == null || !current.world().equals(to.getWorld().getName())
+                || !current.isInFight(from.getX(), from.getZ()) || current.isInFight(to.getX(), to.getZ())) return;
         Player player = event.getPlayer();
         if (player.getGameMode() == GameMode.CREATIVE || player.getGameMode() == GameMode.SPECTATOR) return;
-        QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(player);
-        QQuest quest = plugin.getQuestManager().getByName(QUEST);
-        if (qPlayer == null || quest == null) return;
-        ActiveQuest active = qPlayer.getActiveQuest(quest);
+        ActiveQuest active = activeTutorial(player);
         if (active == null || active.getCurrentStage() == null || active.getCurrentStage().getId() > LAST_FIGHT_STAGE) return;
-        Location back = event.getFrom().clone();
-        back.setZ(Math.min(back.getZ(), fightEndZ - 0.5));
+        Location back = from.clone();
+        back.setYaw(to.getYaw());
+        back.setPitch(to.getPitch());
         event.setTo(back);
         player.sendActionBar(QTranslatable.fromString("en=<red>The bandits block the way. Deal with them first!; de=<red>Die Banditen versperren den Weg. Erledige sie zuerst!").get());
     }
@@ -216,17 +212,20 @@ public class TutorialListener implements Listener {
     @EventHandler(ignoreCancelled = true)
     public void onMove(PlayerMoveEvent event) {
         Location to = event.getTo();
-        if (to.getY() >= anchor.y() + FALL_DY || !event.hasChangedBlock() || !isInside(to)) return;
+        TutorialPlaces current = places;
+        if (current == null || !event.hasChangedBlock() || !isNearby(to) || !current.isFallen(to.getX(), to.getY(), to.getZ())) return;
         Player player = event.getPlayer();
         if (player.isDead() || player.getGameMode() == GameMode.CREATIVE || player.getGameMode() == GameMode.SPECTATOR) return;
+        if (!isInTutorial(player, to)) return;
         player.setFallDistance(0);
         player.teleport(checkpoint(to));
     }
 
     @EventHandler(ignoreCancelled = true)
     public void onDamage(EntityDamageEvent event) {
-        if (!(event.getEntity() instanceof Player player) || !isInside(player.getLocation())) return;
-        if (event.getCause() == EntityDamageEvent.DamageCause.FALL || isPlayerAttack(event, player)) event.setCancelled(true);
+        if (!(event.getEntity() instanceof Player player)) return;
+        if (event.getCause() != EntityDamageEvent.DamageCause.FALL && !isPlayerAttack(event, player)) return;
+        if (isInTutorial(player, player.getLocation())) event.setCancelled(true);
     }
 
     private static boolean isPlayerAttack(EntityDamageEvent event, Player victim) {
@@ -237,7 +236,7 @@ public class TutorialListener implements Listener {
 
     @EventHandler(priority = EventPriority.HIGH, ignoreCancelled = true)
     public void onDeath(PlayerDeathEvent event) {
-        if (!isInside(event.getPlayer().getLocation())) return;
+        if (!isInTutorial(event.getPlayer(), event.getPlayer().getLocation())) return;
         event.setKeepInventory(true);
         event.getDrops().clear();
         event.setKeepLevel(true);
@@ -248,7 +247,7 @@ public class TutorialListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onRespawn(PlayerRespawnEvent event) {
         Location death = event.getPlayer().getLocation();
-        if (isInside(death)) event.setRespawnLocation(checkpoint(death));
+        if (isInTutorial(event.getPlayer(), death)) event.setRespawnLocation(checkpoint(death));
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -262,6 +261,8 @@ public class TutorialListener implements Listener {
     }
 
     private static boolean isProtected(Player player, Location location) {
-        return player.getGameMode() != GameMode.CREATIVE && isInside(location);
+        TutorialPlaces current = places;
+        return current != null && player.getGameMode() != GameMode.CREATIVE
+                && current.isProtected(location.getWorld().getName(), location.getX(), location.getY(), location.getZ());
     }
 }

@@ -52,6 +52,7 @@ An event center is automatically overridden by the file-backed location named `e
 /q location info <id>
 /q location list [prefix]
 /q location delete <id>
+/q location move <group> <x> <y> <z>
 
 /q event <event-id> location set <name>
 /q event <event-id> location tp <name>
@@ -62,6 +63,23 @@ An event center is automatically overridden by the file-backed location named `e
 
 The event command expands `<name>` to `event.<event-id>.<name>`. The reserved `center` name controls the live event center.
 Both `/q location set` and `/q event <event-id> location set` tab-complete unresolved references. Teleporting to an unresolved reference fails with a specific “not set” message.
+
+`move` shifts every location of a group by an offset, for places whose blocks were moved. The group is the part of the ID before a dot: `/q location move tutorial 0 20 0` moves `tutorial.start` and the other `tutorial.*` locations, but not `tutorial_exit.blue`.
+
+## Tutorial
+
+Every place of the tutorial has its own location. The quest references the spawns, `TutorialPlaces` reads the rest.
+
+| ID | Use |
+| --- | --- |
+| `tutorial.start` | Arrival, first checkpoint, anchor of the cutscene `tutorial_intro` |
+| `tutorial.guard`, `.bandits`, `.captain`, `.ambush` | Spawns of the quest mobs |
+| `tutorial.envoys` | End of the way, outside of the fight area |
+| `tutorial.checkpoint_1`, `_2`, `_3`, ... | Where players return to after a fall or death, in the order of the way, without gaps in the numbers |
+| `tutorial.fight_corner_1`, `_2` | Opposite corners of the private area. Guard and all fights must be inside |
+| `tutorial_exit.*`, `tutorial_goal.*` | Mainland arrival and first goal per alliance |
+
+Falling more than 16 blocks below the checkpoints returns the player to the last one. These rules, the protection from fall damage and other players, and keeping items on death only apply to players who are doing the tutorial and are within 60 blocks of one of its places, so the tutorial can stand next to other places. Its blocks are protected from everyone outside of creative, in the fight area and 30 blocks around each place. The fight area may be up to 300 blocks long. The envoys and the guard next to them are placed mobs and have to be moved separately. New characters arrive at the Aergia warp `tutorial`, which has to match `tutorial.start`.
 
 ## Hermes and local AI API
 

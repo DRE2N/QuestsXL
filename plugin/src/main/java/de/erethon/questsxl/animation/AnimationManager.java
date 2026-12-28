@@ -1,6 +1,7 @@
 package de.erethon.questsxl.animation;
 
 import de.erethon.questsxl.QuestsXL;
+import de.erethon.questsxl.location.NamedLocationChangedEvent;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 import org.bukkit.event.EventHandler;
@@ -121,6 +122,24 @@ public class AnimationManager implements Listener {
         playing.clear();
     }
 
+    /** Cutscenes measured from a named location move along with it. */
+    @EventHandler
+    public void onAnchorChanged(NamedLocationChangedEvent event) {
+        if (event.isDeleted()) return;
+        // Hermes saves locations from its own threads
+        QuestsXL.get().getServer().getScheduler().runTask(QuestsXL.get(), () -> cutscenes.replaceAll(scene -> {
+            if (!event.getLocationId().equalsIgnoreCase(scene.getAnchor())) return scene;
+            QCutscene moved = new QCutscene(scene.getId());
+            try {
+                moved.load(scene.save());
+                return moved;
+            } catch (IllegalArgumentException failure) {
+                QuestsXL.get().getLogger().warning("Could not move cutscene " + scene.getId() + ": " + failure.getMessage());
+                return scene;
+            }
+        }));
+    }
+
     @EventHandler
     public void onQuit(PlayerQuitEvent event) {
         editor.close(event.getPlayer());
@@ -174,6 +193,7 @@ public class AnimationManager implements Listener {
         QuestsXL.log("Loaded " + cutscenes.size() + " cutscenes.");
     }
 
+    /** Cutscenes are written when they are edited. Writing them here would undo changes published in the meantime. */
     public void save() {
         for (QAnimation animation : animations) {
             YamlConfiguration configuration = animation.save();
@@ -182,9 +202,6 @@ public class AnimationManager implements Listener {
             } catch (IOException e) {
                 e.printStackTrace();
             }
-        }
-        for (QCutscene cutscene : cutscenes) {
-            saveCutscene(cutscene);
         }
     }
 

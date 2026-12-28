@@ -23,9 +23,9 @@ public class LocationCommand extends ECommand {
         setCommand("location");
         setAliases("loc");
         setMinArgs(0);
-        setMaxArgs(4);
+        setMaxArgs(6);
         setPlayerCommand(true);
-        setHelp("/q location <set|tp|info|list|delete> [id]");
+        setHelp("/q location <set|tp|info|list|delete> [id] | move <group> <x> <y> <z>");
         setPermission("qxl.admin.location");
     }
 
@@ -58,6 +58,7 @@ public class LocationCommand extends ECommand {
             case "tp", "teleport" -> teleport(player, id);
             case "info" -> showInfo(player, id);
             case "delete", "remove" -> delete(player, id);
+            case "move" -> move(player, id, args);
             default -> sendUsage(sender);
         }
     }
@@ -123,8 +124,25 @@ public class LocationCommand extends ECommand {
         }
     }
 
+    private void move(Player player, String group, String[] args) {
+        double[] offset = new double[3];
+        try {
+            for (int i = 0; i < 3; i++) offset[i] = Double.parseDouble(args[3 + i]);
+            int moved = plugin.getNamedLocationRegistry().move(group, offset[0], offset[1], offset[2], player.getName());
+            if (moved == 0) {
+                MessageUtil.sendMessage(player, QuestsXL.ERROR + "Keine Locations in der Gruppe: " + group);
+            } else {
+                MessageUtil.sendMessage(player, "&a" + moved + " &7Locations aus &a" + group + " &7wurden verschoben.");
+            }
+        } catch (ArrayIndexOutOfBoundsException | NumberFormatException exception) {
+            sendUsage(player);
+        } catch (RuntimeException exception) {
+            MessageUtil.sendMessage(player, QuestsXL.ERROR + "Locations konnten nicht verschoben werden: " + rootMessage(exception));
+        }
+    }
+
     private void sendUsage(CommandSender sender) {
-        MessageUtil.sendMessage(sender, QuestsXL.ERROR + "Verwendung: /q location <set|tp|info|list|delete> [id]");
+        MessageUtil.sendMessage(sender, QuestsXL.ERROR + "Verwendung: /q location <set|tp|info|list|delete> [id] | move <group> <x> <y> <z>");
     }
 
     private static String format(double value) {
@@ -142,9 +160,13 @@ public class LocationCommand extends ECommand {
     @Override
     public List<String> onTabComplete(CommandSender sender, String[] args) {
         if (args.length == 2) {
-            return filter(List.of("set", "tp", "info", "list", "delete"), args[1]);
+            return filter(List.of("set", "tp", "info", "list", "delete", "move"), args[1]);
         }
         if (args.length == 3) {
+            if (args[1].equalsIgnoreCase("move")) {
+                return filter(plugin.getNamedLocationRegistry().getLocations().stream().map(NamedLocation::id)
+                        .filter(id -> id.contains(".")).map(id -> id.substring(0, id.lastIndexOf('.'))).distinct().toList(), args[2]);
+            }
             List<String> ids = args[1].equalsIgnoreCase("delete") || args[1].equalsIgnoreCase("remove")
                     ? plugin.getNamedLocationRegistry().getLocations().stream().map(NamedLocation::id).toList()
                     : plugin.getNamedLocationRegistry().getKnownIds();
