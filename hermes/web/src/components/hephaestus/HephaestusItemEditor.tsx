@@ -28,6 +28,7 @@ export function itemSections(props: Props): EditorSection[] {
         <Card title="Item">
           <AssetSelect label="Based on" hint="The item of the game whose look and behavior it starts with." choices={assetChoices(assets.materials)} value={data.baseItem} disabled={disabled} onChange={(value) => onFieldChange('baseItem', value)} />
           <TagsInput label="Tags" description="Decide which classes can wear the item and which upgrades fit. Items with the tag ring or necklace go into the jewelry slots." data={tags} value={tagList(data.tags)} disabled={disabled} onChange={(value) => onFieldChange('tags', value)} />
+          {(durability(data.patch) ?? durability(data.vanilla)) !== undefined && isJson(data.patch || '{}') && <NumberInput label="Durability" description="Uses until the item breaks. Empty means the same as the item it is based on." min={1} allowDecimal={false} placeholder={String(durability(data.vanilla) ?? '')} value={durability(data.patch) ?? ''} disabled={disabled} onChange={(value) => onFieldChange('patch', withDurability(data.patch, value === '' ? undefined : Number(value)))} />}
         </Card>
         <Advanced>
           <ValueField label="ID" description="Other content refers to the item by this. Changing it breaks that." value={data.key} disabled={disabled} onChange={(value) => onFieldChange('key', value)} />
@@ -43,6 +44,20 @@ export function itemSections(props: Props): EditorSection[] {
     { id: 'smelting', label: 'Smelting', problems: Object.entries(errors).filter(([field]) => field.startsWith('interactions')).map(([, message]) => message), render: () => <Smelting {...props} /> },
     { id: 'drops', label: 'Mining', render: () => <HephaestusBlockDropsEditor {...props} /> }
   ];
+}
+
+const MAX_DAMAGE = 'minecraft:max_damage';
+
+/** The durability in a set of components, if it says anything about it. */
+export function durability(components: unknown): number | undefined {
+  if (!isJson(components)) return undefined;
+  const value = asRecord(JSON.parse(String(components)))[MAX_DAMAGE];
+  return typeof value === 'number' ? value : undefined;
+}
+
+export function withDurability(components: unknown, value: number | undefined): string {
+  const { [MAX_DAMAGE]: _old, ...rest } = asRecord(JSON.parse(String(components || '{}')));
+  return JSON.stringify(value === undefined ? rest : { [MAX_DAMAGE]: value, ...rest }, null, 2);
 }
 
 const problemsOf = (errors: Record<string, string>, prefix: string) => Object.entries(errors).filter(([field]) => field.startsWith(prefix)).map(([, message]) => message);
@@ -162,6 +177,8 @@ function validateHephaestusItem(data: Record<string, any>, assets: AssetCatalog)
   if (Array.isArray(data.tags) && data.tags.some((tag) => typeof tag !== 'string')) errors.tags = 'Every tag must be a text.';
   if (data.vanilla && !isJson(data.vanilla)) errors.vanilla = 'The generated components are not valid JSON.';
   if (data.patch && !isJson(data.patch)) errors.patch = 'The component changes are not valid JSON.';
+  const uses = durability(data.patch);
+  if (uses !== undefined && !(Number.isInteger(uses) && uses >= 1)) errors.durability = 'The durability must be a whole number above 0.';
   if (data.random != null && !isPlainObject(data.random)) errors.random = 'The random values must be a map.';
   if (data.bonus != null) {
     const bonus = asRecord(data.bonus);
