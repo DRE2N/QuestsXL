@@ -1,8 +1,10 @@
 package de.erethon.questsxl.common;
 
+import de.erethon.bedrock.chat.MessageUtil;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.common.script.ExecutionContext;
 import de.erethon.questsxl.common.script.QConfigLoader;
+import de.erethon.questsxl.common.script.QTranslatable;
 import de.erethon.questsxl.component.action.QAction;
 import de.erethon.questsxl.component.condition.QCondition;
 import de.erethon.questsxl.error.FriendlyError;
@@ -55,6 +57,7 @@ public class QStage implements QComponent {
                 if (!isCurrent(holder)) return true;
                 QuestsXL.get().getObjectiveEventManager().register(activeObjective);
             }
+            sendMessage(holder, startMessage);
             playActions(holder, startActions, true);
             return true;
         } catch (RuntimeException exception) {
@@ -113,6 +116,7 @@ public class QStage implements QComponent {
     }
 
     public void runCompleteActions(ObjectiveHolder holder) {
+        sendMessage(holder, completeMessage);
         playActions(holder, completeActions, false);
     }
 
@@ -124,6 +128,21 @@ public class QStage implements QComponent {
                 action.play(quester);
             } catch (RuntimeException exception) {
                 reportError(holder, "Failed to execute stage action", exception);
+            }
+        }
+    }
+
+    private void sendMessage(ObjectiveHolder holder, String message) {
+        if (message.isBlank()) return;
+        Collection<QPlayer> players = holder instanceof QEvent event ? Set.copyOf(event.getPlayersInRange())
+                : holder instanceof QPlayer player ? Set.of(player) : Set.of();
+        for (QPlayer player : players) {
+            try (var frame = ExecutionContext.rebind(player, this)) {
+                ExecutionContext context = ExecutionContext.current();
+                String resolved = context == null ? message : context.resolveString(message);
+                MessageUtil.sendMessage(player.getPlayer(), QTranslatable.fromString(resolved).get());
+            } catch (RuntimeException exception) {
+                reportError(holder, "Failed to send stage message", exception);
             }
         }
     }

@@ -12,7 +12,7 @@ import java.util.Map;
 @QLoadableDoc(
         value = "location",
         description = "Checks if the player is within a certain range of a location.",
-        shortExample = "location:\n  type: location\n  location:\n    x: 192\n    y: 64\n    z: 20\n  radius: 10",
+        shortExample = "location:\n  type: location\n  location:\n    x: 192\n    y: 64\n    z: 20\n  range: 10",
         longExample = {
                 "location:",
                 "  type: location",
@@ -20,7 +20,7 @@ import java.util.Map;
                 "    x: 192",
                 "    y: 64",
                 "    z: 20",
-                "  radius: 10"
+                "  range: 10"
         }
 )
 public class LocationCondition extends QBaseCondition {
@@ -44,9 +44,9 @@ public class LocationCondition extends QBaseCondition {
     public void load(QConfig cfg) {
         super.load(cfg);
         location = cfg.getQLocation("location");
-        radius = cfg.getDouble("radius", 1);
+        radius = cfg.getDouble("range", cfg.getDouble("radius", 1)); // Older content says radius
         if (radius <= 0) {
-            throw new RuntimeException("The location condition in " + cfg.getName() + " contains a negative radius.");
+            throw new RuntimeException("The location condition in " + cfg.getName() + " needs a range above 0.");
         }
     }
 

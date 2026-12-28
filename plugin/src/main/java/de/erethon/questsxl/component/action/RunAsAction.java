@@ -51,7 +51,6 @@ public class RunAsAction extends QBaseAction {
     }
 
     private void run(QEvent event) {
-        if (!conditions(event)) return;
         switch (runMode) {
             case EVENT_IN_RANGE:
                 event.getLocation().getNearbyPlayers(event.getRange() + runValue).forEach(p -> run(databaseManager.getCurrentPlayer(p)));
@@ -69,7 +68,6 @@ public class RunAsAction extends QBaseAction {
                 }
                 break;
         }
-        onFinish(event);
     }
 
     private void run(QPlayer player)  {
