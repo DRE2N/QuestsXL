@@ -77,6 +77,7 @@ tasks {
         inputs.file(webEditorDir.file("vite.config.ts"))
         inputs.file(webEditorDir.file("server.ts"))
         inputs.file(webEditorDir.file("password.ts"))
+        inputs.file(webEditorDir.file("docs.ts"))
         inputs.dir(webEditorDir.dir("src"))
         doNotTrackState("Docker image builds are side effects outside Gradle's output tracking.")
     }

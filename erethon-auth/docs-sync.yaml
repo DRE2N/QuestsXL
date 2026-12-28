@@ -9,6 +9,8 @@ apiVersion: batch/v1
 kind: CronJob
 metadata: {name: docs-sync}
 spec:
+  # The docs are in Hermes now.
+  suspend: true
   schedule: "*/5 * * * *"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 2

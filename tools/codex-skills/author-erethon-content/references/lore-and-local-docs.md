@@ -21,6 +21,8 @@ The local documentation roots are `server/plugins/docs/` and `sources/QuestsXL/d
 - `sources/QuestsXL/docs/`: `actions.md`, `conditions.md`, `objectives.md`, `events.md`, `periodic-quests.md`, `world-interactions.md`, `ibc.md`, `cutscenes.md`, `named-locations.md`.
 - `sources/Aether/`: Aether mob/NPC YAML, goals, targets, and `BehaviorLoader.java`.
 
+- The Docs section of Hermes (https://hermes.erethon.de/?view=docs) is where the team keeps its guides, and it is newer than the files above. To read it, ask the user for the link under "Link for AI tools" there, an llms.txt with every page. Never write that link into a file: it contains a key.
+
 Search long documents by relevant terms and headings instead of loading every file.
 
 ## Freshness and conflict handling

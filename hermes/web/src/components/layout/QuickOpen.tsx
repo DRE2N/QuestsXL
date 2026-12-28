@@ -10,7 +10,7 @@ type Hit = { key: string; title: string; hint: string; open: () => void };
 
 /** Search across all files, content types and pages. */
 export function QuickOpen({ opened, onClose, index, types, pages, onIndex, onOpenFile, onOpenType }: {
-  opened: boolean; onClose: () => void; index: IndexEntry[]; types: ContentType[]; pages: Array<{ label: string; open: () => void }>;
+  opened: boolean; onClose: () => void; index: IndexEntry[]; types: ContentType[]; pages: Array<{ label: string; hint?: string; open: () => void }>;
   onIndex: (index: IndexEntry[]) => void; onOpenFile: (type: string, path: string) => void; onOpenType: (type: string) => void;
 }) {
   const [query, setQuery] = useState('');
@@ -31,7 +31,7 @@ export function QuickOpen({ opened, onClose, index, types, pages, onIndex, onOpe
       return recentFiles().map((entry) => file(known.get(`${entry.type}/${entry.path}`) ?? entry));
     }
     return [
-      ...pages.filter(({ label }) => label.toLowerCase().includes(text)).map(({ label, open }) => ({ key: `page/${label}`, title: label, hint: 'Page', open })),
+      ...pages.filter(({ label }) => label.toLowerCase().includes(text)).slice(0, 8).map(({ label, hint = 'Page', open }, position) => ({ key: `page/${position}/${label}`, title: label, hint, open })),
       ...[...labels].filter(([, label]) => label.toLowerCase().includes(text)).slice(0, 4).map(([type, label]) => ({ key: `type/${type}`, title: label, hint: 'All files of this kind', open: () => onOpenType(type) })),
       ...searchIndex(index, query).map(file)
     ];

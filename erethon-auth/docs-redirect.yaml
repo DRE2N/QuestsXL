@@ -1,0 +1,40 @@
+# The docs are in Hermes. Old addresses lead to the same page there.
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: docs-reference-moved}
+spec:
+  redirectRegex:
+    regex: '^https?://[^/]+/docs/questsxl/(actions|conditions|objectives)([/?].*)?$'
+    replacement: 'https://hermes.erethon.de/?view=docs&page=reference-${1}'
+---
+apiVersion: traefik.io/v1alpha1
+kind: Middleware
+metadata: {name: docs-moved}
+spec:
+  redirectRegex:
+    regex: '^https?://[^/]+/docs/?([^?]*)(\?.*)?$'
+    replacement: 'https://hermes.erethon.de/?view=docs&page=${1}'
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: erethon-docs
+  annotations:
+    cert-manager.io/cluster-issuer: letsencrypt-production
+    traefik.ingress.kubernetes.io/router.entrypoints: websecure
+    traefik.ingress.kubernetes.io/router.middlewares: erethon-docs-reference-moved@kubernetescrd,erethon-docs-moved@kubernetescrd
+spec:
+  ingressClassName: traefik
+  tls:
+  - hosts: [erethon.de, erethon.net]
+    secretName: erethon-web-tls
+  rules:
+  - host: erethon.de
+    http: &routes
+      paths:
+      - path: /docs
+        pathType: Prefix
+        backend:
+          service: {name: erethon-docs, port: {number: 80}}
+  - host: erethon.net
+    http: *routes

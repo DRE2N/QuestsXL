@@ -1,5 +1,9 @@
+import { DocsProvider, useDocs } from './components/docs/DocsContext';
+import { DocsPage } from './components/docs/DocsPage';
+import { HelpPanel } from './components/docs/HelpPanel';
+import { cleanSlug, componentsOf, docsTree } from './model/docs';
 import { InGameProvider } from './components/ingame/InGame';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import {
   ActionIcon,
   AppShell,
@@ -20,9 +24,11 @@ import {
   TextInput,
   Tooltip
 } from '@mantine/core';
+import { useMediaQuery } from '@mantine/hooks';
 import {
   IconArrowBackUp,
   IconArrowForwardUp,
+  IconHelp,
   IconKeyboard,
   IconPlus,
   IconSearch,
@@ -135,11 +141,11 @@ const scopedMessages = (messages: CheckMessage[], type: string, path: string) =>
   location: message.location && message.location !== 'draft' ? message.location : path
 }));
 
-type View = 'dashboard' | 'content' | 'locations' | 'balance' | 'insights' | 'maps' | 'server';
-const PAGES: Array<[View, string]> = [['dashboard', 'Overview'], ['content', 'Content'], ['locations', 'Locations'], ['balance', 'Balance'], ['insights', 'Insights'], ['maps', 'Map updates'], ['server', 'Server']];
+type View = 'dashboard' | 'content' | 'locations' | 'balance' | 'insights' | 'maps' | 'docs' | 'server';
+const PAGES: Array<[View, string]> = [['dashboard', 'Overview'], ['content', 'Content'], ['docs', 'Docs'], ['locations', 'Locations'], ['balance', 'Balance'], ['insights', 'Insights'], ['maps', 'Map updates'], ['server', 'Server']];
 
 function viewOf({ view, type, path }: { view: string; type: string; path: string }): View {
-  if (view === 'server' || view === 'locations' || view === 'balance' || view === 'insights' || view === 'maps') return view;
+  if (view === 'server' || view === 'locations' || view === 'balance' || view === 'insights' || view === 'maps' || view === 'docs') return view;
   return type || path ? 'content' : 'dashboard';
 }
 
@@ -176,6 +182,9 @@ export default function App() {
   const [movePath, setMovePath] = useState('');
   const [deleteTarget, setDeleteTarget] = useState<ContentItem | null>(null);
   const [view, setView] = useState<View>(() => viewOf(initialRoute));
+  const [docsPage, setDocsPage] = useState({ slug: docsAddress(initialRoute.page), anchor: decodeAnchor(initialRoute.anchor) });
+  const [helpOpen, setHelpOpen] = useState(false);
+  const narrow = useMediaQuery('(max-width: 1750px)');
   // True from the moment a file or content type is requested until its data is on screen.
   const [contentLoading, setContentLoading] = useState(Boolean(initialRoute.type || initialRoute.path));
   const [mobilePane, setMobilePane] = useState<'files' | 'editor' | 'inspector'>('editor');
@@ -203,6 +212,7 @@ export default function App() {
     if (!me || !(canEdit || isAuthor)) return;
     void api<ReviewQueue>('/api/review').then(setReviewQueue).catch(() => undefined);
   }, [me?.playerId, me?.role]);
+  const docsTopics = useMemo(() => typeOptions(types), [types]);
   const canManageFiles = canEdit && Boolean(types.find((type) => type.id === selectedType)?.directory);
   const currentBuffer = selectedPath ? buffers[bufferKey(selectedType, selectedPath)] : undefined;
   const yaml = currentBuffer?.yaml ?? '';
@@ -447,6 +457,7 @@ export default function App() {
       const route = readRouteFromUrl();
       if (!route.type && !route.path) {
         setView(viewOf(route));
+        setDocsPage({ slug: docsAddress(route.page), anchor: decodeAnchor(route.anchor) });
         setSelectedPath('');
         setSelection({ kind: 'root' });
         return;
@@ -959,11 +970,23 @@ export default function App() {
   };
 
   const openPage = (page: Exclude<View, 'content'>) => {
+    if (page === 'docs') {
+      openDocs('');
+      return;
+    }
     if (page === 'dashboard') void refreshTypes();
     setView(page);
     setSelectedPath('');
     setSelection({ kind: 'root' });
     writeRouteToUrl('', '', false, page === 'dashboard' ? '' : page);
+  };
+
+  const openDocs = (slug: string, anchor = '') => {
+    setView('docs');
+    setSelectedPath('');
+    setSelection({ kind: 'root' });
+    setDocsPage({ slug, anchor });
+    writeRouteToUrl('', '', false, 'docs', anchor, slug);
   };
 
   const openInsights = (hash: string) => {
@@ -1029,16 +1052,22 @@ export default function App() {
   }, view === 'content' && Boolean(me));
 
   if (!me) return <LoginScreen onLogin={loadSession} error={authError} serverPanel={<ServerControlPage compact />} />;
+  // These editors have no column on the right that the help could take.
+  const helpNeedsRoom = Boolean(helpOpen && structuredContent && narrow);
+  const selectedEntry = helpOpen && isGraph && selection.kind === 'entry' ? findEntry(doc, selection.id)?.entry : undefined;
+  const helpEntry = selectedEntry && componentsOf(catalog, selectedEntry.category).find((entry) => entry.id === selectedEntry.type);
+  const typeLabel = types.find((type) => type.id === selectedType)?.label ?? 'this content';
   const showGitButton = me.role === 'ADMIN' || Boolean(gitStatus?.enabled);
 
   return (
     <MantineProvider theme={theme} forceColorScheme="dark">
       <InGameProvider active={canEdit || isAuthor} canTeleport={canEdit} origin={view === 'content' && editableVisual ? doc.metadata.startLocation : undefined} notify={showToast}>
+      <DocsProvider active canEdit={canEdit} index={index} topics={docsTopics} openPage={openDocs} openFile={(type, path) => void openFile(type, path)} notify={showToast}>
       <InsightsContext.Provider value={{ type: selectedType, path: selectedPath, open: openInsights }}>
       <AppShell
         header={{ height: { base: view === 'content' ? 100 : 54, md: 54 } }}
-        navbar={view === 'content' ? { width: 280, breakpoint: 'md', collapsed: { mobile: mobilePane !== 'files' } } : undefined}
-        aside={view === 'content' && !structuredContent ? { width: 420, breakpoint: 'md', collapsed: { mobile: mobilePane !== 'inspector' } } : undefined}
+        navbar={view === 'content' ? { width: 280, breakpoint: 'md', collapsed: { mobile: mobilePane !== 'files', desktop: helpNeedsRoom } } : undefined}
+        aside={view === 'content' && (!structuredContent || helpOpen) ? { width: 420, breakpoint: 'md', collapsed: { mobile: !helpOpen && mobilePane !== 'inspector' } } : undefined}
         padding={0}
       >
         <AppShell.Header className="topbar">
@@ -1068,6 +1097,7 @@ export default function App() {
                 <Tooltip label="Redo (Ctrl+Shift+Z)"><ActionIcon variant="subtle" size="lg" aria-label="Redo" disabled={!history.canRedo(historyKey)} onClick={() => travel('redo')}><IconArrowForwardUp size={18} /></ActionIcon></Tooltip>
               </>}
               <Tooltip label="Keyboard shortcuts (?)"><ActionIcon variant="subtle" size="lg" aria-label="Keyboard shortcuts" visibleFrom="xl" onClick={() => setShortcutsOpen(true)}><IconKeyboard size={18} /></ActionIcon></Tooltip>
+              <Button size="xs" variant={helpOpen ? 'light' : 'subtle'} leftSection={<IconHelp size={16} />} aria-pressed={helpOpen} onClick={() => setHelpOpen(!helpOpen)}>Help</Button>
               <Button size="xs" variant="subtle" onClick={validate}>Validate</Button>
               <Button size="xs" variant="light" disabled={!canEdit || isDaedalus || unsavedBuffers.length === 0} loading={saving} onClick={() => void saveDraft()}>{unsavedBuffers.length > 1 ? `Save ${unsavedBuffers.length} drafts` : 'Save draft'}</Button>
               {isAuthor ? <Button size="xs" disabled={!canAuthorType || !selectedPath} onClick={() => void submitForReview()}>Submit for review</Button> :
@@ -1112,6 +1142,8 @@ export default function App() {
             ? <ServerControlPage />
             : view === 'maps'
             ? <MapUpdatesPage role={me.role} onOpenServer={() => openPage('server')} notify={showToast} />
+            : view === 'docs'
+            ? <DocsPage slug={docsPage.slug} anchor={docsPage.anchor} />
             : view === 'locations'
             ? <NamedLocationsWorkspace canEdit={canEdit} worlds={assets.worlds} />
             : view === 'insights'
@@ -1143,7 +1175,10 @@ export default function App() {
               </div>}
         </AppShell.Main>
 
-        {view === 'content' && !structuredContent && <AppShell.Aside className="inspector">
+        {view === 'content' && helpOpen && <AppShell.Aside className="inspector">
+          <HelpPanel type={selectedType} label={typeLabel} step={selectedEntry && helpEntry && { category: selectedEntry.category, entry: helpEntry }} onClose={() => setHelpOpen(false)} />
+        </AppShell.Aside>}
+        {view === 'content' && !structuredContent && !helpOpen && <AppShell.Aside className="inspector">
           {contentLoading && <div className={`contentLoading ${yaml ? 'quick' : ''}`} />}
           <SidePanel tab={asideTab} onTab={setAsideTab} problems={currentMessages}
             edit={editableVisual && <IncidentFieldsProvider value={incidentFields}><EditPanel key={`${selectedPath} ${doc.incident?.id ?? ''}`} doc={doc} contentId={contentId} selection={selection} catalog={graphCatalog} names={names} issues={issues} disabled={!canEdit} assets={graphAssets} onMutate={mutateDoc} onSelect={setSelection} /></IncidentFieldsProvider>}
@@ -1152,7 +1187,7 @@ export default function App() {
         </AppShell.Aside>}
         <ShortcutHelp opened={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
         <ReviewQueueModal opened={reviewOpen} onClose={() => setReviewOpen(false)} canReview={canEdit} onChanged={(queue) => { setReviewQueue(queue); void refreshItems(selectedType); }} />
-        <QuickOpen opened={quickOpen} onClose={() => setQuickOpen(false)} index={index} types={types} onIndex={setIndex} onOpenFile={(type, path) => void openFile(type, path)} onOpenType={(type) => void openContentType(type)}
+        <QuickOpenWithDocs opened={quickOpen} onClose={() => setQuickOpen(false)} index={index} types={types} onIndex={setIndex} onOpenFile={(type, path) => void openFile(type, path)} onOpenType={(type) => void openContentType(type)}
           pages={PAGES.filter(([id]) => id !== 'content').map(([id, label]) => ({ label, open: () => openPage(id as Exclude<View, 'content'>) }))} />
         <NewContentDialog opened={newOpen} onClose={() => setNewOpen(false)} type={selectedType} typeLabel={types.find((type) => type.id === selectedType)?.label ?? 'content'} folder={folderOf(selectedPath)}
           items={listedItems} copyOf={copyOf} assets={assets} catalog={catalog} onCreate={createFile} />
@@ -1243,9 +1278,27 @@ export default function App() {
         )}
       </AppShell>
       </InsightsContext.Provider>
+      </DocsProvider>
       </InGameProvider>
     </MantineProvider>
   );
+}
+
+/** The search over everything also finds the pages of the docs. */
+function QuickOpenWithDocs({ pages, ...props }: ComponentProps<typeof QuickOpen>) {
+  const { entries, openPage } = useDocs();
+  const docs = useMemo(() => docsTree(entries ?? []).map(({ entry }) => ({ label: entry.title, hint: 'Docs', open: () => openPage(entry.slug) })), [entries, openPage]);
+  return <QuickOpen {...props} pages={[...pages, ...docs]} />;
+}
+
+const docsAddress = (page: string) => page.startsWith('+') ? page : cleanSlug(page);
+
+function decodeAnchor(anchor: string) {
+  try {
+    return decodeURIComponent(anchor);
+  } catch {
+    return anchor;
+  }
 }
 
 function eventIdFromPath(path: string) {

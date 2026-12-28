@@ -1,5 +1,6 @@
 import { verifyHecatePassword, constantTimeEquals } from './password';
 import { hasRole, normalizeWebRole } from './roles';
+import { createDocs } from './docs';
 import { existsSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
 import { join, normalize } from 'node:path';
@@ -24,6 +25,17 @@ const hecateSessionSecret = process.env.HERMES_HECATE_SESSION_SECRET || process.
 const webSessionSeconds = Math.max(3600, Number(process.env.HERMES_WEB_SESSION_SECONDS || process.env.HERMES_CONTROL_SESSION_SECONDS || 60 * 60 * 24 * 30));
 const databaseUrl = process.env.HERMES_POSTGRES_URL || process.env.DATABASE_URL || '';
 const db = databaseUrl ? postgres(databaseUrl, { max: 4 }) : postgres({ max: 4 });
+const docs = createDocs({
+  db,
+  authenticate: authenticateHecateRequest,
+  loadCatalog: async (request) => {
+    if (!pluginUrl) return null;
+    const headers = new Headers();
+    await addProxyAuthHeaders(headers, request);
+    const response = await fetch(`${pluginUrl}/api/catalog`, { headers, signal: AbortSignal.timeout(4000) });
+    return response.ok ? await response.json() : null;
+  }
+});
 const serviceHost = process.env.HERMES_KUBE_HOST || 'kubernetes.default.svc';
 const servicePort = process.env.KUBERNETES_SERVICE_PORT || '443';
 const kubeApi = process.env.HERMES_KUBE_API || `https://${serviceHost}:${servicePort}`;
@@ -62,6 +74,9 @@ const server = Bun.serve<{ pod?: string; target?: ControlServer; kubectl?: any; 
         if (!pod) return json({ error: 'Minecraft pod is not running' }, 409);
         if (server.upgrade(request, { data: { pod, target } })) return undefined;
         return json({ error: 'WebSocket upgrade failed' }, 400);
+      }
+      if (docs.handles(url.pathname)) {
+        return await docs.handle(request, url);
       }
       if (url.pathname.startsWith('/api/control')) {
         return await handleControl(request, url);
