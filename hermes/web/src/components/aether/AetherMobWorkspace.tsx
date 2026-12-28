@@ -44,7 +44,7 @@ export function AetherMobWorkspace({ selectedPath, yaml, catalog, assets, disabl
       { id: 'skills', label: 'Skills', render: () => <Card title="Skills" hint="What the mob casts, and how likely it is each time."><SpellTriggersEditor spells={asRecord(data.spells)} assets={assets} disabled={disabled} onChange={(value) => update('spells', value)} /></Card> },
       { id: 'talk', label: 'NPC', wide: true, render: () => <QxlSection data={data} catalog={catalog} assets={assets} disabled={disabled} update={update} /> },
       { id: 'boss', label: 'Boss', problems: problems('boss'), render: () => <BossSection {...props} /> },
-      { id: 'ai', label: 'Behavior', wide: true, problems: problems('ai'), render: () => <><AiSection {...props} /><Advanced label="Behavior states"><BehaviorSection {...props} /></Advanced></> },
+      { id: 'ai', label: 'Behavior', wide: true, problems: problems('ai', 'fightingStyle', 'chaseDistance'), render: () => <><AiSection {...props} /><Advanced label="Behavior states"><BehaviorSection {...props} /></Advanced></> },
       { id: 'advanced', label: 'Advanced', render: () => <AdvancedSection {...props} /> }
     ]} />
   );
@@ -90,7 +90,7 @@ function EquipmentSection({ data, assets, disabled, update }: SectionProps) {
 }
 
 const FLAGS: Array<[string, string]> = [['nametagVisible', 'Name is always visible'], ['collision', 'Can be pushed'], ['gravity', 'Falls down'], ['glowing', 'Glows'], ['invulnerable', 'Cannot take damage'], ['invulnerableToPlayers', 'Players cannot hurt it'], ['persistent', 'Stays after a restart']];
-const KNOWN = ['class', 'displayType', 'version', 'team', 'rank', 'weakness', 'name', 'model', 'modelId', 'modelScale', 'skin', 'skins', 'equipment', 'attributes', 'spells', 'instancable', 'mobCategory', 'naturalSpawnType', 'config', 'homeLocation', 'boss', 'qxl', 'ai', 'loot', 'leveling'];
+const KNOWN = ['class', 'displayType', 'version', 'team', 'rank', 'weakness', 'fightingStyle', 'chaseDistance', 'name', 'model', 'modelId', 'modelScale', 'skin', 'skins', 'equipment', 'attributes', 'spells', 'instancable', 'mobCategory', 'naturalSpawnType', 'config', 'homeLocation', 'boss', 'qxl', 'ai', 'loot', 'leveling'];
 
 function AdvancedSection({ data, assets, disabled, update, replace }: SectionProps) {
   const config = asRecord(data.config);
@@ -270,10 +270,33 @@ function QxlSection({ data, catalog, assets, disabled, update }: { data: MobData
   );
 }
 
-function AiSection({ data, assets, disabled, update }: SectionProps) {
+const STYLES: Record<string, { label: string; hint: string }> = {
+  beast: { label: 'Beast', hint: 'Surrounds its prey and pounces. The pack scatters when its leader falls.' },
+  raider: { label: 'Raider', hint: 'Attacks from the sides, lures and throws nets. The last one may run for help.' },
+  soldier: { label: 'Soldier', hint: 'Holds a line and protects its archers. Gets furious when its leader falls.' },
+  mindless: { label: 'Mindless', hint: 'Comes straight at players, all at once, and never retreats.' }
+};
+
+function TeamworkCard({ data, disabled, replace }: SectionProps) {
+  const style = String(data.fightingStyle ?? '').toLowerCase();
+  return (
+    <Card title="Fighting in a group" hint="Bosses and mobs in dungeons ignore this.">
+      <div className="fieldRow">
+        <Select label="Fighting style" description={STYLES[style]?.hint ?? 'Follows from what the mob looks like.'} placeholder="Automatic" clearable data={Object.entries(STYLES).map(([value, { label }]) => ({ value, label }))}
+          value={STYLES[style] ? style : null} disabled={disabled} onChange={(value) => replace('fightingStyle', value || undefined)} />
+        <NumberInput label="Follows players for" description="How far from its camp. A bit further while they still fight." placeholder="24" suffix=" blocks" min={8} max={64} allowDecimal={false} disabled={disabled}
+          value={data.chaseDistance == null ? '' : Number(data.chaseDistance)} onChange={(value) => replace('chaseDistance', value === '' ? undefined : Number(value))} />
+      </div>
+    </Card>
+  );
+}
+
+function AiSection(props: SectionProps) {
+  const { data, assets, disabled, update } = props;
   const ai = asRecord(data.ai);
   return (
     <Stack gap="sm">
+      <TeamworkCard {...props} />
       <GoalTable title="What it does" value={listValue(ai.goals)} assets={assets} disabled={disabled} onChange={(value) => update('ai.goals', value)} />
       <GoalTable title="Whom it attacks" value={listValue(ai.targets)} assets={assets} disabled={disabled} onChange={(value) => update('ai.targets', value)} />
     </Stack>
@@ -799,6 +822,8 @@ function validateMob(data: MobData, assets: AssetCatalog) {
   }
   const opacity = asRecord(asRecord(data.boss).web).opacity;
   if (opacity != null && !WEB_OPACITIES.some(({ value }) => value === String(opacity).toLowerCase())) errors['boss.web.opacity'] = 'Choose light, normal or dense.';
+  if (data.fightingStyle != null && !STYLES[String(data.fightingStyle).toLowerCase()]) errors.fightingStyle = `The fighting style ${data.fightingStyle} does not exist.`;
+  if (data.chaseDistance != null && !(Number.isInteger(data.chaseDistance) && data.chaseDistance >= 8 && data.chaseDistance <= 64)) errors.chaseDistance = 'Mobs can follow players for 8 to 64 blocks.';
   const breakbar = asRecord(asRecord(data.boss).breakbar);
   for (const field of BREAKBAR_FIELDS) {
     if (breakbar[field.key] == null) continue;

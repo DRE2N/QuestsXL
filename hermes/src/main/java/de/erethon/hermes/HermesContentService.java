@@ -497,6 +497,15 @@ public class HermesContentService {
         if (weakness != null && de.erethon.aether.combat.Weakness.byName(weakness) == null) {
             errors.add(error("Unknown weakness", "'" + weakness + "' is not an element. Use fire, water, earth or air.", itemPath));
         }
+        String style = configuration.getString("fightingStyle");
+        if (style != null && de.erethon.aether.ai.tactics.FightingStyle.byName(style) == null) {
+            errors.add(error("Unknown fighting style", "'" + style + "' is not a fighting style. Use beast, raider, soldier or mindless.", itemPath));
+        }
+        int nearest = de.erethon.aether.creature.NPCData.MIN_CHASE_DISTANCE;
+        int farthest = de.erethon.aether.creature.NPCData.MAX_CHASE_DISTANCE;
+        if (configuration.contains("chaseDistance") && !(configuration.get("chaseDistance") instanceof Integer distance && distance >= nearest && distance <= farthest)) {
+            errors.add(error("Invalid chase distance", "Mobs can follow players for " + nearest + " to " + farthest + " blocks.", itemPath));
+        }
         return new BalanceValidation(errors, warnings);
     }
 
