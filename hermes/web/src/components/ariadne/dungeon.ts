@@ -132,6 +132,7 @@ export function dungeonProblems(data: Record<string, any>): Problems {
       for (const creature of creatures?.[id] ?? []) {
         if (!creature?.id) problems.enemies.push(`${floor}${label}: choose a mob.`);
         else if (!((creature.health ?? 1) > 0) || !((creature.damage ?? 1) > 0)) problems.enemies.push(`${floor}${label}: health and damage must be above 0.`);
+        if (creature?.fullGroup != null && !(creature.fullGroup >= 0.1 && creature.fullGroup <= 1)) problems.enemies.push(`${floor}${label}: the health for a full group must be from 10 to 100 %.`);
         if (creature && attacksOf(creature).some((attack) => !attack.pattern && !attack.spell)) problems.enemies.push(`${floor}${label}: choose what the special attack is.`);
       }
     }

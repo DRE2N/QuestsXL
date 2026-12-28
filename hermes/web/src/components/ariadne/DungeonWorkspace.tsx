@@ -120,6 +120,8 @@ function Enemies({ data, assets, disabled, update }: SectionProps) {
               <NumberInput key={field} label={label} description="Compared to the mob outside of the dungeon." suffix=" %" min={field === 'size' ? 20 : 1} max={field === 'size' ? 500 : undefined} step={10} value={Math.round(Number(creature[field] ?? 1) * 100)} disabled={disabled}
                 onChange={(value) => value !== '' && change(index, field, Number(value) === 100 && field === 'size' ? undefined : Number(value) / 100)} />
             ))}
+            {(role === 'elite' || role === 'guardian') && <NumberInput label="Health for a full group" description="The last player adds the most health. Less than 100 % softens that." suffix=" %" min={10} max={100} step={5} value={Math.round(Number(creature.fullGroup ?? 1) * 100)} disabled={disabled}
+              onChange={(value) => value !== '' && change(index, 'fullGroup', Number(value) === 100 ? undefined : Number(value) / 100)} />}
           </div>
           {(strong || attacksOf(creature).length > 0) && <Attacks attacks={attacksOf(creature)} spells={assetChoices(assets.spellbookSpells)} phases={role === 'guardian'} disabled={disabled}
             onChange={(attacks) => save(creatures.map((other, at) => at === index ? withAttacks(other, attacks) : other))} />}
