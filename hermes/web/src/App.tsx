@@ -172,7 +172,6 @@ export default function App() {
   const [copyOf, setCopyOf] = useState<CopySource | null>(null);
   const [quickOpen, setQuickOpen] = useState(false);
   const [index, setIndex] = useState<IndexEntry[]>([]);
-  const [users, setUsers] = useState<WebUser[]>([]);
   const [chosen, setSelection] = useState<Selection>({ kind: 'root' });
   const [incident, setIncident] = useState('');
   const [asideTab, setAsideTab] = useState<PanelTab>('edit');
@@ -942,16 +941,6 @@ export default function App() {
     }
   };
 
-  const loadUsers = async () => {
-    if (me?.role !== 'ADMIN') return;
-    setUsers(await api<WebUser[]>('/api/users'));
-  };
-
-  const setUserRole = async (playerId: string, role: WebUser['role']) => {
-    await api<WebUser>('/api/users/role', { method: 'POST', body: JSON.stringify({ playerId, role }) });
-    await loadUsers();
-  };
-
   const openContentType = async (type: string) => {
     const reload = view === 'content' && type === selectedType;
     ++contentNavigation.current;
@@ -1085,6 +1074,7 @@ export default function App() {
             </Group>
             <Button className="searchButton" size="xs" variant="default" leftSection={<IconSearch size={14} />} rightSection={<Kbd size="xs">Ctrl K</Kbd>} visibleFrom="xl" onClick={() => setQuickOpen(true)}>Search</Button>
             <ActionIcon className="searchButton" size="lg" variant="default" hiddenFrom="xl" aria-label="Search" title="Search (Ctrl+K)" onClick={() => setQuickOpen(true)}><IconSearch size={16} /></ActionIcon>
+            {me.role === 'ADMIN' && <Tooltip label="User roles"><ActionIcon className="usersButton" size="lg" variant="subtle" aria-label="User roles" onClick={() => setUsersOpen(true)}><IconUsers size={18} /></ActionIcon></Tooltip>}
             {view === 'content' && <Group gap={6} wrap="nowrap" className="headerActions">
               <Button size="xs" hiddenFrom="md" variant={mobilePane === 'files' ? 'light' : 'subtle'} onClick={() => setMobilePane('files')}>Files</Button>
               <Button size="xs" hiddenFrom="md" variant={mobilePane === 'editor' ? 'light' : 'subtle'} onClick={() => setMobilePane('editor')}>Editor</Button>
@@ -1102,9 +1092,6 @@ export default function App() {
               <Button size="xs" variant="light" disabled={!canEdit || isDaedalus || unsavedBuffers.length === 0} loading={saving} onClick={() => void saveDraft()}>{unsavedBuffers.length > 1 ? `Save ${unsavedBuffers.length} drafts` : 'Save draft'}</Button>
               {isAuthor ? <Button size="xs" disabled={!canAuthorType || !selectedPath} onClick={() => void submitForReview()}>Submit for review</Button> :
               <Button size="xs" disabled={!canEdit} onClick={openPublish}>{isDaedalus ? 'Reload' : changedCount > 0 ? `Publish (${changedCount})` : 'Publish'}</Button>}
-              {me.role === 'ADMIN' && <Tooltip label={`Manage users as ${me.playerName || me.playerId}`}>
-                <ActionIcon variant="subtle" aria-label="Manage users" onClick={() => { setUsersOpen(true); void loadUsers(); }}><IconUsers size={18} /></ActionIcon>
-              </Tooltip>}
             </Group>}
           </Group>
         </AppShell.Header>
@@ -1268,13 +1255,7 @@ export default function App() {
           }}
         />
         {me.role === 'ADMIN' && (
-          <UsersModal
-            opened={usersOpen}
-            onClose={() => setUsersOpen(false)}
-            users={users}
-            onRefresh={loadUsers}
-            onSetRole={setUserRole}
-          />
+          <UsersModal opened={usersOpen} onClose={() => setUsersOpen(false)} ownId={me.playerId} />
         )}
       </AppShell>
       </InsightsContext.Provider>

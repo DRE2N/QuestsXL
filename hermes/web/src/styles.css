@@ -781,11 +781,22 @@ body,
   }
 }
 
+/* The last thing in the header, on every page. */
+.usersButton {
+  order: 1;
+  flex-shrink: 0;
+  margin-left: 6px;
+}
+
 /* On phones the actions have a row of their own and everything is below each other. */
 @media (max-width: 62em) {
   .headerBar {
     flex-wrap: wrap;
     align-content: flex-start;
+  }
+
+  .usersButton {
+    order: 0;
   }
 
   .headerActions {
@@ -1136,3 +1147,9 @@ body,
 .recentFiles > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); column-gap: 24px; }
 .recentFiles span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .recentFiles small { flex-shrink: 0; }
+.userList { margin-top: 14px; }
+.userList h3 { margin: 0 0 4px; color: var(--mantine-color-dark-2); font: 600 13px/1.4 var(--mantine-font-family); }
+.userList > p { margin: 0; padding: 10px 0; color: var(--mantine-color-dark-2); font-size: 14px; }
+.userRow { display: flex; align-items: center; gap: 10px; padding: 6px 0; }
+.userRow + .userRow { border-top: 1px solid var(--mantine-color-dark-5); }
+.userRow > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
