@@ -2665,6 +2665,8 @@ public class HermesContentService {
     private List<String> validateTraitline(YamlConfiguration yaml) {
         List<String> problems = new ArrayList<>(de.erethon.hecate.classes.Traitline.validateTraitSlots(yaml));
         problems.addAll(de.erethon.hecate.progression.LevelBonus.validate(yaml));
+        double health = yaml.contains("healthMultiplier") ? yaml.getDouble("healthMultiplier", Double.NaN) : 1;
+        if (!Double.isFinite(health) || health <= 0) problems.add("healthMultiplier must be greater than 0.");
         var levels = yaml.getConfigurationSection("spellUnlockLevels");
         var slots = yaml.getStringList("defaultSpellSlots");
         String ultimate = yaml.getString("ultimate", "");

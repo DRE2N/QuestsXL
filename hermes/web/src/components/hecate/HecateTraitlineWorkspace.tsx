@@ -16,7 +16,7 @@ import { LevelTexts } from './LevelTexts';
 import { SkillBarEditor } from './SkillBarEditor';
 
 const KNOWN = ['class', 'displayName', 'description', 'attackModifierDescription', 'spells', 'defaultSpellSlots', 'spellUnlockLevels', 'ultimate', 'specialActionKeys', 'innateTraits', 'traitSlots',
-  'energyColor', 'energySymbol', 'armorTags', 'weaponTags', 'accessoryTags', 'levelBonuses', 'levelUpMessage', 'levelMessages', 'characterLevels', 'initialLevelRequirement'];
+  'energyColor', 'energySymbol', 'armorTags', 'weaponTags', 'accessoryTags', 'levelBonuses', 'healthMultiplier', 'levelUpMessage', 'levelMessages', 'characterLevels', 'initialLevelRequirement'];
 const STATS = ['attack_speed', 'max_health', 'advantage_physical', 'advantage_magical', 'resistance_physical', 'resistance_magical', 'penetration_physical', 'penetration_magical',
   'stat_health_regen', 'stat_healingpower', 'stat_crit_chance', 'stat_crit_damage', 'stat_cdr', 'stat_tenacity', 'stat_energy', 'stat_energy_regen', 'movement_speed'];
 const ARMOR = ['armor.light', 'armor.medium', 'armor.heavy'];
@@ -61,6 +61,10 @@ export function HecateTraitlineWorkspace({ selectedPath, yaml, assets, disabled,
             {data.characterLevels ? <OldTable table={data.characterLevels} classStats={classStats} disabled={disabled} onConvert={patch} /> : (
               <LevelBonusEditor value={asRecord(data.levelBonuses)} attributes={STATS} fromClass={classStats} disabled={disabled} onChange={(value) => update('levelBonuses', value)} />
             )}
+          </Card>
+          <Card title="Health" hint="Compared to the other traitlines of the class. Heals and shields of the caster change with it.">
+            <NumberInput label="Share of the class health" suffix=" %" min={1} max={500} value={Math.round(Number(data.healthMultiplier ?? 1) * 1000) / 10} disabled={disabled}
+              onChange={(value) => { if (Number(value) > 0) update('healthMultiplier', Number(value) === 100 ? undefined : Math.round(Number(value) * 10) / 1000); }} />
           </Card>
           <Card title="Text for a new level"><LevelTexts data={data} disabled={disabled} onChange={patch} /></Card>
         </>
