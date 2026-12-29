@@ -24,6 +24,7 @@ import { FactionsMetasWorkspace } from './factions/FactionsMetasWorkspace';
 import { FactionsPaletteWorkspace } from './factions/FactionsPaletteWorkspace';
 import { FactionsPopulationWorkspace } from './factions/FactionsPopulationWorkspace';
 import { FactionsQuarterWorkspace } from './factions/FactionsQuarterWorkspace';
+import { FactionsObjectivesWorkspace } from './factions/FactionsObjectivesWorkspace';
 import { FactionsScoringWorkspace } from './factions/FactionsScoringWorkspace';
 import { FactionsTitlesWorkspace } from './factions/FactionsTitlesWorkspace';
 import { FactionsWarUpgradesWorkspace } from './factions/FactionsWarUpgradesWorkspace';
@@ -93,6 +94,7 @@ export const WORKSPACES: Record<string, ComponentType<WorkspaceProps>> = {
   factionsPopulation: FactionsPopulationWorkspace,
   factionsQuarter: FactionsQuarterWorkspace,
   factionsScoring: FactionsScoringWorkspace,
+  factionsObjectives: FactionsObjectivesWorkspace,
   factionsTitles: FactionsTitlesWorkspace,
   factionsWarUpgrades: FactionsWarUpgradesWorkspace,
   hecateClasses: HecateClassWorkspace,

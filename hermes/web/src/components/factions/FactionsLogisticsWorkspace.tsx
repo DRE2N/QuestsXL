@@ -44,6 +44,14 @@ const SECTIONS: Array<{ title: string; help: string; fields: Field[] }> = [
     ]
   },
   {
+    title: 'Camps',
+    help: 'On war nights, a held camp sends supplies to the tower or castle of its alliance that needs them most.',
+    fields: [
+      { path: ['camps', 'supplies'], label: 'Supplies per caravan', help: '0 = camps send nothing.', min: 0, max: 100000, step: 10, fallback: 40 },
+      { path: ['camps', 'intervalMinutes'], label: 'Minutes between caravans', help: 'Per camp.', min: 1, max: 1440, fallback: 10 }
+    ]
+  },
+  {
     title: 'War chest',
     help: 'The alliance store fed by town donations, quest rewards (faction_war_supply action) and disbanded towns. Faction leaders send it to a front from the ledger (War > War chest).',
     fields: [

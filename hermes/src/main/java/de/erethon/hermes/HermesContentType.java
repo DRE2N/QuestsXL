@@ -57,6 +57,7 @@ public enum HermesContentType {
     FACTIONS_LOGISTICS("factionsLogistics", "War Logistics", false, () -> pluginDataFolder("Factions", "war/logistics.yml")),
     FACTIONS_CAMPAIGN("factionsCampaign", "War Campaign", false, () -> pluginDataFolder("Factions", "war/campaign.yml")),
     FACTIONS_SCORING("factionsScoring", "War Scoring", false, () -> pluginDataFolder("Factions", "war/scoring.yml")),
+    FACTIONS_OBJECTIVES("factionsObjectives", "War Objectives", false, () -> pluginDataFolder("Factions", "war/objectives.yml")),
     FACTIONS_EDICTS("factionsEdicts", "Imperial Edicts", false, () -> pluginDataFolder("Factions", "war/edicts.yml")),
     FACTIONS_POPULATION("factionsPopulation", "Alliance Balance", false, () -> pluginDataFolder("Factions", "war/population.yml")),
     FACTIONS_GEAR("factionsGear", "War Gear", false, () -> pluginDataFolder("Factions", "war/gear.yml")),
@@ -125,7 +126,7 @@ public enum HermesContentType {
                     HEPHAESTUS_JOB_RECIPES, HEPHAESTUS_SHOPS, HEPHAESTUS_COSMETICS, HEPHAESTUS_SILK_DROPS, HEPHAESTUS_REFINING -> "Hephaestus";
             case HECATE_CLASSES, HECATE_TRAITLINES, HECATE_COMBAT, HECATE_MASTERIES, HECATE_TRIALS, HECATE_TRAVEL_LOOKS -> "Hecate";
             case SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> "Spellbook";
-            case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS, FACTIONS_PALETTES, FACTIONS_WAR_UPGRADES, FACTIONS_LOGISTICS, FACTIONS_CAMPAIGN, FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME, FACTIONS_TITLES, FACTIONS_HUNGER, FACTIONS_LIVING -> "Factions";
+            case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS, FACTIONS_PALETTES, FACTIONS_WAR_UPGRADES, FACTIONS_LOGISTICS, FACTIONS_CAMPAIGN, FACTIONS_SCORING, FACTIONS_OBJECTIVES, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME, FACTIONS_TITLES, FACTIONS_HUNGER, FACTIONS_LIVING -> "Factions";
             case ARIADNE_DUNGEONS, ARIADNE_POWERS, ARIADNE_TRIALS, ARIADNE_CHAMBERS -> "Ariadne";
             case DAEDALUS_MODELS -> "Daedalus";
             case WIKI_ARTICLES -> "Athena";
@@ -179,6 +180,7 @@ public enum HermesContentType {
             case FACTIONS_LOGISTICS -> "war/logistics.yml";
             case FACTIONS_CAMPAIGN -> "war/campaign.yml";
             case FACTIONS_SCORING -> "war/scoring.yml";
+            case FACTIONS_OBJECTIVES -> "war/objectives.yml";
             case FACTIONS_GEAR -> "war/gear.yml";
             case FACTIONS_METAS -> "war/metas.yml";
             case FACTIONS_LANDSTURM -> "war/landsturm.yml";

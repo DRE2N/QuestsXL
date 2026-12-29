@@ -121,6 +121,7 @@ public class HermesContentService {
             issues.addAll(reloadFactionsLogistics());
             issues.addAll(reloadFactionsCampaign());
             issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_SCORING));
+            issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_OBJECTIVES));
             issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_EDICTS));
             issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_POPULATION));
             issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_GEAR));
@@ -1989,7 +1990,7 @@ public class HermesContentService {
                 case FACTIONS_WAR_UPGRADES -> reloadFactionsWarUpgrades();
                 case FACTIONS_LOGISTICS -> reloadFactionsLogistics();
                 case FACTIONS_CAMPAIGN -> reloadFactionsCampaign();
-                case FACTIONS_SCORING, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME, FACTIONS_TITLES, FACTIONS_HUNGER, FACTIONS_LIVING -> reloadFactionsWarConfig(type);
+                case FACTIONS_SCORING, FACTIONS_OBJECTIVES, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME, FACTIONS_TITLES, FACTIONS_HUNGER, FACTIONS_LIVING -> reloadFactionsWarConfig(type);
                 default -> List.of(error("Reload skipped", "No safe live reload is registered for this content type.", type.label()));
             };
         } catch (Throwable e) {
@@ -2163,6 +2164,7 @@ public class HermesContentService {
         try {
             switch (type) {
                 case FACTIONS_SCORING -> factions.loadScoring();
+                case FACTIONS_OBJECTIVES -> factions.loadObjectives();
                 case FACTIONS_EDICTS -> factions.loadEdicts();
                 case FACTIONS_POPULATION -> factions.loadPopulation();
                 case FACTIONS_GEAR -> factions.loadGearNormalization();
@@ -2620,7 +2622,7 @@ public class HermesContentService {
 
     private static boolean isFactionsWarConfig(HermesContentType type) {
         return type == HermesContentType.FACTIONS_LOGISTICS || type == HermesContentType.FACTIONS_CAMPAIGN
-                || type == HermesContentType.FACTIONS_SCORING || type == HermesContentType.FACTIONS_EDICTS || type == HermesContentType.FACTIONS_POPULATION
+                || type == HermesContentType.FACTIONS_SCORING || type == HermesContentType.FACTIONS_OBJECTIVES || type == HermesContentType.FACTIONS_EDICTS || type == HermesContentType.FACTIONS_POPULATION
                 || type == HermesContentType.FACTIONS_GEAR || type == HermesContentType.FACTIONS_METAS || type == HermesContentType.FACTIONS_LANDSTURM || type == HermesContentType.FACTIONS_ECONOMY || type == HermesContentType.FACTIONS_CHARTERS || type == HermesContentType.FACTIONS_QUARTER || type == HermesContentType.FACTIONS_HOME || type == HermesContentType.FACTIONS_TITLES || type == HermesContentType.FACTIONS_HUNGER || type == HermesContentType.FACTIONS_LIVING || type == HermesContentType.HECATE_COMBAT || type == HermesContentType.HECATE_MASTERIES || type == HermesContentType.HECATE_TRIALS || type == HermesContentType.HECATE_CLASSES || type == HermesContentType.HECATE_TRAITLINES || type == HermesContentType.SPELLBOOK_SPELLS || type == HermesContentType.WORLD_POINTS || type == HermesContentType.HECATE_TRAVEL_LOOKS || type == HermesContentType.AETHER_CURVES;
     }
 
@@ -2629,6 +2631,7 @@ public class HermesContentService {
         return switch (type) {
             case FACTIONS_CAMPAIGN -> validateFactionsCampaign(itemPath, yaml);
             case FACTIONS_SCORING -> validateFactionsConfig(type, itemPath, yaml, "Invalid war scoring", de.erethon.factions.war.ScoringConfig::validate);
+            case FACTIONS_OBJECTIVES -> validateFactionsConfig(type, itemPath, yaml, "Invalid war objectives", de.erethon.factions.war.ObjectiveConfig::validate);
             case FACTIONS_EDICTS -> validateFactionsConfig(type, itemPath, yaml, "Invalid imperial edicts", de.erethon.factions.war.edict.EdictConfig::validate);
             case FACTIONS_POPULATION -> validateFactionsConfig(type, itemPath, yaml, "Invalid alliance balance", de.erethon.factions.alliance.PopulationConfig::validate);
             case FACTIONS_GEAR -> validateFactionsConfig(type, itemPath, yaml, "Invalid war gear settings", de.erethon.factions.war.gear.GearNormalizationConfig::validate);

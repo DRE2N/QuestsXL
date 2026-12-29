@@ -4,7 +4,7 @@ import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 
 type Data = Record<string, any>;
-type Field = { path: string[]; label: string; help: string; min: number; max: number; decimal?: boolean; step?: number };
+type Field = { path: string[]; label: string; help: string; min: number; max: number; decimal?: boolean; step?: number; fallback?: number };
 
 const SECTIONS: Array<{ title: string; help: string; fields: Field[] }> = [
   {
@@ -13,7 +13,8 @@ const SECTIONS: Array<{ title: string; help: string; fields: Field[] }> = [
     fields: [
       { path: ['capture', 'camp'], label: 'Camp', help: 'Score per captured camp.', min: 0, max: 10000 },
       { path: ['capture', 'tower'], label: 'Tower', help: 'Score per captured tower.', min: 0, max: 10000 },
-      { path: ['capture', 'fortress'], label: 'Fortress', help: 'Score per captured fortress.', min: 0, max: 10000 },
+      { path: ['capture', 'castle'], label: 'Castle', help: 'Score per captured castle.', min: 0, max: 10000, fallback: 30 },
+      { path: ['capture', 'fortress'], label: 'Anchor fortress', help: 'Score per captured anchor fortress.', min: 0, max: 10000 },
       { path: ['capture', 'capital'], label: 'Capital', help: 'Score per captured capital objective.', min: 0, max: 10000 },
       { path: ['capture', 'leaderBounty'], label: 'Leader bounty', help: 'Bonus for taking objectives of the alliance leading the season. 0.25 = +25%.', min: 0, max: 5, decimal: true, step: 0.05 }
     ]
@@ -47,7 +48,7 @@ const SECTIONS: Array<{ title: string; help: string; fields: Field[] }> = [
   }
 ];
 const FIELDS = SECTIONS.flatMap((section) => section.fields);
-const TIERS: Array<[string, string]> = [['camp', 'Camp'], ['tower', 'Tower'], ['fortress', 'Fortress'], ['capital', 'Capital']];
+const TIERS: Array<[string, string]> = [['camp', 'Camp'], ['tower', 'Tower'], ['castle', 'Castle'], ['fortress', 'Anchor fortress'], ['capital', 'Capital']];
 
 /**
  * Editor for plugins/Factions/war/scoring.yml: which actions earn war score. Mirrors ScoringConfig.validate.
@@ -100,7 +101,7 @@ export function FactionsScoringWorkspace({ selectedPath, yaml, disabled, onYamlC
                       <Text size="sm" c="dimmed">{section.help}</Text>
                       <SimpleGrid cols={{ base: 1, md: 3 }}>
                         {section.fields.map((field) => (
-                          <NumberInput key={field.path.join('.')} label={field.label} description={field.help} value={Number(get(data, field.path) ?? 0)}
+                          <NumberInput key={field.path.join('.')} label={field.label} description={field.help} value={Number(get(data, field.path) ?? field.fallback ?? 0)}
                             min={field.min} max={field.max} step={field.step ?? 1} decimalScale={field.decimal ? 2 : 0} allowDecimal={!!field.decimal} disabled={disabled}
                             onChange={(value) => {
                               const number = Number(value || 0);
@@ -109,7 +110,7 @@ export function FactionsScoringWorkspace({ selectedPath, yaml, disabled, onYamlC
                         ))}
                       </SimpleGrid>
                       {section.title === 'Captures' && (
-                        <Text size="xs" c="dimmed">With bounty: {TIERS.map(([key, label]) => `${label} ${Math.round(Number(get(data, ['capture', key]) ?? 0) * (1 + bounty))}`).join(', ')}</Text>
+                        <Text size="xs" c="dimmed">With bounty: {TIERS.map(([key, label]) => `${label} ${Math.round(Number(get(data, ['capture', key]) ?? (key === 'castle' ? 30 : 0)) * (1 + bounty))}`).join(', ')}</Text>
                       )}
                       {section.title === 'Open-field kills' && (
                         <Text size="xs" c="dimmed">Same victim, repeated kills: open field {repeats(kill)}; defense {repeats(defenseKill)}</Text>
@@ -134,6 +135,7 @@ function validate(data: Data): string[] {
   for (const field of FIELDS) {
     const path = field.path.join('.');
     const raw = get(data, field.path);
+    if (raw === undefined && field.fallback !== undefined) continue;
     if (raw === undefined) { hints.push(`Missing '${path}'.`); continue; }
     const value = Number(raw);
     if (typeof raw !== 'number' || !Number.isFinite(value) || (!field.decimal && !Number.isInteger(value))) { hints.push(`${path} must be ${field.decimal ? 'a number' : 'a whole number'}.`); continue; }

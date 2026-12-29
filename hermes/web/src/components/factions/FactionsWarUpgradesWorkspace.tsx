@@ -8,14 +8,15 @@ import { RawYamlEditor } from '../fields/RawYamlEditor';
 type Data = Record<string, any>;
 type CostRow = { key: string; amount: number };
 
-const TIERS = ['CAMP', 'TOWER', 'FORTRESS', 'CAPITAL'];
+const TIERS = ['CAMP', 'TOWER', 'CASTLE', 'FORTRESS', 'CAPITAL'];
 const UPGRADES: Array<{ id: string; label: string; help: string }> = [
   { id: 'POINT_VALUE', label: 'Point value', help: 'More war score per tick while held.' },
-  { id: 'CRYSTAL_CAPACITY', label: 'Crystal capacity', help: 'Crystals can take more damage.' },
-  { id: 'CRYSTAL_RECHARGE', label: 'Crystal recharge', help: 'Crystals regenerate faster.' },
-  { id: 'REPAIR_RATE', label: 'Repair rate', help: 'Damaged structures repair faster.' },
-  { id: 'OBJECTIVE_GUARDS', label: 'Objective guards', help: 'More and stronger guards defend the objective.' },
-  { id: 'WAYPOINT', label: 'Waypoint', help: 'Alliance members can teleport here. Fortress and capital tiers only.' }
+  { id: 'CRYSTAL_CAPACITY', label: 'Crystal capacity', help: 'Crystals last 20% longer per level.' },
+  { id: 'CRYSTAL_RECHARGE', label: 'Crystal recharge', help: 'A charge restores 20% more energy per level.' },
+  { id: 'GATE_STRENGTH', label: 'Gate strength', help: 'Gates last 20% longer per level.' },
+  { id: 'REPAIR_RATE', label: 'Repair rate', help: 'Gates and walls repair 50% faster per level.' },
+  { id: 'OBJECTIVE_GUARDS', label: 'Objective guards', help: 'Two more guards at the capture circle per level.' },
+  { id: 'WAYPOINT', label: 'Waypoint', help: 'Alliance members can teleport here. Castles, anchor fortresses and Theanor only.' }
 ];
 const HERONE = 'herone';
 const SUPPLIES = 'supplies';
@@ -188,6 +189,7 @@ function validate(data: Data, resources: string[]): string[] {
   }
   let maxCapacity = 0;
   for (const tier of TIERS) {
+    if (capacity[tier] === undefined && tier === 'CASTLE') continue;
     if (capacity[tier] === undefined) { hints.push(`depotCapacity: missing tier '${tier}'.`); continue; }
     const value = Number(capacity[tier]);
     if (!Number.isInteger(value) || value < 0) hints.push(`depotCapacity.${tier} must be a whole number of 0 or more.`);
@@ -204,6 +206,7 @@ function validate(data: Data, resources: string[]): string[] {
   for (const upgrade of UPGRADES) {
     const levels = asRecord(asRecord(upgrades[upgrade.id]).levels);
     const keys = Object.keys(levels);
+    if (keys.length === 0 && upgrade.id === 'GATE_STRENGTH') continue;
     if (keys.length === 0) { hints.push(`upgrades: missing upgrade '${upgrade.id}' (the built-in costs are used).`); continue; }
     if (keys.length > MAX_LEVELS) hints.push(`${upgrade.id}: at most ${MAX_LEVELS} levels.`);
     const numbers = keys.map(Number).sort((a, b) => a - b);

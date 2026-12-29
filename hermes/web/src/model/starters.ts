@@ -244,11 +244,20 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
   }
   if (type === 'factionsScoring') {
     return stringify({
-      capture: { camp: 10, tower: 20, fortress: 40, capital: 80, leaderBounty: 0.25 },
+      capture: { camp: 10, tower: 20, castle: 30, fortress: 40, capital: 80, leaderBounty: 0.25 },
       defense: { kill: 3, repair: 2, hold: 10, holdMinProgress: 0.25 },
       upgrade: { perLevel: 5 },
       holding: { factor: 0.5 },
       kills: { openField: 1, repeatVictimMinutes: 30, repeatFactor: 0.5 }
+    });
+  }
+  if (type === 'factionsObjectives') {
+    return stringify({
+      capture: { seconds: { camp: 30, tower: 60, castle: 120, fortress: 300, capital: 600 }, extraPlayerSpeed: 0.1, maxSpeed: 2, protectionMinutes: 5 },
+      gates: { strength: { camp: 120, tower: 180, castle: 480, fortress: 720, capital: 900 }, repairPerSecond: 3, strengthPerSupply: 6, repairDelaySeconds: 10 },
+      crystals: { strength: { camp: 180, tower: 240, castle: 420, fortress: 600, capital: 900 }, siegeMinutes: 25, chargeShare: 0.34, carrierMinutes: 4, carrierMinDistance: 45, carrierMaxDistance: 100 },
+      walls: { repairPerSecond: 5 },
+      explosives: { gateDamage: 25, cooldownSeconds: 20 }
     });
   }
   if (type === 'factionsLogistics') {
@@ -257,18 +266,20 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
       caravan: { blocksPerMinute: 120, health: 400, strongerCaravansHealthBonus: 0.5 },
       raid: { lootShare: 0.3, warScore: 5 },
       escort: { radius: 24, warScore: 2 },
+      camps: { supplies: 40, intervalMinutes: 10 },
       warChest: { capacity: 3000, dailyPlayerCap: 200, disbandedTownShare: 1 }
     });
   }
   if (type === 'factionsWarUpgrades') {
     const levels = (cost: Record<string, number>) => ({ levels: { 1: cost } });
     return stringify({
-      depotCapacity: { CAMP: 250, TOWER: 500, FORTRESS: 800, CAPITAL: 1200 },
+      depotCapacity: { CAMP: 250, TOWER: 500, CASTLE: 700, FORTRESS: 800, CAPITAL: 1200 },
       supplyRations: ['bread', 'meat', 'cheese', 'fish', 'beer'],
       upgrades: {
         POINT_VALUE: levels({ herone: 500 }),
         CRYSTAL_CAPACITY: levels({ supplies: 60, mithril: 5 }),
         CRYSTAL_RECHARGE: levels({ supplies: 60, mithril: 5 }),
+        GATE_STRENGTH: levels({ supplies: 40, wood: 150 }),
         REPAIR_RATE: levels({ stone: 200, wood: 100 }),
         OBJECTIVE_GUARDS: levels({ weapons: 40, armor: 20, herone: 100 }),
         WAYPOINT: levels({ bricks: 150, supplies: 80, herone: 500 })
