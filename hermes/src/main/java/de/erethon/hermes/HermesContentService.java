@@ -481,6 +481,9 @@ public class HermesContentService {
         for (String problem : de.erethon.aether.combat.BlowWarnings.validate(configuration)) {
             errors.add(error("Invalid marks of blows", problem, itemPath));
         }
+        for (String problem : de.erethon.aether.combat.BroodSettings.validate(configuration)) {
+            errors.add(error("Invalid settings of the Broodmother", problem, itemPath));
+        }
         double modelScale = configuration.getDouble("modelScale", 1);
         if (modelScale < 0.1 || modelScale > 10) {
             errors.add(error("Invalid model size", "The size of the model must be from 10 % to 1000 %.", itemPath));

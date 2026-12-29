@@ -140,12 +140,38 @@ const BLOW_WARNINGS = [
   { value: 'all', label: 'Every blow' }
 ];
 
+const BROODMOTHER = 'de.erethon.aether.creature.boss.BroodmotherBoss';
+
+// The same numbers as in BroodSettings of Aether
+const BROOD_FIELDS = [
+  { path: 'brood.clutchSeconds', label: 'New eggs every (seconds)', fallback: 25, min: 5, max: 300, step: 1, whole: false, description: 'She waits longer while all three places for eggs are taken.' },
+  { path: 'brood.ripenSeconds', label: 'Eggs hatch after (seconds)', fallback: 14, min: 3, max: 120, step: 1, whole: false, description: 'Players hear knocking for the last four seconds.' },
+  { path: 'brood.eggHealthPercent', label: 'Health of an egg (%)', fallback: 0.6, min: 0.01, max: 20, step: 0.1, whole: false, description: 'Share of the health of the Broodmother.' },
+  { path: 'brood.hatchlings', label: 'Spiderlings in an egg', fallback: 3, min: 1, max: 6, step: 1, whole: true, description: 'How many come out of each egg.' },
+  { path: 'brood.hatchlingHealthPercent', label: 'Health of a spiderling (%)', fallback: 0.25, min: 0.01, max: 20, step: 0.05, whole: false, description: 'Share of the health of the Broodmother.' },
+  { path: 'brood.atMost', label: 'Spiderlings at once', fallback: 9, min: 1, max: 20, step: 1, whole: true, description: 'Eggs that would exceed it wait.' },
+  { path: 'poison.seconds', label: 'Poison lasts (seconds)', fallback: 6, min: 1, max: 30, step: 1, whole: false, description: 'Each stack takes 1 % of the full health per second. There are at most five.' },
+  { path: 'web.seconds', label: 'Web in the face lasts (seconds)', fallback: 5, min: 1, max: 20, step: 1, whole: false, description: 'It slows down as well. A dodge tears it off.' }
+];
+
+const WEB_OPACITIES = [
+  { value: 'light', label: 'Light' },
+  { value: 'normal', label: 'Normal' },
+  { value: 'dense', label: 'Dense' }
+];
+
+function nested(record: Record<string, unknown>, path: string) {
+  const [section, key] = path.split('.');
+  return asRecord(record[section])[key];
+}
+
 function BossSection({ data, disabled, update }: SectionProps) {
-  const breakbar = asRecord(asRecord(data.boss).breakbar);
+  const boss = asRecord(data.boss);
+  const breakbar = asRecord(boss.breakbar);
   return (
     <Stack gap="sm">
       <Paper p="md" withBorder className="slotBox">
-        <Select label="Marks its blows on the ground" description="Shows players where a blow lands before it does. Only for bosses that fight with moves, such as the Gilded. Charged blows are those that hurt most." allowDeselect={false} data={BLOW_WARNINGS} value={String(asRecord(data.boss).blowWarnings ?? 'none').toLowerCase()} disabled={disabled} onChange={(value) => update('boss.blowWarnings', value || 'none')} />
+        <Select label="Marks its blows on the ground" description="Shows players where a blow lands before it does. Only for bosses that fight with moves, such as the Gilded and the Broodmother. Charged blows are those that hurt most." allowDeselect={false} data={BLOW_WARNINGS} value={String(asRecord(data.boss).blowWarnings ?? 'none').toLowerCase()} disabled={disabled} onChange={(value) => update('boss.blowWarnings', value || 'none')} />
       </Paper>
       <Paper p="md" withBorder className="slotBox">
         <Stack gap="sm">
@@ -158,6 +184,17 @@ function BossSection({ data, disabled, update }: SectionProps) {
           ))}
         </Stack>
       </Paper>
+      {data.class === BROODMOTHER && (
+        <Paper p="md" withBorder className="slotBox">
+          <Stack gap="sm">
+            <Text fw={600}>Eggs, poison and webs</Text>
+            {BROOD_FIELDS.map((field) => (
+              <NumberInput key={field.path} label={field.label} description={field.description} value={Number(nested(boss, field.path) ?? field.fallback)} min={field.min} max={field.max} step={field.step} allowDecimal={!field.whole} disabled={disabled} onChange={(value) => update(`boss.${field.path}`, typeof value === 'number' ? value : field.fallback)} />
+            ))}
+            <Select label="How much a web in the face hides" description="It always stays thinner in the middle, so that players can still see marks on the ground." allowDeselect={false} data={WEB_OPACITIES} value={String(asRecord(boss.web).opacity ?? 'normal').toLowerCase()} disabled={disabled} onChange={(value) => update('boss.web.opacity', value || 'normal')} />
+          </Stack>
+        </Paper>
+      )}
     </Stack>
   );
 }
@@ -753,6 +790,15 @@ function validateMob(data: MobData, assets: AssetCatalog) {
   if (!String(data.displayType || '').trim()) errors.displayType = 'Choose what the mob looks like.';
   const warnings = asRecord(data.boss).blowWarnings;
   if (warnings != null && !BLOW_WARNINGS.some(({ value }) => value === String(warnings).toLowerCase())) errors['boss.blowWarnings'] = 'Choose never, charged blows or every blow.';
+  for (const field of BROOD_FIELDS) {
+    const set = nested(asRecord(data.boss), field.path);
+    if (set == null) continue;
+    const value = Number(set);
+    if (!Number.isFinite(value) || (field.whole && !Number.isInteger(value))) errors[`boss.${field.path}`] = `${field.label} must be ${field.whole ? 'a whole number' : 'a number'}.`;
+    else if (value < field.min || value > field.max) errors[`boss.${field.path}`] = `${field.label} must be between ${field.min} and ${field.max}.`;
+  }
+  const opacity = asRecord(asRecord(data.boss).web).opacity;
+  if (opacity != null && !WEB_OPACITIES.some(({ value }) => value === String(opacity).toLowerCase())) errors['boss.web.opacity'] = 'Choose light, normal or dense.';
   const breakbar = asRecord(asRecord(data.boss).breakbar);
   for (const field of BREAKBAR_FIELDS) {
     if (breakbar[field.key] == null) continue;
