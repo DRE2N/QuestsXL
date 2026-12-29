@@ -5,10 +5,13 @@ import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import com.magmaguy.freeminecraftmodels.Daedalus;
-import com.magmaguy.freeminecraftmodels.config.ModelsFolder;
 import com.magmaguy.freeminecraftmodels.dataconverter.FileModelConverter;
+import com.magmaguy.freeminecraftmodels.props.PropModel;
+import com.magmaguy.freeminecraftmodels.utils.StringToResourcePackFilename;
+import de.erethon.hecate.Hecate;
 import org.bukkit.Bukkit;
 import org.bukkit.plugin.Plugin;
+import org.bukkit.scheduler.BukkitTask;
 
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
@@ -26,11 +29,14 @@ import java.util.concurrent.CompletableFuture;
 
 public class HermesModelFileService {
 
+    /** Everybody downloads the pack again after a change, so several uploads in a row count as one. */
+    private static final long PACK_DELAY_TICKS = 200;
     private static final DateTimeFormatter BACKUP_FORMAT = DateTimeFormatter.ofPattern("yyyyMMdd-HHmmss");
 
     private final Hermes plugin;
     private final Path backupRoot;
     private final long maxUploadBytes;
+    private BukkitTask packUpdate;
 
     public HermesModelFileService(Hermes plugin, long maxUploadBytes) {
         this.plugin = plugin;
@@ -80,13 +86,16 @@ public class HermesModelFileService {
                 }
                 Path target = resolveModelPath(itemPath, true);
                 if (Files.exists(target) && !overwrite) {
-                    throw new IllegalArgumentException("Target model already exists. Enable overwrite to replace it.");
+                    throw new IllegalArgumentException("Target model already exists. Open it and use Replace.");
                 }
+                requireUniqueName(itemPath, itemPath);
                 backup(target, itemPath);
                 Files.createDirectories(target.getParent());
                 Files.write(target, bytes);
                 List<Map<String, Object>> warnings = reloadDaedalus();
                 List<Map<String, Object>> errors = new ArrayList<>(warnings);
+                errors.addAll((List<Map<String, Object>>) validation.get("errors"));
+                errors.addAll(propProblems(displayPath(itemPath)));
                 errors.addAll(plugin.getGitExportService().markDirty(HermesContentType.DAEDALUS_MODELS, displayPath(itemPath), target, false));
                 future.complete(Map.of("success", warnings.isEmpty(), "valid", true, "errors", errors, "path", displayPath(itemPath)));
             } catch (Throwable e) {
@@ -105,6 +114,7 @@ public class HermesModelFileService {
                 if (Files.exists(target)) {
                     throw new IllegalArgumentException("Target model already exists: " + displayPath(nextPath));
                 }
+                requireUniqueName(nextPath, itemPath);
                 backup(source, itemPath);
                 Files.createDirectories(target.getParent());
                 Files.move(source, target);
@@ -157,10 +167,17 @@ public class HermesModelFileService {
             dto.put("updatedAt", Files.getLastModifiedTime(path).toInstant().toString());
             dto.put("size", Files.size(path));
             dto.putAll(modelMetadata(Files.readString(path, StandardCharsets.UTF_8)));
-            FileModelConverter converted = FileModelConverter.getConvertedFileModels().get(idFromPath(relative));
+            String modelId = modelId(relative);
+            FileModelConverter converted = FileModelConverter.getConvertedFileModels().get(modelId);
             if (converted != null) {
                 dto.put("loadedId", converted.getID());
                 dto.put("loadedName", converted.getModelName());
+            }
+            PropModel prop = PropModel.get(modelId);
+            if (prop != null) {
+                dto.put("propId", prop.id());
+                dto.put("propAnimations", prop.animations());
+                dto.put("propProblems", prop.problems());
             }
         } catch (Throwable e) {
             dto.put("valid", false);
@@ -183,10 +200,37 @@ public class HermesModelFileService {
                 }
             }
             return errors.isEmpty()
-                    ? Map.of("valid", true, "errors", List.of(), "metadata", metadata)
+                    ? Map.of("valid", true, "errors", meshWarnings(bytes, itemPath), "metadata", metadata)
                     : Map.of("valid", false, "errors", errors, "metadata", metadata);
         } catch (Throwable e) {
             return Map.of("valid", false, "errors", List.of(error("Invalid .bbmodel JSON", e.getMessage(), itemPath)));
+        }
+    }
+
+    private static List<Map<String, Object>> meshWarnings(byte[] bytes, String itemPath) {
+        int meshes = 0;
+        for (JsonElement element : JsonParser.parseString(new String(bytes, StandardCharsets.UTF_8)).getAsJsonObject().getAsJsonArray("elements")) {
+            if (element.isJsonObject() && element.getAsJsonObject().get("type") instanceof JsonElement type && type.getAsString().equals("mesh")) meshes++;
+        }
+        return meshes == 0 ? List.of() : List.of(warning("Meshes are not shown", "The model has " + meshes
+                + (meshes == 1 ? " mesh" : " meshes") + ". Minecraft can only show cubes, so these parts are missing in the game.", itemPath));
+    }
+
+    private static List<Map<String, Object>> propProblems(String path) {
+        PropModel prop = PropModel.get(modelId(path));
+        return prop == null ? List.of() : prop.problems().stream().map(problem -> warning("Problem in the model", problem, path)).toList();
+    }
+
+    /** The game knows models by their file name only, so a second one in another folder would take the place of the first. */
+    private void requireUniqueName(String itemPath, String ignored) throws IOException {
+        Path root = root();
+        if (!Files.exists(root)) return;
+        try (var files = Files.walk(root)) {
+            files.filter(Files::isRegularFile).map(file -> normalize(root.relativize(file)))
+                    .filter(path -> path.toLowerCase().endsWith(".bbmodel") && !path.equals(displayPath(ignored)) && modelId(path).equals(modelId(itemPath)))
+                    .findFirst().ifPresent(path -> {
+                        throw new IllegalArgumentException("There is already a model with this name: " + path + ". Choose another file name.");
+                    });
         }
     }
 
@@ -222,11 +266,16 @@ public class HermesModelFileService {
 
     private List<Map<String, Object>> reloadDaedalus() {
         Plugin target = Bukkit.getPluginManager().getPlugin("Daedalus");
-        if (!(target instanceof Daedalus) || !target.isEnabled()) {
+        if (!(target instanceof Daedalus daedalus) || !target.isEnabled()) {
             return List.of(error("Reload skipped", "Daedalus is not enabled on this server.", "Daedalus"));
         }
         try {
-            ModelsFolder.initializeConfig();
+            daedalus.reloadModels();
+            if (packUpdate != null) packUpdate.cancel();
+            packUpdate = Bukkit.getScheduler().runTaskLater(plugin, () -> {
+                var server = Hecate.getInstance().getResourcePackServer();
+                if (server != null) server.fragmentsChanged();
+            }, PACK_DELAY_TICKS);
             return List.of();
         } catch (Throwable e) {
             return List.of(exceptionError("Reload failed", e, "Daedalus"));
@@ -288,6 +337,17 @@ public class HermesModelFileService {
             file = file.substring(slash + 1);
         }
         return file.replaceFirst("(?i)\\.bbmodel$", "");
+    }
+
+    /** The name of the model in the game. */
+    private static String modelId(String path) {
+        return StringToResourcePackFilename.convert(idFromPath(path));
+    }
+
+    private static Map<String, Object> warning(String title, String message, String location) {
+        Map<String, Object> warning = new HashMap<>(error(title, message, location));
+        warning.put("severity", "warning");
+        return warning;
     }
 
     private static Map<String, Object> error(String title, String message, String location) {

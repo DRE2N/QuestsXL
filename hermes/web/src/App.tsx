@@ -948,32 +948,34 @@ export default function App() {
     if (isChanged(buffer) || buffer.draft) setDiscardTarget(buffer);
   };
 
-  const uploadDaedalusModel = async (file: File | null) => {
-    if (!file) return;
-    const targetPath = file.name.toLowerCase().endsWith('.bbmodel') ? file.name : `${file.name}.bbmodel`;
-    try {
-      const result = await api<{ success?: boolean; valid?: boolean; errors?: CheckMessage[]; path?: string }>(`/api/files/daedalusModels/upload?path=${encodeURIComponent(targetPath)}&overwrite=false`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/octet-stream' },
-        body: await file.arrayBuffer()
-      });
-      const checks = result.errors?.length
-        ? result.errors
-        : [{ title: 'Upload complete', message: `${result.path || targetPath} was uploaded and Daedalus was reloaded.`, location: result.path || targetPath }];
-      setMessages(checks);
-      await loadGitStatus();
-      const loaded = await refreshItems('daedalusModels');
-      const nextPath = result.path || targetPath;
-      if (loaded.some((item) => item.path === nextPath)) {
-        await openItem('daedalusModels', nextPath);
-      }
-    } catch (error) {
-      setMessages([{ title: 'Upload failed', message: error instanceof Error ? error.message : String(error), location: targetPath }]);
-    } finally {
-      if (daedalusUploadInput.current) {
-        daedalusUploadInput.current.value = '';
+  const uploadDaedalusModels = async (files: File[]) => {
+    const folder = folderOf(selectedPath);
+    const checks: CheckMessage[] = [];
+    let uploaded = '';
+    for (const file of files) {
+      const name = file.name.toLowerCase().endsWith('.bbmodel') ? file.name : `${file.name}.bbmodel`;
+      const targetPath = folder ? `${folder}/${name}` : name;
+      try {
+        const result = await api<{ success?: boolean; valid?: boolean; errors?: CheckMessage[]; path?: string }>(`/api/files/daedalusModels/upload?path=${encodeURIComponent(targetPath)}&overwrite=false`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/octet-stream' },
+          body: await file.arrayBuffer()
+        });
+        if (result.success) {
+          uploaded = result.path || targetPath;
+          checks.push({ title: 'Upload completed', message: 'Players get it with the next update of the resource pack, in about 10 seconds.', location: uploaded });
+        }
+        checks.push(...(result.errors ?? []));
+      } catch (error) {
+        checks.push({ title: 'Upload failed', message: error instanceof Error ? error.message : String(error), location: targetPath });
       }
     }
+    if (daedalusUploadInput.current) daedalusUploadInput.current.value = '';
+    if (files.length === 0) return;
+    await loadGitStatus();
+    const loaded = await refreshItems('daedalusModels');
+    if (loaded.some((item) => item.path === uploaded)) await openItem('daedalusModels', uploaded);
+    setMessages(checks);
   };
 
   const openContentType = async (type: string) => {
@@ -1142,8 +1144,8 @@ export default function App() {
             <Select aria-label="Content type" searchable allowDeselect={false} maxDropdownHeight={480} value={selectedType} onChange={(value) => { void openContentType(value || 'quests'); }} data={typeOptions(types)} />
             <TextInput leftSection={<IconSearch size={16} />} aria-label={incidentsOpen ? 'Search incidents' : 'Search files'} placeholder={incidentsOpen ? 'Search incidents' : items.length ? `Search ${items.length} ${items.length === 1 ? 'file' : 'files'}` : 'Search files'} value={search} onChange={(event) => setSearch(event.currentTarget.value)} />
             {incidentsOpen ? <Button variant="light" leftSection={<IconPlus size={16} />} disabled={!canEdit} onClick={() => openIncident('+new')}>New incident</Button>
-            : <Button variant="light" leftSection={<IconPlus size={16} />} disabled={!canEdit && !canAuthorType} onClick={() => isDaedalus ? daedalusUploadInput.current?.click() : (setCopyOf(null), setNewOpen(true))}>{isDaedalus ? 'Upload model' : 'New content'}</Button>}
-            {isDaedalus && <input ref={daedalusUploadInput} hidden type="file" accept=".bbmodel" onChange={(event) => void uploadDaedalusModel(event.currentTarget.files?.[0] || null)} />}
+            : <Button variant="light" leftSection={<IconPlus size={16} />} disabled={!canEdit && !canAuthorType} onClick={() => isDaedalus ? daedalusUploadInput.current?.click() : (setCopyOf(null), setNewOpen(true))}>{isDaedalus ? 'Upload models' : 'New content'}</Button>}
+            {isDaedalus && <input ref={daedalusUploadInput} hidden multiple type="file" accept=".bbmodel" onChange={(event) => void uploadDaedalusModels([...(event.currentTarget.files ?? [])])} />}
           </Stack>
           <Divider />
           {incidentsOpen ? <IncidentList yaml={yaml} chosen={doc.incident?.id ?? doc.patternRecipe ?? incident} search={search} messages={currentMessages} mark={currentBuffer && (isChanged(currentBuffer) || currentBuffer.draft) ? fileMarks.get(selectedPath) : undefined} disabled={!canEdit}
