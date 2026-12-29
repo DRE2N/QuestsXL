@@ -3,7 +3,8 @@ import { Badge, Box, Button, Checkbox, Code, Collapse, Group, Modal, Paper, Pass
 import type { WebUser } from '../../api/types';
 import { CheckMessageCard, type CheckMessage } from '../checks/CheckMessageCard';
 
-type GitDirtyFile = { path: string; livePath?: string; deleted?: boolean; updatedAt?: string };
+type GitDirtyFile = { path: string; livePath?: string; deleted?: boolean; updatedAt?: string; changedInGit?: boolean };
+type PullFile = { path: string; change: 'new' | 'changed' | 'deleted'; changedInGit?: boolean; replaceable?: boolean };
 export type GitStatus = {
   enabled: boolean;
   configured: boolean;
@@ -18,18 +19,39 @@ export type GitStatus = {
   lastPullAt?: string;
   lastPullCommit?: string;
   lastError?: string;
+  canUndoPull?: boolean;
   errors?: CheckMessage[];
   warnings?: CheckMessage[];
 };
 
-export function GitModal({ opened, onClose, me, status, onRefresh, onPush, onPull, onSaveConfig, onClear }: {
+export type GitPullPreview = GitStatus & { unsaved?: PullFile[]; incoming?: PullFile[] };
+
+function PullFileList({ files }: { files: PullFile[] }) {
+  return (
+    <Stack gap={4} mah={200} style={{ overflow: 'auto' }}>
+      {files.map((file) => (
+        <Group key={file.path} justify="space-between" wrap="nowrap">
+          <Code>{file.path}</Code>
+          <Group gap={4} wrap="nowrap">
+            {file.changedInGit && <Badge color="orange">also changed in Git</Badge>}
+            <Badge variant="light" color={file.change === 'deleted' ? 'red' : file.change === 'new' ? 'green' : 'blue'}>{file.change}</Badge>
+          </Group>
+        </Group>
+      ))}
+    </Stack>
+  );
+}
+
+export function GitModal({ opened, onClose, me, status, onRefresh, onPush, onPreviewPull, onPull, onUndoPull, onSaveConfig, onClear }: {
   opened: boolean;
   onClose: () => void;
   me: WebUser;
   status: GitStatus | null;
   onRefresh: () => Promise<GitStatus | null>;
   onPush: (commitMessage: string) => Promise<GitStatus>;
-  onPull: () => Promise<GitStatus>;
+  onPreviewPull: () => Promise<GitPullPreview>;
+  onPull: (replaceUnsaved: boolean) => Promise<GitStatus>;
+  onUndoPull: () => Promise<GitStatus>;
   onSaveConfig: (values: Record<string, string>) => Promise<GitStatus>;
   onClear: () => Promise<GitStatus>;
 }) {
@@ -37,6 +59,10 @@ export function GitModal({ opened, onClose, me, status, onRefresh, onPush, onPul
   const [pushing, setPushing] = useState(false);
   const [pulling, setPulling] = useState(false);
   const [pullConfirmOpen, setPullConfirmOpen] = useState(false);
+  const [preview, setPreview] = useState<GitPullPreview | null>(null);
+  const [replaceUnsaved, setReplaceUnsaved] = useState(false);
+  const [undoing, setUndoing] = useState(false);
+  const [undoConfirmOpen, setUndoConfirmOpen] = useState(false);
   const [commitMessage, setCommitMessage] = useState('');
   const [form, setForm] = useState<Record<string, string>>({});
   const [configOpen, setConfigOpen] = useState(false);
@@ -80,10 +106,30 @@ export function GitModal({ opened, onClose, me, status, onRefresh, onPush, onPul
       setPushing(false);
     }
   };
+  const openPull = async () => {
+    setPreview(null);
+    setReplaceUnsaved(false);
+    setPullConfirmOpen(true);
+    try {
+      setPreview(await onPreviewPull());
+    } catch (error) {
+      setPullConfirmOpen(false);
+      throw error;
+    }
+  };
+  const undoPull = async () => {
+    setUndoing(true);
+    try {
+      await onUndoPull();
+      setUndoConfirmOpen(false);
+    } finally {
+      setUndoing(false);
+    }
+  };
   const pull = async () => {
     setPulling(true);
     try {
-      const result = await onPull();
+      const result = await onPull(replaceUnsaved);
       if (!result.errors?.length) {
         setPullConfirmOpen(false);
       }
@@ -91,6 +137,9 @@ export function GitModal({ opened, onClose, me, status, onRefresh, onPush, onPul
       setPulling(false);
     }
   };
+
+  const unsaved = (preview?.unsaved || []).filter((file) => file.replaceable || !replaceUnsaved);
+  const incoming = preview?.incoming || [];
 
   return (
     <Modal opened={opened} onClose={onClose} title="Git integration" size="xl">
@@ -130,7 +179,8 @@ export function GitModal({ opened, onClose, me, status, onRefresh, onPush, onPul
                 <Group gap="xs">
                   <Button size="xs" variant="light" onClick={() => void onRefresh()}>Refresh status</Button>
                   {canAdmin && <Button size="xs" variant="subtle" color="red" disabled={!status.dirtyFiles?.length} onClick={() => void onClear()}>Clear queue</Button>}
-                  {canAdmin && <Button size="xs" variant="light" color="red" disabled={!status.configured} onClick={() => setPullConfirmOpen(true)}>Pull changes from Git</Button>}
+                  {canAdmin && <Button size="xs" variant="light" color="red" disabled={!status.configured} onClick={() => void openPull()}>Pull changes from Git</Button>}
+                  {canAdmin && status.canUndoPull && <Button size="xs" variant="light" onClick={() => setUndoConfirmOpen(true)}>Undo last pull</Button>}
                   <Button size="xs" disabled={!canPush || !status.configured || !status.dirtyFiles?.length} loading={pushing} onClick={push}>Push changes</Button>
                 </Group>
               </Group>
@@ -138,6 +188,7 @@ export function GitModal({ opened, onClose, me, status, onRefresh, onPush, onPul
                 {status.dirtyFiles?.length ? status.dirtyFiles.map((file) => (
                   <Group key={file.path} justify="space-between" wrap="nowrap">
                     <Code>{file.path}</Code>
+                    {file.changedInGit && <Badge color="orange" title="Not part of a push. A pull shows both.">also changed in Git</Badge>}
                     {file.deleted && <Badge color="red">delete</Badge>}
                   </Group>
                 )) : <Text size="sm" c="dimmed">No changed files are queued.</Text>}
@@ -169,13 +220,39 @@ export function GitModal({ opened, onClose, me, status, onRefresh, onPush, onPul
               </Paper>
             )}
             {[...(status.errors || []), ...(status.warnings || [])].map((message, index) => <CheckMessageCard key={index} message={message} />)}
-            <Modal opened={pullConfirmOpen} onClose={() => !pulling && setPullConfirmOpen(false)} title="Hard reset server content from Git" centered>
+            <Modal opened={pullConfirmOpen} onClose={() => !pulling && setPullConfirmOpen(false)} title="Pull changes from Git" size="lg" centered>
               <Stack>
-                <Text>This permanently replaces all Hermes-managed server content with <Code>{status.branch}</Code> from Git.</Text>
-                <Text size="sm" c="red">Local published changes, queued Git changes, open editor buffers, deleted or untracked managed files, and Hermes drafts will be discarded. This cannot be undone from Hermes.</Text>
+                {!preview && <Text c="dimmed">Comparing the server with <Code>{status.branch}</Code>.</Text>}
+                {preview?.errors?.map((message, index) => <CheckMessageCard key={index} message={message} />)}
+                {preview && !preview.errors?.length && (
+                  <>
+                    {unsaved.length > 0 && (
+                      <Paper p="sm" withBorder>
+                        <Text fw={700}>Only on the server ({unsaved.length})</Text>
+                        <Text size="sm" c="dimmed" mb="xs">Git never had these versions. They stay and go to Git with the next push.</Text>
+                        <PullFileList files={unsaved} />
+                        <Checkbox mt="sm" color="red" label="Replace these with the version from Git" checked={replaceUnsaved} onChange={(event) => setReplaceUnsaved(event.currentTarget.checked)} />
+                      </Paper>
+                    )}
+                    <Paper p="sm" withBorder>
+                      <Text fw={700}>New from Git ({incoming.length})</Text>
+                      {incoming.length ? <PullFileList files={incoming} /> : <Text size="sm" c="dimmed">The server already has everything.</Text>}
+                    </Paper>
+                    <Text size="sm" c="dimmed">Drafts stay. Replaced files are backed up, and the last pull can be undone.</Text>
+                  </>
+                )}
                 <Group justify="flex-end">
                   <Button variant="subtle" disabled={pulling} onClick={() => setPullConfirmOpen(false)}>Cancel</Button>
-                  <Button color="red" loading={pulling} onClick={() => void pull()}>Hard reset from Git</Button>
+                  <Button color={replaceUnsaved ? 'red' : undefined} disabled={!preview || !!preview.errors?.length} loading={pulling} onClick={() => void pull()}>{replaceUnsaved ? `Pull and replace ${unsaved.length} files` : 'Pull'}</Button>
+                </Group>
+              </Stack>
+            </Modal>
+            <Modal opened={undoConfirmOpen} onClose={() => !undoing && setUndoConfirmOpen(false)} title="Undo last pull" centered>
+              <Stack>
+                <Text>The server goes back to the files from before the pull{status.lastPullAt ? ` of ${new Date(status.lastPullAt).toLocaleString()}` : ''}. Files that were edited since then stay as they are.</Text>
+                <Group justify="flex-end">
+                  <Button variant="subtle" disabled={undoing} onClick={() => setUndoConfirmOpen(false)}>Cancel</Button>
+                  <Button loading={undoing} onClick={() => void undoPull()}>Undo pull</Button>
                 </Group>
               </Stack>
             </Modal>

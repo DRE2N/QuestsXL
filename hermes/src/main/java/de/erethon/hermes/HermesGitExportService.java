@@ -18,29 +18,36 @@ import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
-import java.util.Set;
 import java.util.concurrent.CompletableFuture;
+import java.util.logging.Level;
 
 public class HermesGitExportService {
 
+    private static final int KEPT_PULL_BACKUPS = 10;
+
     private final Hermes plugin;
     private final Path queueFile;
-    private final List<ManagedSyncTarget> syncTargets;
+    private final Path pullBackups;
+    private final List<ContentSync.Target> syncTargets;
+    private ContentSync contentSync;
+    private String contentSyncEmail;
 
     public HermesGitExportService(Hermes plugin) {
         this.plugin = plugin;
         this.queueFile = plugin.getDataFolder().toPath().resolve("git-dirty.yml");
+        this.pullBackups = plugin.getDataFolder().toPath().resolve("web-backups").resolve("pulls");
         this.syncTargets = java.util.Arrays.stream(HermesContentType.values())
                 .filter(type -> type != HermesContentType.TRANSLATIONS)
                 .map(type -> {
                     Path livePath = liveSyncPath(type);
                     return livePath == null
                             ? null
-                            : new ManagedSyncTarget(type, livePath.toAbsolutePath().normalize());
+                            : new ContentSync.Target(type.gitPath(""), livePath.toAbsolutePath().normalize(),
+                                    // Hephaestus saves all items when the server stops
+                                    type == HermesContentType.HEPHAESTUS_ITEMS);
                 })
                 .filter(Objects::nonNull)
                 .toList();
@@ -89,7 +96,47 @@ public class HermesGitExportService {
     }
 
     public CompletableFuture<Map<String, Object>> refresh() {
-        return CompletableFuture.supplyAsync(this::status);
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                Map<String, Object> status = new LinkedHashMap<>(status());
+                addFoundFiles(status, readQueueSafely());
+                return status;
+            }
+        });
+    }
+
+    /** Files also get to the server by other ways than the web editor, so nothing has queued them. */
+    private void addFoundFiles(Map<String, Object> status, DirtyQueue queue) {
+        if (!enabled() || !Files.exists(clonePath().resolve(".git"))) return;
+        try (Git git = Git.open(clonePath().toFile())) {
+            List<Object> files = new ArrayList<>((List<?>) status.get("dirtyFiles"));
+            for (ContentSync.Difference file : compare(git, queue)) {
+                if (!file.unsaved() || queue.entries.containsKey(file.path())) continue;
+                files.add(Map.of("path", file.path(), "livePath", file.live().toString(), "deleted", false, "changedInGit", file.changedInGit()));
+            }
+            status.put("dirtyFiles", files);
+        } catch (Throwable e) {
+            plugin.getLogger().log(Level.WARNING, "Could not look for files that are not in Git.", e);
+        }
+    }
+
+    private List<ContentSync.Difference> compare(Git git, DirtyQueue queue) throws Exception {
+        String email = configString("authorEmail", "hermes@erethon.de");
+        if (contentSync == null || !email.equals(contentSyncEmail)) {
+            contentSync = new ContentSync(email);
+            contentSyncEmail = email;
+        }
+        List<ContentSync.Target> targets = new ArrayList<>(syncTargets);
+        Path pluginsRoot = plugin.getDataFolder().toPath().toAbsolutePath().normalize().getParent();
+        // Other plugins have language files too, only those that are in Git belong to us.
+        for (String path : contentSync.knownPaths(git, queue.lastPullCommit)) {
+            if (!isTranslationFile(Path.of(path)) || syncTargets.stream().anyMatch(target -> path.startsWith(target.gitPath()))) continue;
+            Path live = pluginsRoot.resolve(path).normalize();
+            if (live.startsWith(pluginsRoot)) targets.add(new ContentSync.Target(path, live, false));
+        }
+        Map<String, Boolean> queued = new LinkedHashMap<>();
+        for (DirtyEntry entry : queue.entries.values()) queued.put(entry.gitPath(), entry.deleted());
+        return contentSync.compare(git, queue.lastPullCommit, targets, queued);
     }
 
     public synchronized Map<String, Object> clearQueue() {
@@ -110,19 +157,15 @@ public class HermesGitExportService {
                 if (!configured()) {
                     return statusDto(queue, List.of(error("Git not configured", "Set repoUrl, branch, and token before pushing.", "Hermes git")));
                 }
-                if (queue.entries.isEmpty()) {
-                    queue.lastError = "";
-                    writeQueueUnchecked(queue);
-                    return statusDto(queue, List.of());
-                }
                 try (Git git = ensureClone()) {
                     resetToRemote(git);
-                    Path wiki = clonePath().resolve(HermesContentType.WIKI_ARTICLES.gitPath(""));
-                    if (!Files.exists(wiki) && queue.entries.keySet().stream().anyMatch(path -> path.startsWith(HermesContentType.WIKI_ARTICLES.gitPath("")))) {
-                        // A pull replaces the whole folder, so the first push needs the articles that nobody has edited yet.
-                        replacePath(HermesContentType.WIKI_ARTICLES.root().toPath(), wiki);
+                    List<DirtyEntry> files = new ArrayList<>(queue.entries.values());
+                    for (ContentSync.Difference file : compare(git, queue)) {
+                        // Nobody has decided yet whose version of a file wins if it was changed in Git as well. The next pull asks.
+                        if (!file.unsaved() || file.changedInGit() || queue.entries.containsKey(file.path())) continue;
+                        files.add(new DirtyEntry(file.path(), file.live().toString(), false, ""));
                     }
-                    for (DirtyEntry entry : queue.entries.values()) {
+                    for (DirtyEntry entry : files) {
                         Path target = clonePath().resolve(entry.gitPath()).normalize();
                         if (!target.startsWith(clonePath().normalize())) {
                             throw new IllegalArgumentException("Invalid git path: " + entry.gitPath());
@@ -176,7 +219,96 @@ public class HermesGitExportService {
         });
     }
 
-    public CompletableFuture<Map<String, Object>> pullToServer() {
+    /** What a pull would do, without doing it. */
+    public CompletableFuture<Map<String, Object>> previewPull() {
+        return withRemote("Git preview failed", (git, queue) -> {
+            Map<String, Object> result = statusDto(queue, List.of());
+            List<ContentSync.Difference> differences = compare(git, queue);
+            result.put("unsaved", differences.stream().filter(ContentSync.Difference::unsaved).map(file -> Map.of(
+                    "path", file.path(),
+                    "change", !file.onServer() ? "deleted" : file.source() == null ? "new" : "changed",
+                    "changedInGit", file.changedInGit(),
+                    "replaceable", file.adopted())).toList());
+            result.put("incoming", differences.stream().filter(file -> !file.unsaved() && file.isTakenOver(false)).map(file -> Map.of(
+                    "path", file.path(),
+                    "change", file.source() == null ? "deleted" : file.onServer() ? "changed" : "new")).toList());
+            return result;
+        });
+    }
+
+    /** @param replaceUnsaved whether files that Git never had are replaced as well, instead of waiting for the next push */
+    public CompletableFuture<Map<String, Object>> pullToServer(boolean replaceUnsaved) {
+        return withRemote("Git pull failed", (git, queue) -> {
+            List<ContentSync.Difference> files = compare(git, queue).stream().filter(file -> file.isTakenOver(replaceUnsaved)).toList();
+            Instant now = Instant.now();
+            Path backup = pullBackups.resolve(now.toString().replace(':', '-'));
+            ContentSync.takeOver(files, backup);
+            Files.writeString(backup.resolve("previous-commit.txt"), queue.lastPullCommit);
+            deleteOldPullBackups();
+            if (replaceUnsaved) queue.entries.clear();
+            queue.lastPullAt = now.toString();
+            ObjectId head = git.getRepository().resolve("HEAD");
+            queue.lastPullCommit = head == null ? "" : head.name();
+            queue.lastError = "";
+            writeQueue(queue);
+            Map<String, Object> result = statusDto(queue, List.of());
+            addFoundFiles(result, queue);
+            return result;
+        });
+    }
+
+    public CompletableFuture<Map<String, Object>> undoPull() {
+        return CompletableFuture.supplyAsync(() -> {
+            synchronized (this) {
+                DirtyQueue queue = readQueueSafely();
+                try {
+                    Path backup = latestPullBackup();
+                    if (backup == null) return statusDto(queue, List.of(error("Nothing to undo", "There is no pull that could be undone.", "Hermes git")));
+                    List<String> skipped = ContentSync.undo(backup, queue.entries.keySet());
+                    Path previous = backup.resolve("previous-commit.txt");
+                    if (Files.exists(previous)) queue.lastPullCommit = Files.readString(previous);
+                    writeQueue(queue);
+                    Map<String, Object> result = statusDto(queue, List.of());
+                    result.put("skipped", skipped);
+                    addFoundFiles(result, queue);
+                    return result;
+                } catch (Throwable e) {
+                    return statusDto(queue, List.of(exceptionError("Undo failed", e, "Hermes git")));
+                }
+            }
+        });
+    }
+
+    private boolean canUndoPull() {
+        try {
+            return latestPullBackup() != null;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private Path latestPullBackup() throws Exception {
+        List<Path> backups = pullBackupsByAge();
+        return backups.isEmpty() || !ContentSync.canUndo(backups.getLast()) ? null : backups.getLast();
+    }
+
+    private void deleteOldPullBackups() throws Exception {
+        List<Path> backups = pullBackupsByAge();
+        for (Path backup : backups.subList(0, Math.max(0, backups.size() - KEPT_PULL_BACKUPS))) deleteTree(backup);
+    }
+
+    private List<Path> pullBackupsByAge() throws Exception {
+        if (!Files.isDirectory(pullBackups)) return List.of();
+        try (var stream = Files.list(pullBackups)) {
+            return stream.filter(Files::isDirectory).sorted().toList();
+        }
+    }
+
+    private interface RemoteAction {
+        Map<String, Object> run(Git git, DirtyQueue queue) throws Exception;
+    }
+
+    private CompletableFuture<Map<String, Object>> withRemote(String failure, RemoteAction action) {
         return CompletableFuture.supplyAsync(() -> {
             synchronized (this) {
                 DirtyQueue queue = readQueueSafely();
@@ -188,19 +320,11 @@ public class HermesGitExportService {
                 }
                 try (Git git = ensureClone()) {
                     resetToRemote(git);
-                    syncManagedContent();
-                    deleteTree(plugin.getDataFolder().toPath().resolve("web-drafts"));
-                    queue.entries.clear();
-                    queue.lastPullAt = Instant.now().toString();
-                    ObjectId head = git.getRepository().resolve("HEAD");
-                    queue.lastPullCommit = head == null ? "" : head.name();
-                    queue.lastError = "";
-                    writeQueue(queue);
-                    return statusDto(queue, List.of());
+                    return action.run(git, queue);
                 } catch (Throwable e) {
                     queue.lastError = e.getMessage() == null ? e.toString() : e.getMessage();
                     writeQueueUnchecked(queue);
-                    return statusDto(queue, List.of(exceptionError("Git pull failed", e, "Hermes git")));
+                    return statusDto(queue, List.of(exceptionError(failure, e, "Hermes git")));
                 }
             }
         });
@@ -251,35 +375,6 @@ public class HermesGitExportService {
         return git.branchList().call().stream().anyMatch(ref -> ref.getName().endsWith("/" + branch));
     }
 
-    private void syncManagedContent() throws Exception {
-        Path clone = clonePath().toAbsolutePath().normalize();
-        for (ManagedSyncTarget syncTarget : syncTargets) {
-            HermesContentType type = syncTarget.type();
-            Path source = clone.resolve(type.gitPath("")).normalize();
-            if (!source.startsWith(clone)) {
-                throw new IllegalArgumentException("Invalid managed git path for " + type.id());
-            }
-            if ((type.gitRootName().equals("Ariadne") || type == HermesContentType.WIKI_ARTICLES) && !Files.exists(source, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                // Without this, the first pull would delete the dungeons or wiki articles of a server that never exported them.
-                continue;
-            }
-            if (type == HermesContentType.HEPHAESTUS_COSMETICS || type == HermesContentType.HEPHAESTUS_SILK_DROPS || type == HermesContentType.HEPHAESTUS_REFINING
-                    || type == HermesContentType.FACTIONS_WAR_UPGRADES || type == HermesContentType.FACTIONS_LOGISTICS || type == HermesContentType.FACTIONS_CAMPAIGN
-                    || type == HermesContentType.FACTIONS_SCORING || type == HermesContentType.FACTIONS_OBJECTIVES || type == HermesContentType.FACTIONS_EDICTS || type == HermesContentType.FACTIONS_POPULATION
-                    || type == HermesContentType.FACTIONS_GEAR || type == HermesContentType.FACTIONS_METAS || type == HermesContentType.FACTIONS_LANDSTURM || type == HermesContentType.FACTIONS_ECONOMY || type == HermesContentType.FACTIONS_CHARTERS || type == HermesContentType.FACTIONS_QUARTER || type == HermesContentType.FACTIONS_HOME || type == HermesContentType.FACTIONS_TITLES || type == HermesContentType.FACTIONS_HUNGER || type == HermesContentType.FACTIONS_LIVING || type == HermesContentType.INCIDENTS || type == HermesContentType.INCIDENT_PATTERNS || type == HermesContentType.PARTICIPATION_PROFILES || type == HermesContentType.HECATE_COMBAT || type == HermesContentType.HECATE_MASTERIES || type == HermesContentType.HECATE_TRIALS || type == HermesContentType.WORLD_POINTS || type == HermesContentType.HECATE_TRAVEL_LOOKS || type == HermesContentType.AETHER_CURVES || type == HermesContentType.AETHER_SPAWNS) {
-                // A content repository may not have adopted these previously server-local files yet.
-                if (!Files.exists(source, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                    continue;
-                }
-                if (!Files.isRegularFile(source, java.nio.file.LinkOption.NOFOLLOW_LINKS)) {
-                    throw new IllegalArgumentException("Expected a managed content file: " + source);
-                }
-            }
-            replacePath(source, syncTarget.livePath());
-        }
-        syncTranslations(clone);
-    }
-
     private Path liveSyncPath(HermesContentType type) {
         File rootFile = type.root();
         if (rootFile == null) {
@@ -291,72 +386,6 @@ public class HermesGitExportService {
             case HEPHAESTUS_VANILLA_RECIPES -> root.resolve("vanilla_recipes.yml");
             default -> root;
         };
-    }
-
-    private void replacePath(Path source, Path target) throws Exception {
-        Path normalizedTarget = target.toAbsolutePath().normalize();
-        deleteTree(normalizedTarget);
-        if (!Files.exists(source)) {
-            return;
-        }
-        if (Files.isSymbolicLink(source)) {
-            throw new IllegalArgumentException("Managed git content may not be a symbolic link: " + source);
-        }
-        if (Files.isRegularFile(source)) {
-            Files.createDirectories(normalizedTarget.getParent());
-            Files.copy(source, normalizedTarget, StandardCopyOption.REPLACE_EXISTING);
-            return;
-        }
-        List<Path> paths;
-        try (var stream = Files.walk(source)) {
-            paths = stream.sorted().toList();
-        }
-        for (Path path : paths) {
-            if (Files.isSymbolicLink(path)) {
-                throw new IllegalArgumentException("Managed git content may not contain symbolic links: " + path);
-            }
-            Path destination = normalizedTarget.resolve(source.relativize(path)).normalize();
-            if (!destination.startsWith(normalizedTarget)) {
-                throw new IllegalArgumentException("Managed git content escapes its target: " + path);
-            }
-            if (Files.isDirectory(path)) {
-                Files.createDirectories(destination);
-            } else {
-                Files.createDirectories(destination.getParent());
-                Files.copy(path, destination, StandardCopyOption.REPLACE_EXISTING);
-            }
-        }
-    }
-
-    private void syncTranslations(Path clone) throws Exception {
-        Path pluginsRoot = plugin.getDataFolder().toPath().toAbsolutePath().normalize().getParent();
-        if (pluginsRoot == null) {
-            throw new IllegalStateException("Hermes plugin directory has no parent");
-        }
-        Set<Path> repositoryTranslations = new LinkedHashSet<>();
-        try (var stream = Files.walk(clone)) {
-            for (Path source : stream.filter(Files::isRegularFile).filter(this::isTranslationFile).toList()) {
-                Path relative = clone.relativize(source);
-                Path target = pluginsRoot.resolve(relative).normalize();
-                if (!target.startsWith(pluginsRoot)) {
-                    throw new IllegalArgumentException("Translation path escapes the plugins directory: " + relative);
-                }
-                Files.createDirectories(target.getParent());
-                Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
-                repositoryTranslations.add(relative);
-            }
-        }
-        try (var stream = Files.walk(pluginsRoot)) {
-            for (Path live : stream.filter(Files::isRegularFile).filter(this::isTranslationFile).toList()) {
-                if (live.startsWith(clone)) {
-                    continue;
-                }
-                Path relative = pluginsRoot.relativize(live);
-                if (!repositoryTranslations.contains(relative)) {
-                    Files.deleteIfExists(live);
-                }
-            }
-        }
     }
 
     private boolean isTranslationFile(Path path) {
@@ -403,6 +432,7 @@ public class HermesGitExportService {
         dto.put("lastPullAt", queue.lastPullAt);
         dto.put("lastPullCommit", queue.lastPullCommit);
         dto.put("lastError", queue.lastError);
+        dto.put("canUndoPull", canUndoPull());
         dto.put("errors", errors);
         dto.put("warnings", List.of());
         return dto;
@@ -554,6 +584,4 @@ public class HermesGitExportService {
     private record DirtyEntry(String gitPath, String livePath, boolean deleted, String updatedAt) {
     }
 
-    private record ManagedSyncTarget(HermesContentType type, Path livePath) {
-    }
 }

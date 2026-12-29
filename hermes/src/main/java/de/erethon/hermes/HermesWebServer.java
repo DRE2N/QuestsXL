@@ -770,7 +770,7 @@ public class HermesWebServer {
         String action = relative == null || relative.isBlank() ? "/status" : relative;
         switch (action) {
             case "/status" -> requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.VIEWER, user ->
-                    sendJson(exchange, 200, plugin.getGitExportService().status())));
+                    sendJson(exchange, 200, plugin.getGitExportService().refresh().join())));
             case "/refresh" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.VIEWER, user ->
                     sendJson(exchange, 200, plugin.getGitExportService().refresh().join())));
             case "/push" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
@@ -780,17 +780,15 @@ public class HermesWebServer {
                         : "";
                 sendJson(exchange, 200, plugin.getGitExportService().push(commitMessage, user.playerName()).join());
             }));
+            case "/pull/preview" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.ADMIN, user ->
+                    sendJson(exchange, 200, plugin.getGitExportService().previewPull().join())));
             case "/pull" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.ADMIN, user -> {
-                Map<String, Object> result = new HashMap<>(plugin.getGitExportService().pullToServer().join());
-                List<?> errors = (List<?>) result.getOrDefault("errors", List.of());
-                if (errors.isEmpty()) {
-                    List<Map<String, Object>> warnings = new java.util.ArrayList<>(contentService.reloadAfterGitPull().join());
-                    Map<String, Object> modelReload = modelFileService.reload().join();
-                    warnings.addAll((List<Map<String, Object>>) modelReload.getOrDefault("errors", List.of()));
-                    result.put("warnings", warnings);
-                }
-                sendJson(exchange, 200, result);
+                JsonObject body = readJson(exchange);
+                boolean replaceUnsaved = body.has("replaceUnsaved") && body.get("replaceUnsaved").getAsBoolean();
+                sendJson(exchange, 200, reloadPulledContent(plugin.getGitExportService().pullToServer(replaceUnsaved).join()));
             }));
+            case "/pull/undo" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.ADMIN, user ->
+                    sendJson(exchange, 200, reloadPulledContent(plugin.getGitExportService().undoPull().join()))));
             case "/clear" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.ADMIN, user ->
                     sendJson(exchange, 200, plugin.getGitExportService().clearQueue())));
             case "/config" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.ADMIN, user -> {
@@ -805,6 +803,16 @@ public class HermesWebServer {
             }));
             default -> sendJson(exchange, 404, Map.of("error", "Not found"));
         }
+    }
+
+    private Map<String, Object> reloadPulledContent(Map<String, Object> pulled) {
+        Map<String, Object> result = new HashMap<>(pulled);
+        if (!((List<?>) result.getOrDefault("errors", List.of())).isEmpty()) return result;
+        List<Map<String, Object>> warnings = new java.util.ArrayList<>(contentService.reloadAfterGitPull().join());
+        Map<String, Object> modelReload = modelFileService.reload().join();
+        warnings.addAll((List<Map<String, Object>>) modelReload.getOrDefault("errors", List.of()));
+        result.put("warnings", warnings);
+        return result;
     }
 
     private Map<String, Object> serverStatus() {

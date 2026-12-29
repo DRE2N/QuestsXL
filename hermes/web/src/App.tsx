@@ -100,7 +100,7 @@ import {
 import { ConflictModal, type OpenConflict } from './components/drafts/ConflictModal';
 import { DiscardModal } from './components/drafts/DiscardModal';
 import { PublishModal } from './components/drafts/PublishModal';
-import { GitModal, type GitStatus } from './components/layout/GitModal';
+import { GitModal, type GitPullPreview, type GitStatus } from './components/layout/GitModal';
 import { NewContentDialog, type CopySource } from './components/layout/NewContentDialog';
 import { QuickOpen } from './components/layout/QuickOpen';
 import { UsersModal } from './components/layout/UsersModal';
@@ -1279,15 +1279,23 @@ export default function App() {
             setMessages(result.errors?.length ? result.errors : [{ title: 'Git push complete', message: result.lastCommit ? `Pushed ${result.lastCommit}` : 'No Git changes needed a commit.', location: result.branch }]);
             return result;
           }}
-          onPull={async () => {
-            const result = await api<GitStatus>('/api/git/pull', { method: 'POST', body: '' });
+          onPreviewPull={() => api<GitPullPreview>('/api/git/pull/preview', { method: 'POST', body: '' })}
+          onUndoPull={async () => {
+            const result = await api<GitStatus & { skipped?: string[] }>('/api/git/pull/undo', { method: 'POST', body: '' });
+            setGitStatus(result);
+            setMessages(result.errors?.length ? result.errors : [{ title: 'Pull undone', message: result.skipped?.length ? `Edited since the pull and left alone: ${result.skipped.join(', ')}` : 'The server has the files from before the pull again.', location: result.branch }]);
+            if (!result.errors?.length) setBuffers({});
+            return result;
+          }}
+          onPull={async (replaceUnsaved) => {
+            const result = await api<GitStatus>('/api/git/pull', { method: 'POST', body: JSON.stringify({ replaceUnsaved }) });
             setGitStatus(result);
             if (result.errors?.length) {
               setMessages(result.errors);
               return result;
             }
             setBuffers({});
-            setMessages([{ title: 'Git pull complete', message: `Server content now matches ${result.branch} at ${result.lastPullCommit || 'the remote head'}.`, location: result.branch }]);
+            setMessages([{ title: 'Git pull complete', message: `The server has the changes of ${result.branch} up to ${result.lastPullCommit || 'the remote head'}.`, location: result.branch }]);
             setGitOpen(false);
             window.location.reload();
             return result;
