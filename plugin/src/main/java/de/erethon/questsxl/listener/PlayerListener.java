@@ -2,6 +2,7 @@ package de.erethon.questsxl.listener;
 
 import de.erethon.bedrock.chat.MessageUtil;
 import de.erethon.questsxl.QuestsXL;
+import de.erethon.questsxl.animation.ClientSync;
 import de.erethon.hecate.events.MasteryOverflowEvent;
 import de.erethon.hecate.events.PlayerSelectedCharacterEvent;
 import de.erethon.questsxl.event.QCharacterLoginEvent;
@@ -94,6 +95,7 @@ public class PlayerListener extends AbstractListener {
             pipeline.addBefore("packet_handler", "qxl_cutscene_editor", new ChannelInboundHandlerAdapter() {
                 @Override
                 public void channelRead(ChannelHandlerContext context, Object packet) throws Exception {
+                    ClientSync.handlePacket(packet);
                     var manager = plugin.getAnimationManager();
                     if (manager == null || !manager.getEditor().handlePacket(serverPlayer, packet)) {
                         super.channelRead(context, packet);

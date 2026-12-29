@@ -9,6 +9,7 @@ import net.kyori.adventure.title.Title;
 import org.bukkit.Location;
 import org.bukkit.entity.Player;
 import org.bukkit.scheduler.BukkitRunnable;
+import org.bukkit.util.Vector;
 
 import java.time.Duration;
 
@@ -20,12 +21,15 @@ final class CutsceneFade {
 
     /** Until the screen is black, and until it is clear again. */
     static final int FADE_TICKS = 12;
-    /** The client still has to build the chunks it has received. */
-    static final int SETTLE_TICKS = 15;
+    /** The client still has to build the chunks it has processed, which it does not report. */
+    static final int SETTLE_TICKS = 20;
     /** Ends the black screen on its own, should nothing else do so. */
-    private static final int LONGEST_TICKS = 300;
+    private static final int LONGEST_TICKS = 400;
     private static final int LONGEST_RETURN_TICKS = 60;
     private static final int VIEW_RADIUS = 6;
+    /** Around the camera chunks count in every direction, further away only 60 degrees to each side of its view. */
+    private static final int NEAR_RADIUS = 3;
+    private static final double SIGHT_COSINE = 0.5;
     private static final Component BLACK = Component.text("\ue500").font(Key.key("questsxl", "fade")).shadowColor(ShadowColor.none());
 
     private CutsceneFade() {
@@ -64,6 +68,25 @@ final class CutsceneFade {
         return true;
     }
 
+    /** Whether the player has received every chunk this camera looks at, up to the edge of their view distance. */
+    static boolean hasReceivedSight(Player player, Location camera) {
+        int radius = Math.min(player.getSendViewDistance(), player.getClientViewDistance()) - 1;
+        int chunkX = camera.getBlockX() >> 4;
+        int chunkZ = camera.getBlockZ() >> 4;
+        double yaw = Math.toRadians(camera.getYaw());
+        Vector forward = new Vector(-Math.sin(yaw), 0, Math.cos(yaw));
+        for (int x = -radius; x <= radius; x++) {
+            for (int z = -radius; z <= radius; z++) {
+                int distanceSquared = x * x + z * z;
+                if (distanceSquared > radius * radius) continue;
+                boolean near = distanceSquared <= NEAR_RADIUS * NEAR_RADIUS;
+                if (!near && x * forward.getX() + z * forward.getZ() < Math.sqrt(distanceSquared) * SIGHT_COSINE) continue;
+                if (!player.isChunkSent(CutscenePlayback.chunkKey(chunkX + x, chunkZ + z))) return false;
+            }
+        }
+        return true;
+    }
+
     /**
      * For a player who is back at their place behind a black screen. The actions wait for the fade, because their
      * titles would replace it.
@@ -73,10 +96,12 @@ final class CutsceneFade {
             private int waited;
             private int settled;
             private int revealed;
+            private final ClientSync sync = new ClientSync();
 
             @Override
             public void run() {
                 if (!player.isOnline()) {
+                    sync.reset();
                     cancel();
                     return;
                 }
@@ -84,11 +109,12 @@ final class CutsceneFade {
                 boolean replaced = manager.isPlaying(player);
                 if (!replaced && revealed == 0) {
                     waited++;
-                    settled = hasReceivedView(player, player.getLocation()) ? settled + 1 : 0;
+                    settled = hasReceivedView(player, player.getLocation()) && sync.isAnswered(player) ? settled + 1 : 0;
                     if (settled < SETTLE_TICKS && waited < LONGEST_RETURN_TICKS) return;
                     fromBlack(player);
                 }
                 if (!replaced && ++revealed <= FADE_TICKS) return;
+                sync.reset();
                 cancel();
                 if (onFinish != null) onFinish.run();
             }

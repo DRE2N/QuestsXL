@@ -44,8 +44,8 @@ final class CutscenePlayback {
     private int tick;
     private boolean closed;
     private QCutscene.Subtitle displayedSubtitle;
-    /** Longest wait for the camera path to load before the camera moves anyway. */
-    private static final int MAX_PRELOAD_TICKS = 100;
+    /** Longest wait for the chunks in sight before the camera moves anyway. */
+    private static final int MAX_PRELOAD_TICKS = 200;
     /** Plugin chunk tickets are not counted, so playbacks that share a chunk count their claims here. */
     private static final Map<ChunkClaim, Integer> CHUNK_CLAIMS = new HashMap<>();
     /** Chunks stay claimed for this long after the return, until the player themself keeps them loaded again. */
@@ -55,6 +55,7 @@ final class CutscenePlayback {
     private int preloadTicks;
     private int trackingTicks;
     private int settledTicks;
+    private final ClientSync sync = new ClientSync();
     private boolean attached;
 
     CutscenePlayback(AnimationManager manager, QCutscene scene, Player player, Runnable onFinish) {
@@ -182,7 +183,7 @@ final class CutscenePlayback {
             attached = true;
             return;
         }
-        boolean loaded = pendingChunks <= 0 && CutsceneFade.hasReceivedView(player, camera.getLocation());
+        boolean loaded = pendingChunks <= 0 && CutsceneFade.hasReceivedSight(player, camera.getLocation()) && sync.isAnswered(player);
         settledTicks = loaded ? settledTicks + 1 : 0;
         if (settledTicks < CutsceneFade.SETTLE_TICKS && preloadTicks < MAX_PRELOAD_TICKS) return;
         if (fades) {
@@ -294,6 +295,7 @@ final class CutscenePlayback {
         if (closed) return;
         closed = true;
         manager.removePlayback(player, this);
+        sync.reset();
         if (task != null) task.cancel();
         // Stopped behind the black screen
         if (fades && !completed && phase != Phase.REVEAL && phase != Phase.FLY && player.isOnline()) CutsceneFade.fromBlack(player);
