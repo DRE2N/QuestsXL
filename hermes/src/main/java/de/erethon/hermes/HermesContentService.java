@@ -485,6 +485,9 @@ public class HermesContentService {
         for (String problem : de.erethon.aether.combat.BroodSettings.validate(configuration)) {
             errors.add(error("Invalid settings of the Broodmother", problem, itemPath));
         }
+        for (String problem : de.erethon.aether.combat.CryptSettings.validate(configuration)) {
+            errors.add(error("Invalid settings of a boss of Rotterswall", problem, itemPath));
+        }
         double modelScale = configuration.getDouble("modelScale", 1);
         if (modelScale < 0.1 || modelScale > 10) {
             errors.add(error("Invalid model size", "The size of the model must be from 10 % to 1000 %.", itemPath));

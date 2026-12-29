@@ -160,12 +160,32 @@ const WEB_OPACITIES = [
   { value: 'dense', label: 'Dense' }
 ];
 
+const ZAMUEL = 'de.erethon.aether.creature.boss.ZamuelBoss';
+const ALGATUS = 'de.erethon.aether.creature.boss.AlgatusBoss';
+
+// The same numbers as in CryptSettings of Aether
+const ZAMUEL_FIELDS = [
+  { path: 'dome.seconds', label: 'Dome stands for (seconds)', fallback: 8, min: 1, max: 60, step: 1, whole: false, description: 'It throws back what is shot into it from outside.' },
+  { path: 'dome.reflectMostPercent', label: 'Most a thrown back shot takes (%)', fallback: 25, min: 1, max: 100, step: 1, whole: false, description: 'Share of the health of the player it hits.' }
+];
+
+const ALGATUS_FIELDS = [
+  { path: 'knights.count', label: 'Knights that rise', fallback: 8, min: 1, max: 12, step: 1, whole: true, description: 'No more than these stand at once.' },
+  { path: 'knights.healthPercent', label: 'Health of a knight (%)', fallback: 0.7, min: 0.01, max: 20, step: 0.1, whole: false, description: 'Share of the health of Algatus.' },
+  { path: 'chains.seconds', label: 'Chains last (seconds)', fallback: 10, min: 1, max: 60, step: 1, whole: false, description: 'They tie every player to him.' },
+  { path: 'chains.sharePercent', label: 'Damage passed on by chains (%)', fallback: 50, min: 0, max: 100, step: 5, whole: false, description: 'What the other chained players take of the damage to one.' },
+  { path: 'bond.seconds', label: 'Soul bond lasts (seconds)', fallback: 12, min: 1, max: 60, step: 1, whole: false, description: 'It ties one player to Skarul.' },
+  { path: 'bond.sharePercent', label: 'Damage passed on by the bond (%)', fallback: 100, min: 0, max: 100, step: 5, whole: false, description: 'What the bound player takes of the damage to Skarul.' },
+  { path: 'bond.mostPerSecondPercent', label: 'Most the bond takes in a second (%)', fallback: 15, min: 1, max: 100, step: 1, whole: false, description: 'Share of the health of the bound player.' }
+];
+
 function nested(record: Record<string, unknown>, path: string) {
   const [section, key] = path.split('.');
   return asRecord(record[section])[key];
 }
 
 function BossSection({ data, disabled, update }: SectionProps) {
+  const spells = data.class === ZAMUEL ? { title: 'Reflecting dome', fields: ZAMUEL_FIELDS } : data.class === ALGATUS ? { title: 'Knights, chains and soul bond', fields: ALGATUS_FIELDS } : null;
   const boss = asRecord(data.boss);
   const breakbar = asRecord(boss.breakbar);
   return (
@@ -192,6 +212,16 @@ function BossSection({ data, disabled, update }: SectionProps) {
               <NumberInput key={field.path} label={field.label} description={field.description} value={Number(nested(boss, field.path) ?? field.fallback)} min={field.min} max={field.max} step={field.step} allowDecimal={!field.whole} disabled={disabled} onChange={(value) => update(`boss.${field.path}`, typeof value === 'number' ? value : field.fallback)} />
             ))}
             <Select label="How much a web in the face hides" description="It always stays thinner in the middle, so that players can still see marks on the ground." allowDeselect={false} data={WEB_OPACITIES} value={String(asRecord(boss.web).opacity ?? 'normal').toLowerCase()} disabled={disabled} onChange={(value) => update('boss.web.opacity', value || 'normal')} />
+          </Stack>
+        </Paper>
+      )}
+      {spells && (
+        <Paper p="md" withBorder className="slotBox">
+          <Stack gap="sm">
+            <Text fw={600}>{spells.title}</Text>
+            {spells.fields.map((field) => (
+              <NumberInput key={field.path} label={field.label} description={field.description} value={Number(nested(boss, field.path) ?? field.fallback)} min={field.min} max={field.max} step={field.step} allowDecimal={!field.whole} disabled={disabled} onChange={(value) => update(`boss.${field.path}`, typeof value === 'number' ? value : field.fallback)} />
+            ))}
           </Stack>
         </Paper>
       )}
@@ -813,7 +843,7 @@ function validateMob(data: MobData, assets: AssetCatalog) {
   if (!String(data.displayType || '').trim()) errors.displayType = 'Choose what the mob looks like.';
   const warnings = asRecord(data.boss).blowWarnings;
   if (warnings != null && !BLOW_WARNINGS.some(({ value }) => value === String(warnings).toLowerCase())) errors['boss.blowWarnings'] = 'Choose never, charged blows or every blow.';
-  for (const field of BROOD_FIELDS) {
+  for (const field of [...BROOD_FIELDS, ...ZAMUEL_FIELDS, ...ALGATUS_FIELDS]) {
     const set = nested(asRecord(data.boss), field.path);
     if (set == null) continue;
     const value = Number(set);

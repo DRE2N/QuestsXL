@@ -94,6 +94,10 @@ function Enemies({ data, assets, disabled, update }: SectionProps) {
   const mobs = asRecord(floorData(data, floor).creatures);
   const shown = ROLES.find(({ id }) => id === role)!;
   const creatures: Array<Record<string, any>> = mobs[role] ?? [];
+  const raid = raidOf(data);
+  const built = useBuiltChambers();
+  // Chambers that are not built yet can still be chosen.
+  const arenas = (raid ?? []).filter((name) => name && (built.find((chamber) => chamber.name === name)?.kind ?? 'guardian') === 'guardian');
   const save = (next: Array<Record<string, any>>) => update(`${floorPath(floor)}creatures.${role}`, next.length > 0 ? next : undefined);
   const change = (index: number, field: string, value: unknown) => save(creatures.map((creature, other) => {
     if (other !== index) return creature;
@@ -123,6 +127,8 @@ function Enemies({ data, assets, disabled, update }: SectionProps) {
             {(role === 'elite' || role === 'guardian') && <NumberInput label="Health for a full group" description="The last player adds the most health. Less than 100 % softens that." suffix=" %" min={10} max={100} step={5} value={Math.round(Number(creature.fullGroup ?? 1) * 100)} disabled={disabled}
               onChange={(value) => value !== '' && change(index, 'fullGroup', Number(value) === 100 ? undefined : Number(value) / 100)} />}
           </div>
+          {role === 'guardian' && raid && <Select label="Only in chamber" description="Without one it can appear in every guardian chamber." placeholder="Every chamber" clearable disabled={disabled}
+            data={withCurrent(arenas.map((name) => ({ value: name, label: name })), creature.chamber ? [creature.chamber] : [])} value={creature.chamber ?? null} onChange={(value) => change(index, 'chamber', value ?? undefined)} />}
           {(strong || attacksOf(creature).length > 0) && <Attacks attacks={attacksOf(creature)} spells={assetChoices(assets.spellbookSpells)} phases={role === 'guardian'} disabled={disabled}
             onChange={(attacks) => save(creatures.map((other, at) => at === index ? withAttacks(other, attacks) : other))} />}
         </div>
@@ -131,6 +137,12 @@ function Enemies({ data, assets, disabled, update }: SectionProps) {
       <AddButton disabled={disabled} onClick={() => save([...creatures, { id: '', health: 1, damage: 1 }])}>Mob</AddButton>
     </Card>
   );
+}
+
+function useBuiltChambers() {
+  const [built, setBuilt] = useState<BuiltChamber[]>([]);
+  useEffect(() => { void api<BuiltChamber[]>('/api/dungeons/chambers').then(setBuilt).catch(() => undefined); }, []);
+  return built;
 }
 
 const PHASES = [{ value: '1', label: 'From the start' }, { value: '2', label: 'From phase 2' }, { value: '3', label: 'From phase 3' }, { value: '4', label: 'From phase 4' }];
@@ -327,8 +339,7 @@ function Rewards({ data, assets, disabled, update }: SectionProps) {
 
 
 function Chambers({ data, disabled, update }: SectionProps) {
-  const [built, setBuilt] = useState<BuiltChamber[]>([]);
-  useEffect(() => { void api<BuiltChamber[]>('/api/dungeons/chambers').then(setBuilt).catch(() => undefined); }, []);
+  const built = useBuiltChambers();
   const handmade = asRecord(data.handmade);
   const chosen: string[] = Array.isArray(handmade.chambers) ? handmade.chambers.map(String) : [];
   const floors = floorsOf(data);

@@ -97,6 +97,9 @@ export const floorsOf = (data: Record<string, any>): number => raidOf(data) ? 1 
 export function asRaid(data: Record<string, any>, on: boolean): Record<string, any> {
   const { raid: _, ...rest } = data;
   if (on) return { ...rest, raid: { chambers: [] }, maxPlayers: MAX_RAID_PLAYERS };
+  // Only a raid can bind a guardian to a chamber.
+  const guardians = rest.creatures?.guardian?.map(({ chamber: __, ...creature }: Record<string, any>) => creature);
+  if (guardians) rest.creatures = { ...rest.creatures, guardian: guardians };
   return { ...rest, raid: undefined, maxPlayers: Math.min(4, Number(data.maxPlayers ?? 4)), floors: data.floors ?? 1, chambersPerFloor: data.chambersPerFloor ?? 6 };
 }
 
@@ -133,6 +136,7 @@ export function dungeonProblems(data: Record<string, any>): Problems {
         if (!creature?.id) problems.enemies.push(`${floor}${label}: choose a mob.`);
         else if (!((creature.health ?? 1) > 0) || !((creature.damage ?? 1) > 0)) problems.enemies.push(`${floor}${label}: health and damage must be above 0.`);
         if (creature?.fullGroup != null && !(creature.fullGroup >= 0.1 && creature.fullGroup <= 1)) problems.enemies.push(`${floor}${label}: the health for a full group must be from 10 to 100 %.`);
+        if (creature?.chamber != null && !raid?.includes(creature.chamber)) problems.enemies.push(`${floor}${label}: ${creature.chamber} is not a chamber of the raid.`);
         if (creature && attacksOf(creature).some((attack) => !attack.pattern && !attack.spell)) problems.enemies.push(`${floor}${label}: choose what the special attack is.`);
       }
     }
