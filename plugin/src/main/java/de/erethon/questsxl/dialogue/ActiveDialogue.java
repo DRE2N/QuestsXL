@@ -23,8 +23,8 @@ import java.util.UUID;
  * A dialogue that a player is in: what is said, which answers there are and when it goes on. How it looks is up to a
  * {@link DialogueView}.
  *
- * <p>Next to an NPC, every line waits for a click. Without one, lines follow each other by themselves, and the player
- * keeps control until there is something to answer.
+ * <p>A click shows the next line, and without one it follows after a while. Only answers wait for the player. Without an
+ * NPC nearby, the player keeps control until there is something to answer.
  *
  * @author Fyreum
  */
@@ -34,9 +34,10 @@ public class ActiveDialogue extends BukkitRunnable {
     private static final int LEAVE_TICKS = 12;
     /** How long someone who was hurt can fight before the dialogue comes back. */
     private static final int HURT_TICKS = 100;
-    /** For timed lines without a delay: time to notice the line, and to read each letter of it. */
+    /** Time to notice a line. Reading it takes DialogueView.TICKS_PER_LETTER for each letter. */
     private static final int NOTICE_TICKS = 40;
-    private static final double TICKS_PER_LETTER = 20.0 / 15;
+    /** An NPC lets the player finish a thought. */
+    private static final int PATIENCE_TICKS = 40;
 
     private enum Phase { TALKING, ASKING, ENDING, OVER }
 
@@ -209,12 +210,13 @@ public class ActiveDialogue extends BukkitRunnable {
 
     private void talk() {
         lineTicks++;
-        if (view.collects() || isTimed() && lineTicks >= lineDelay && view.isSaid()) {
+        if (view.collects()) {
             next();
             return;
         }
         // The answers belong to the last line and do not need another click
         if (!isTimed() && isLastLine() && !options().isEmpty() && view.isSaid()) endStage();
+        else if (lineTicks >= lineDelay && view.isSaid()) next();
     }
 
     /** The player clicked: shows the rest of the line, goes on, or gives the selected answer. */
@@ -277,7 +279,9 @@ public class ActiveDialogue extends BukkitRunnable {
         lineTicks = 0;
         var message = stage.messages.get(index);
         String text = plain(message.getKey());
-        lineDelay = message.getValue() > 0 ? message.getValue() : NOTICE_TICKS + (int) (text.length() * TICKS_PER_LETTER);
+        int reading = NOTICE_TICKS + (int) (text.length() * DialogueView.TICKS_PER_LETTER);
+        lineDelay = !isTimed() ? Math.max(message.getValue(), reading) + PATIENCE_TICKS
+                : message.getValue() > 0 ? message.getValue() : reading;
         qPlayer.addDialogueRecollection(plain(dialogue.getSenderName()), text);
         view.say(index, isTimed());
     }

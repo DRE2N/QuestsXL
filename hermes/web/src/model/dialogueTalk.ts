@@ -3,7 +3,7 @@ import type { DialogueDocument, DialogueOption } from './dialogue';
 import { textIn, withoutTags } from './describe';
 
 export type TalkLine =
-  | { kind: 'line'; stage: string; index: number; text: string; /** How long it stays before the next one, if it does not wait for a click. */ seconds?: number }
+  | { kind: 'line'; stage: string; index: number; text: string; /** How long it stays before the next one, if nobody clicks. */ seconds?: number }
   | { kind: 'conditions'; stage: string; entries: QxlEntry[]; met: boolean }
   | { kind: 'action'; stage: string; entry: QxlEntry }
   | { kind: 'choice'; stage: string; index: number; option: DialogueOption }
@@ -30,8 +30,8 @@ export function playDialogue(doc: DialogueDocument, choices: readonly number[], 
   };
 
   if (!passes('root', doc.conditions)) return end(true);
-  // Next to an NPC every line waits for a click.
-  const timed = !doc.npcId || !doc.canStartFromNPC;
+  // An NPC gives players a bit more time.
+  const nearNpc = Boolean(doc.npcId) && doc.canStartFromNPC;
   let key = '0';
   for (let count = 0; count < MOST_STAGES; count++) {
     const stage = doc.stages.find((candidate) => candidate.key === key);
@@ -42,8 +42,9 @@ export function playDialogue(doc: DialogueDocument, choices: readonly number[], 
     visited.add(key);
     stage.messages.slice(first).forEach((message, offset) => {
       const index = first + offset;
-      const ticks = Number(message.delay) || readingTicks(message.text);
-      lines.push({ kind: 'line', stage: key, index, text: message.text, seconds: timed && (index < stage.messages.length - 1 || stage.autoNext) ? Math.round(ticks / 2) / 10 : undefined });
+      const delay = Number(message.delay) || 0, reading = readingTicks(message.text);
+      const ticks = nearNpc ? Math.max(delay, reading) + 40 : delay || reading;
+      lines.push({ kind: 'line', stage: key, index, text: message.text, seconds: index < stage.messages.length - 1 || stage.autoNext ? Math.round(ticks / 2) / 10 : undefined });
     });
     stage.actions.forEach((entry) => lines.push({ kind: 'action', stage: key, entry }));
     if (stage.autoNext) {

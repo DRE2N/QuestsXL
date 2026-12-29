@@ -9,6 +9,9 @@ import java.util.List;
 /** How a player sees a dialogue. {@link ActiveDialogue} decides what is said and when. */
 interface DialogueView {
 
+    /** For a calm reader. */
+    double TICKS_PER_LETTER = 20.0 / 15;
+
     /** @param hint what choosing it means, such as its price */
     record Answer(@NotNull Component text, @Nullable Component hint) {
     }

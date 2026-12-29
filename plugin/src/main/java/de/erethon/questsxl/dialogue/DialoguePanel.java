@@ -44,6 +44,8 @@ final class DialoguePanel implements DialogueView {
     private boolean asking;
     private int selected;
     private long started;
+    /** Same as the start, but stays if the player skips the letters. */
+    private long turned;
     private long asked = PAST;
     private long marked = PAST;
     private long sent;
@@ -132,6 +134,7 @@ final class DialoguePanel implements DialogueView {
     private void turnTo(int page) {
         this.page = page;
         started = Math.max(now(), opened + OPEN_TICKS);
+        turned = started;
         draw();
     }
 
@@ -140,6 +143,14 @@ final class DialoguePanel implements DialogueView {
         long end = started;
         for (Row row : pages.get(page)) end += pace(row);
         return end;
+    }
+
+    private long reading() {
+        int letters = 0;
+        for (Row row : pages.get(page)) {
+            for (DialogueLayout.Run run : row.runs()) letters += run.text().length();
+        }
+        return (long) (letters * TICKS_PER_LETTER);
     }
 
     private static long pace(Row row) {
@@ -192,8 +203,7 @@ final class DialoguePanel implements DialogueView {
     public void tick(boolean timed) {
         // The NPC can leave in the middle of a line
         this.timed = timed;
-        // Timed lines turn their own pages
-        if (timed && !asking && page < pages.size() - 1 && now() >= ends() + 40) turnTo(page + 1);
+        if (!asking && page < pages.size() - 1 && now() >= Math.max(ends(), turned + reading())) turnTo(page + 1);
         if (now() - sent >= REFRESH_TICKS) draw();
     }
 

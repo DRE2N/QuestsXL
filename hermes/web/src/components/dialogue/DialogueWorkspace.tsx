@@ -211,7 +211,7 @@ function MessageInspector({ stage, message, index, variables, disabled, onMutate
         <MoveDeleteButtons disabled={disabled} canUp={index > 0} canDown={index < stage.messages.length - 1} onUp={() => onMutate((draft) => moveMessage(draft, stage.key, index, -1))} onDown={() => onMutate((draft) => moveMessage(draft, stage.key, index, 1))} onDelete={() => onMutate((draft) => deleteMessage(draft, stage.key, index))} />
       </Group>
       <ValueField label="Message" value={message.text} kind="translatable" disabled={disabled} variables={variables} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).messages[index].text = String(value ?? ''); })} />
-      <NumberInput label="Pause before the next one" description="Only without an NPC nearby. Next to one, players click to go on. Empty: long enough to read." suffix=" s" min={0} step={0.5} decimalScale={2} value={message.delay === '' ? '' : Number(message.delay) / 20} disabled={disabled} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).messages[index].delay = value === '' ? '' : Math.round(Number(value) * 20); })} />
+      <NumberInput label="Pause before the next one" description="Players can click to go on earlier. Empty: long enough to read." suffix=" s" min={0} step={0.5} decimalScale={2} value={message.delay === '' ? '' : Number(message.delay) / 20} disabled={disabled} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).messages[index].delay = value === '' ? '' : Math.round(Number(value) * 20); })} />
     </Stack>
   );
 }
