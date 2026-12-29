@@ -1,7 +1,9 @@
 package de.erethon.questsxl.integration;
 
 import de.erethon.aergia.Aergia;
+import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.scoreboard.QuestScoreboardLines;
+import org.bukkit.Bukkit;
 import org.bukkit.plugin.Plugin;
 
 /**
@@ -23,6 +25,7 @@ public final class AergiaIntegration {
         }
         QuestScoreboardLines lines = new QuestScoreboardLines();
         aergia.getEScoreboard().addScores(lines);
+        Bukkit.getScheduler().runTaskTimer(QuestsXL.get(), new AergiaUi(aergia, lines), AergiaUi.UPDATE_TICKS, AergiaUi.UPDATE_TICKS);
         return lines;
     }
 }

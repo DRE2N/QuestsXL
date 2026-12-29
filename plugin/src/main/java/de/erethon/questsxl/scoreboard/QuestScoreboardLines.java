@@ -5,6 +5,8 @@ import de.erethon.aergia.scoreboard.ScoreboardComponent;
 import de.erethon.aergia.scoreboard.ScoreboardLines;
 import de.erethon.aergia.util.DynamicComponent;
 import de.erethon.questsxl.QuestsXL;
+import de.erethon.questsxl.listener.TutorialListener;
+import de.erethon.questsxl.quest.QQuest;
 import de.erethon.questsxl.common.script.QTranslatable;
 import de.erethon.questsxl.livingworld.EventState;
 import de.erethon.questsxl.livingworld.QEvent;
@@ -100,21 +102,35 @@ public class QuestScoreboardLines implements ScoreboardLines {
         }
 
         if (trackedQuest != null) {
-            QTranslatable translatable = trackedQuest.getQuest().displayName();
-            Component displayName = translatable != null ? translatable.get() : Component.text(trackedQuest.getQuest().id());
-            Component questName = GlobalTranslator.render(displayName, ePlayer.getPlayer().locale());
-            var translatedQuestName = SidebarFont.heading(questName, TextColor.color(0x7FD99A));
-            Component prefix = SidebarFont.symbol(SidebarFont.Symbol.QUEST, SidebarFont.available(ePlayer.getPlayer()))
-                    .append(Component.space());
-            for (Component row : SidebarText.heading(prefix, translatedQuestName)) {
-                lines.add(ScoreboardComponent.of(p -> row));
-            }
-            List<Component> objectiveComponents = getObjectiveDisplayComponents(player, trackedQuest);
-            for (Component component : objectiveComponents) {
-                lines.add(ScoreboardComponent.of((p) -> component));
-            }
+            lines.addAll(questLines(player, trackedQuest));
         }
 
+        return lines;
+    }
+
+    /** Only the tutorial and what to do in it, whatever else there is to track. */
+    public @NotNull List<ScoreboardComponent> getTutorialLines(@NotNull EPlayer ePlayer) {
+        QPlayer player = plugin.getDatabaseManager().getCurrentPlayerByUUID(ePlayer.getUniqueId());
+        QQuest quest = plugin.getQuestManager().getByName(TutorialListener.QUEST);
+        if (player == null || !player.isDataLoaded() || quest == null) return List.of();
+        ActiveQuest tutorial = player.getActiveQuest(quest);
+        return tutorial == null ? List.of() : questLines(player, tutorial);
+    }
+
+    private List<ScoreboardComponent> questLines(QPlayer player, ActiveQuest quest) {
+        List<ScoreboardComponent> lines = new ArrayList<>();
+        QTranslatable translatable = quest.getQuest().displayName();
+        Component displayName = translatable != null ? translatable.get() : Component.text(quest.getQuest().id());
+        Component questName = GlobalTranslator.render(displayName, player.getPlayer().locale());
+        var translatedQuestName = SidebarFont.heading(questName, TextColor.color(0x7FD99A));
+        Component prefix = SidebarFont.symbol(SidebarFont.Symbol.QUEST, SidebarFont.available(player.getPlayer()))
+                .append(Component.space());
+        for (Component row : SidebarText.heading(prefix, translatedQuestName)) {
+            lines.add(ScoreboardComponent.of(p -> row));
+        }
+        for (Component component : getObjectiveDisplayComponents(player, quest)) {
+            lines.add(ScoreboardComponent.of(p -> component));
+        }
         return lines;
     }
 

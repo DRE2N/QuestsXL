@@ -14,7 +14,7 @@ import java.util.function.Function;
  *
  * @param checkpoints the arrival spot and then every checkpoint, in the order players reach them
  * @param spots       the checkpoints and every other place of the way, for telling who is nearby
- * @param fight       the area every player has to themselves until the fights are over, or null if its corners are not set
+ * @param fight       the area every player has to themselves during the tutorial, or null if its corners are not set
  */
 record TutorialPlaces(String world, List<NamedLocation> checkpoints, List<NamedLocation> spots, BoundingBox fight) {
 
@@ -25,7 +25,8 @@ record TutorialPlaces(String world, List<NamedLocation> checkpoints, List<NamedL
     static final String FIGHT_CORNER_1 = "tutorial.fight_corner_1";
     static final String FIGHT_CORNER_2 = "tutorial.fight_corner_2";
 
-    private static final List<String> SPOTS = List.of("tutorial.guard", "tutorial.bandits", "tutorial.captain", "tutorial.ambush", "tutorial.envoys");
+    private static final List<String> SPOTS = List.of("tutorial.guard", "tutorial.bandits", "tutorial.captain", "tutorial.ambush", "tutorial.envoys",
+            "tutorial.envoy_blue", "tutorial.envoy_green", "tutorial.envoy_red", "tutorial.farewell");
 
     /** How far around each place nobody can build. The tutorial may stand next to places that have nothing to do with it. */
     private static final double PROTECTED = 30;

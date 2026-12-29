@@ -25,7 +25,7 @@ public class PlayCutsceneAction extends QBaseAction {
     AnimationManager manager = QuestsXL.get().getAnimationManager();
 
     @QParamDoc(name = "cutscene", description = "The ID of the cutscene to play", required = true)
-    QCutscene cutscene;
+    String cutsceneId;
 
     @Override
     public void playInternal(Quester quester) {
@@ -37,6 +37,13 @@ public class PlayCutsceneAction extends QBaseAction {
             viewers = List.copyOf(event.getPlayersInRange());
         } else {
             viewers = List.of();
+        }
+        // Looked up each time, because editing or moving a cutscene replaces it
+        QCutscene cutscene = manager.getCutscene(cutsceneId);
+        if (cutscene == null) {
+            QuestsXL.log("Cutscene " + cutsceneId + " does not exist anymore.");
+            onFinish(quester);
+            return;
         }
         int[] remaining = {0};
         for (QPlayer viewer : viewers) {
@@ -54,9 +61,9 @@ public class PlayCutsceneAction extends QBaseAction {
     @Override
     public void load(QConfig cfg) {
         super.load(cfg);
-        cutscene = manager.getCutscene(cfg.getString("cutscene"));
-        if (cutscene == null) {
-            throw  new RuntimeException("Cutscene " + cfg.getString("id") + " does not exist.");
+        cutsceneId = cfg.getString("cutscene");
+        if (manager.getCutscene(cutsceneId) == null) {
+            throw new RuntimeException("Cutscene " + cutsceneId + " does not exist.");
         }
     }
 }

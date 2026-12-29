@@ -171,6 +171,12 @@ public final class QCutscene {
         return QuestsXL.get().getAnimationManager().play(this, player, onFinish);
     }
 
+    /** Saves this scene relative to the same named location as the other one. The keyframes stay where they are. */
+    public void anchorLike(QCutscene other) {
+        anchor = other.anchor;
+        anchorOrigin = other.anchorOrigin;
+    }
+
     public String getAnchor() {
         return anchor;
     }

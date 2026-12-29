@@ -120,6 +120,7 @@ public class AnimationManager implements Listener {
         editor.shutdown();
         for (CutscenePlayback playback : List.copyOf(playing.values())) playback.close(false);
         playing.clear();
+        CutscenePlayback.releaseAllChunks();
     }
 
     /** Cutscenes measured from a named location move along with it. */

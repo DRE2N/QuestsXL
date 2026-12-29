@@ -2,8 +2,9 @@ package de.erethon.questsxl.animation;
 
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.common.script.QTranslatable;
+import de.erethon.questsxl.livingworld.instancing.InstancedArea;
+import de.erethon.questsxl.player.QPlayer;
 import de.erethon.questsxl.scoreboard.SidebarFont;
-import net.kyori.adventure.key.Key;
 import net.kyori.adventure.text.Component;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -13,6 +14,7 @@ import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitTask;
+import org.bukkit.util.BoundingBox;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -22,28 +24,37 @@ import java.util.Set;
 /** Owns one viewer's temporary camera and restores their state on every exit path. */
 final class CutscenePlayback {
 
+    private enum Phase { FADE_TO_BLACK, LOAD, REVEAL, FLY, FADE_TO_END }
+
     private final AnimationManager manager;
     private final QCutscene scene;
     private final Player player;
     private final Runnable onFinish;
-    private final Location origin;
-    private final GameMode originalMode;
-    private final Entity originalTarget;
-    private final ItemStack originalHelmet;
+    private final boolean fades;
+    private Location origin;
+    private GameMode originalMode;
+    private Entity originalTarget;
+    private ItemStack originalHelmet;
+    private Phase phase = Phase.FADE_TO_BLACK;
+    private int phaseTicks;
+    /** Whether the player has left their place, so that they have to be brought back. */
+    private boolean entered;
     private ArmorStand camera;
     private BukkitTask task;
     private int tick;
     private boolean closed;
-    private static final Key SUBTITLE_FONT = Key.key("questsxl", "subtitle");
     private QCutscene.Subtitle displayedSubtitle;
     /** Longest wait for the camera path to load before the camera moves anyway. */
     private static final int MAX_PRELOAD_TICKS = 100;
     /** Plugin chunk tickets are not counted, so playbacks that share a chunk count their claims here. */
-    private static final Map<String, Integer> CHUNK_CLAIMS = new HashMap<>();
-    private final Set<Long> ticketChunks = new HashSet<>();
+    private static final Map<ChunkClaim, Integer> CHUNK_CLAIMS = new HashMap<>();
+    /** Chunks stay claimed for this long after the return, until the player themself keeps them loaded again. */
+    private static final int RELEASE_DELAY_TICKS = 100;
+    private final Set<ChunkClaim> claims = new HashSet<>();
     private int pendingChunks;
     private int preloadTicks;
     private int trackingTicks;
+    private int settledTicks;
     private boolean attached;
 
     CutscenePlayback(AnimationManager manager, QCutscene scene, Player player, Runnable onFinish) {
@@ -51,16 +62,32 @@ final class CutscenePlayback {
         this.scene = scene;
         this.player = player;
         this.onFinish = onFinish;
-        this.origin = player.getLocation().clone();
-        this.originalMode = player.getGameMode();
-        this.originalTarget = originalMode == GameMode.SPECTATOR ? player.getSpectatorTarget() : null;
-        ItemStack helmet = player.getInventory().getHelmet();
-        this.originalHelmet = helmet == null ? null : helmet.clone();
+        this.fades = CutsceneFade.available(player);
     }
 
     void start() {
+        if (fades) {
+            CutsceneFade.toBlack(player);
+        } else {
+            enter();
+        }
+        task = QuestsXL.get().getServer().getScheduler().runTaskTimer(QuestsXL.get(), this::advance, 1L, 1L);
+    }
+
+    /** Moves the player to the camera. Their state is read here, because they can still act until the screen is black. */
+    private void enter() {
+        origin = player.getLocation().clone();
+        originalMode = player.getGameMode();
+        originalTarget = originalMode == GameMode.SPECTATOR ? player.getSpectatorTarget() : null;
+        ItemStack helmet = player.getInventory().getHelmet();
+        originalHelmet = helmet == null ? null : helmet.clone();
         Location start = scene.sample(0);
-        if (!player.teleport(start)) throw new IllegalStateException("Could not move player to cutscene");
+        holdInstance();
+        if (!player.teleport(start)) {
+            releaseChunks();
+            throw new IllegalStateException("Could not move player to cutscene");
+        }
+        entered = true;
         try {
             camera = start.getWorld().spawn(start, ArmorStand.class, stand -> {
                 stand.setInvisible(true);
@@ -75,26 +102,75 @@ final class CutscenePlayback {
             player.setGameMode(GameMode.SPECTATOR);
             // Keep the viewer at the destination until the client has received the camera.
             preloadPath(start.getWorld());
-            task = QuestsXL.get().getServer().getScheduler().runTaskTimer(QuestsXL.get(), this::advance, 1L, 1L);
         } catch (RuntimeException failure) {
             close(false);
             throw failure;
         }
+        enterPhase(Phase.LOAD);
+    }
+
+    private void enterPhase(Phase next) {
+        phase = next;
+        phaseTicks = 0;
     }
 
     private void advance() {
         if (closed) return;
+        phaseTicks++;
+        if (phase == Phase.FADE_TO_BLACK) {
+            if (!player.isOnline()) {
+                close(false);
+            } else if (phaseTicks > CutsceneFade.FADE_TICKS) {
+                enterFromBlack();
+            }
+            return;
+        }
         if (!player.isOnline() || !camera.isValid() || player.getGameMode() != GameMode.SPECTATOR
                 || player.getWorld() != camera.getWorld() || (attached && player.getSpectatorTarget() != camera)) {
             close(false);
             return;
         }
+        switch (phase) {
+            case LOAD -> load();
+            case REVEAL -> {
+                if (phaseTicks >= CutsceneFade.FADE_TICKS) fly();
+            }
+            case FLY -> {
+                tick++;
+                camera.teleport(scene.sample(tick));
+                showSubtitle(tick);
+                if (tick < scene.duration()) return;
+                if (fades) {
+                    CutsceneFade.toBlack(player);
+                    enterPhase(Phase.FADE_TO_END);
+                } else {
+                    close(true);
+                }
+            }
+            case FADE_TO_END -> {
+                if (phaseTicks > CutsceneFade.FADE_TICKS) close(true);
+            }
+        }
+    }
+
+    private void enterFromBlack() {
+        try {
+            enter();
+        } catch (RuntimeException failure) {
+            QuestsXL.get().getLogger().warning("Could not start cutscene " + scene.getId() + ": " + failure.getMessage());
+            close(false);
+            // As for a cutscene that never started, so that a quest goes on
+            if (onFinish != null) onFinish.run();
+        }
+    }
+
+    private void load() {
+        preloadTicks++;
         if (!attached) {
             // A camera packet sent in the teleport tick can arrive before its target is tracked.
-            preloadTicks++;
             boolean tracked = player.isChunkSent(camera.getChunk()) && camera.getTrackedBy().contains(player);
             trackingTicks = tracked ? trackingTicks + 1 : 0;
-            if (trackingTicks < 3 || pendingChunks > 0) {
+            if (trackingTicks < 3) {
                 if (preloadTicks < MAX_PRELOAD_TICKS) return;
                 if (!tracked) {
                     QuestsXL.get().getLogger().warning("Camera never tracked for " + scene.getId());
@@ -104,13 +180,22 @@ final class CutscenePlayback {
             }
             player.setSpectatorTarget(camera);
             attached = true;
-            showSubtitle(0);
             return;
         }
-        tick++;
-        camera.teleport(scene.sample(tick));
-        showSubtitle(tick);
-        if (tick >= scene.duration()) close(true);
+        boolean loaded = pendingChunks <= 0 && CutsceneFade.hasReceivedView(player, camera.getLocation());
+        settledTicks = loaded ? settledTicks + 1 : 0;
+        if (settledTicks < CutsceneFade.SETTLE_TICKS && preloadTicks < MAX_PRELOAD_TICKS) return;
+        if (fades) {
+            CutsceneFade.fromBlack(player);
+            enterPhase(Phase.REVEAL);
+        } else {
+            fly();
+        }
+    }
+
+    private void fly() {
+        enterPhase(Phase.FLY);
+        showSubtitle(0);
     }
 
     /**
@@ -136,32 +221,60 @@ final class CutscenePlayback {
             world.getChunkAtAsync(chunkX, chunkZ).whenComplete((chunk, error) -> {
                 pendingChunks--;
                 if (closed || error != null) return;
-                if (CHUNK_CLAIMS.merge(claimKey(world, key), 1, Integer::sum) == 1) {
-                    world.addPluginChunkTicket(chunkX, chunkZ, QuestsXL.get());
-                }
-                ticketChunks.add(key);
+                claim(world, chunkX, chunkZ);
             });
         }
     }
 
-    private static String claimKey(World world, long key) {
-        return world.getUID() + ":" + key;
+    /** Mobs of the viewer's instance are not saved, so its chunks have to stay loaded however far away the camera is. */
+    private void holdInstance() {
+        QPlayer viewer = QuestsXL.get().getDatabaseManager().getCurrentPlayer(player);
+        InstancedArea instance = viewer == null ? null : QuestsXL.get().getInstanceManager().getActiveInstance(viewer);
+        if (instance == null) return;
+        World world = instance.getTemplate().getWorld();
+        BoundingBox bounds = instance.getTemplate().getBounds();
+        if (world == null) return;
+        for (int chunkX = (int) Math.floor(bounds.getMinX()) >> 4; chunkX <= (int) Math.floor(bounds.getMaxX()) >> 4; chunkX++) {
+            for (int chunkZ = (int) Math.floor(bounds.getMinZ()) >> 4; chunkZ <= (int) Math.floor(bounds.getMaxZ()) >> 4; chunkZ++) {
+                if (world.isChunkLoaded(chunkX, chunkZ)) claim(world, chunkX, chunkZ);
+            }
+        }
     }
 
-    private static long chunkKey(int chunkX, int chunkZ) {
+    private void claim(World world, int chunkX, int chunkZ) {
+        ChunkClaim claim = new ChunkClaim(world, chunkX, chunkZ);
+        if (claims.add(claim) && CHUNK_CLAIMS.merge(claim, 1, Integer::sum) == 1) {
+            world.addPluginChunkTicket(chunkX, chunkZ, QuestsXL.get());
+        }
+    }
+
+    /** For a shutdown or reload, which cancels the delayed releases. */
+    static void releaseAllChunks() {
+        CHUNK_CLAIMS.keySet().forEach(claim -> claim.world().removePluginChunkTicket(claim.x(), claim.z(), QuestsXL.get()));
+        CHUNK_CLAIMS.clear();
+    }
+
+    private record ChunkClaim(World world, int x, int z) {
+
+        void release() {
+            Integer remaining = CHUNK_CLAIMS.computeIfPresent(this, (ignored, count) -> count > 1 ? count - 1 : null);
+            if (remaining == null) world.removePluginChunkTicket(x, z, QuestsXL.get());
+        }
+    }
+
+    static long chunkKey(int chunkX, int chunkZ) {
         return (chunkX & 0xFFFFFFFFL) | ((long) chunkZ << 32);
     }
 
     private void releaseChunks() {
-        World world = camera != null ? camera.getWorld() : null;
-        if (world != null) {
-            for (long key : ticketChunks) {
-                String claim = claimKey(world, key);
-                Integer remaining = CHUNK_CLAIMS.computeIfPresent(claim, (ignored, count) -> count > 1 ? count - 1 : null);
-                if (remaining == null) world.removePluginChunkTicket((int) key, (int) (key >> 32), QuestsXL.get());
-            }
+        Set<ChunkClaim> released = Set.copyOf(claims);
+        claims.clear();
+        QuestsXL plugin = QuestsXL.get();
+        if (plugin.isEnabled()) {
+            plugin.getServer().getScheduler().runTaskLater(plugin, () -> released.forEach(ChunkClaim::release), RELEASE_DELAY_TICKS);
+        } else {
+            released.forEach(ChunkClaim::release);
         }
-        ticketChunks.clear();
     }
 
     private void showSubtitle(int currentTick) {
@@ -171,8 +284,7 @@ final class CutscenePlayback {
         } else {
             // Resend each tick so the client's action bar does not fade between cues.
             Component text = QTranslatable.fromString(subtitle.text()).get();
-            // The subtitle font draws the action bar lower, onto the bottom bar of the letterbox
-            if (scene.hasCameraOverlay() && SidebarFont.available(player)) text = text.font(SUBTITLE_FONT);
+            if (scene.hasCameraOverlay() && SidebarFont.available(player)) text = CutsceneSubtitle.onBar(text, player.locale());
             player.sendActionBar(text);
         }
         displayedSubtitle = subtitle;
@@ -183,6 +295,9 @@ final class CutscenePlayback {
         closed = true;
         manager.removePlayback(player, this);
         if (task != null) task.cancel();
+        // Stopped behind the black screen
+        if (fades && !completed && phase != Phase.REVEAL && phase != Phase.FLY && player.isOnline()) CutsceneFade.fromBlack(player);
+        if (!entered) return;
         boolean restored = false;
         try {
             if (player.isOnline()) {
@@ -209,6 +324,11 @@ final class CutscenePlayback {
             releaseChunks();
             if (camera != null) camera.remove();
         }
-        if (completed && restored && onFinish != null) onFinish.run();
+        if (!completed) return;
+        if (fades && player.isOnline()) {
+            CutsceneFade.returnFromBlack(manager, player, restored ? onFinish : null);
+        } else if (restored && onFinish != null) {
+            onFinish.run();
+        }
     }
 }

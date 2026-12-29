@@ -126,6 +126,7 @@ public final class QuestsXL extends EPlugin {
     private NamedLocationRegistry namedLocationRegistry;
 
     private Object aergiaScoreboardHandle;
+    private de.erethon.questsxl.listener.TutorialListener tutorialListener;
 
     private final Map<String, Integer> scores = new HashMap<>();
     private final List<FriendlyError> errors = new ArrayList<>();
@@ -350,7 +351,7 @@ public final class QuestsXL extends EPlugin {
         playerListener = new PlayerListener();
 
         getServer().getPluginManager().registerEvents(playerListener, this);
-        getServer().getPluginManager().registerEvents(new de.erethon.questsxl.listener.TutorialListener(this), this);
+        getServer().getPluginManager().registerEvents(tutorialListener = new de.erethon.questsxl.listener.TutorialListener(this), this);
         getServer().getPluginManager().registerEvents(new de.erethon.questsxl.listener.EventSupportListener(this), this);
         for (Player onlinePlayer : Bukkit.getOnlinePlayers()) {
             playerListener.injectPacketHandlers(onlinePlayer);
@@ -724,6 +725,10 @@ public final class QuestsXL extends EPlugin {
 
     public boolean isWEEnabled() {
         return worldEditPlugin != null && worldEditPlugin.isEnabled();
+    }
+
+    public de.erethon.questsxl.listener.TutorialListener getTutorialListener() {
+        return tutorialListener;
     }
 
     public boolean isAergiaEnabled() {

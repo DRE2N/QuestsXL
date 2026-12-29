@@ -91,6 +91,9 @@ public class RegionInstanceService implements Listener {
         }
 
         Player player = event.getPlayer();
+        if (plugin.getAnimationManager().isPlaying(player)) {
+            return; // The camera moves, the player returns to their spot afterwards
+        }
         QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(player);
         if (qPlayer == null) {
             return; // Player likely in character selection

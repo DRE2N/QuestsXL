@@ -38,7 +38,8 @@ again. `/q cutscene remove <index>` removes a point from the draft.
 Subtitles start at the specified tick and remain on the action bar for their
 duration. They cannot overlap or extend beyond the last keyframe. Subtitle
 text supports the same MiniMessage and translation syntax as other QuestsXL
-messages. The overlay is optional and starts disabled.
+messages. The overlay is optional and starts disabled. With it, subtitles are
+larger and centered on the bottom bar. Keep them below about 60 characters.
 
 To play a saved path for a player, use `/q cutscene play arrival` or the
 `play_cutscene` action:
@@ -87,6 +88,13 @@ approximately 2.39:1 framing on a 16:9 display. Minecraft stretches this
 static texture to other display shapes, so their visible aspect ratio varies.
 The player's original helmet is restored on normal completion and from the
 saved recovery marker after an unexpected shutdown.
+
+Every cutscene fades to black before it starts, loads the chunks around the
+camera behind the black screen, fades in and only then starts to move. The end
+does the same on the way back, and `runAfter` actions run once the screen is
+clear. The wait is at most five seconds at the start and three at the end. The
+fade is a title, so a title sent at the same moment replaces it. Players without
+the resource pack see no fade, but the flight still waits for the chunks.
 
 The player returns to their previous location and game mode when playback
 finishes or is stopped. The camera entity is removed on completion, logout,

@@ -115,6 +115,11 @@ public class QStage implements QComponent {
         return true;
     }
 
+    /** For a player who lost what the start of the stage had set up, such as its mobs. The objectives keep their progress. */
+    public void repeatStartActions(ObjectiveHolder holder) {
+        playActions(holder, startActions, true);
+    }
+
     public void runCompleteActions(ObjectiveHolder holder) {
         sendMessage(holder, completeMessage);
         playActions(holder, completeActions, false);

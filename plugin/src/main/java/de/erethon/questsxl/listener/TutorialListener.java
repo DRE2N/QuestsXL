@@ -43,9 +43,9 @@ public class TutorialListener implements Listener {
     public static final String QUEST = "Tutorial";
     private static volatile TutorialPlaces places;
 
-    /** Every player gets a private copy of the fight area, so the quest's mobs are theirs alone. The envoys stay in the shared world. */
+    /** Every player gets a private copy of the fight area, so the quest's mobs and envoys are only visible to them. */
     public static final String INSTANCE = "tutorial_island";
-    /** Leaving the fight area before the ambush is over would make the quest's mobs disappear. */
+    /** After this stage only the way to the envoys is left. */
     private static final int LAST_FIGHT_STAGE = 5;
 
     private final QuestsXL plugin;
@@ -130,6 +130,13 @@ public class TutorialListener implements Listener {
         return qPlayer == null || quest == null ? null : qPlayer.getActiveQuest(quest);
     }
 
+    /** Whether the player is doing the tutorial, or about to start it after choosing a class. */
+    public boolean isNewcomer(Player player) {
+        if (activeTutorial(player) != null) return true;
+        return isAtStart(player.getLocation()) && Hecate.getInstance().getDatabaseManager().getHPlayer(player.getUniqueId()) != null
+                && !Hecate.getInstance().getHintManager().isTutorialDone(player.getUniqueId());
+    }
+
     /** Whether the player is doing the tutorial and has not wandered off somewhere else. */
     private boolean isInTutorial(Player player, Location location) {
         return isNearby(location) && activeTutorial(player) != null;
@@ -173,17 +180,57 @@ public class TutorialListener implements Listener {
         });
     }
 
+    /** For a quest that is started by command: outside of the instance the player would not see its mobs. */
+    public void bringToStart(Player player) {
+        TutorialPlaces current = places;
+        if (current == null || isInInstanceArea(current, player.getLocation())) return;
+        World world = Bukkit.getWorld(current.world());
+        if (world == null) return;
+        NamedLocation start = current.checkpoints().getFirst();
+        player.teleport(new Location(world, start.x(), start.y(), start.z(), start.yaw(), start.pitch()));
+    }
+
+    private static boolean isInInstanceArea(TutorialPlaces current, Location location) {
+        return current.fight() != null && location.getWorld() != null && current.world().equals(location.getWorld().getName())
+                && current.fight().contains(location.toVector());
+    }
+
+    /** Builders can leave the area during the tutorial. Their mobs are gone then, so coming back sets them up again. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onReturn(PlayerMoveEvent event) {
+        TutorialPlaces current = places;
+        if (current == null || !event.hasChangedBlock() || isInInstanceArea(current, event.getFrom()) || !isInInstanceArea(current, event.getTo())) return;
+        Player player = event.getPlayer();
+        if (plugin.getAnimationManager().isPlaying(player) || activeTutorial(player) == null) return;
+        reenterInstanceLater(player);
+    }
+
     private static boolean isAtStart(Location location) {
         TutorialPlaces current = places;
         return current != null && current.isAtStart(location.getWorld().getName(), location.getX(), location.getY(), location.getZ());
     }
 
+    /** Mobs of an instance disappear once its player has left, so the current stage sets them up again. */
     private void reenterInstance(QPlayer qPlayer, Player player) {
         InstanceManager instances = plugin.getInstanceManager();
         if (instances == null || instances.getTemplate(INSTANCE) == null || instances.getActiveInstance(qPlayer) != null) return;
         TutorialPlaces current = places;
         if (current == null || current.fight() == null || !current.fight().contains(player.getLocation().toVector())) return;
-        instances.enterInstance(qPlayer, INSTANCE);
+        instances.enterInstance(qPlayer, INSTANCE).thenRun(() -> {
+            ActiveQuest active = activeTutorial(player);
+            if (active != null && !active.hasCompletedStage()) active.getCurrentStage().repeatStartActions(qPlayer);
+        }).exceptionally(error -> {
+            QuestsXL.log("Could not return " + player.getName() + " to the tutorial instance: " + error.getMessage());
+            return null;
+        });
+    }
+
+    /** A fall or death may lead out of the instance. Waits until the mobs left behind are gone. */
+    private void reenterInstanceLater(Player player) {
+        Bukkit.getScheduler().runTaskLater(plugin, () -> {
+            if (!player.isOnline() || player.isDead() || activeTutorial(player) == null) return;
+            reenterInstance(plugin.getDatabaseManager().getCurrentPlayer(player), player);
+        }, 5);
     }
 
     private void leave(Player player) {
@@ -201,12 +248,14 @@ public class TutorialListener implements Listener {
         Player player = event.getPlayer();
         if (player.getGameMode() == GameMode.CREATIVE || player.getGameMode() == GameMode.SPECTATOR) return;
         ActiveQuest active = activeTutorial(player);
-        if (active == null || active.getCurrentStage() == null || active.getCurrentStage().getId() > LAST_FIGHT_STAGE) return;
+        if (active == null || active.getCurrentStage() == null) return;
         Location back = from.clone();
         back.setYaw(to.getYaw());
         back.setPitch(to.getPitch());
         event.setTo(back);
-        player.sendActionBar(QTranslatable.fromString("en=<red>The bandits block the way. Deal with them first!; de=<red>Die Banditen versperren den Weg. Erledige sie zuerst!").get());
+        player.sendActionBar(QTranslatable.fromString(active.getCurrentStage().getId() > LAST_FIGHT_STAGE
+                ? "en=<red>Talk to the guard next to the envoys to set out; de=<red>Sprich mit der Wache bei den Gesandten, um aufzubrechen"
+                : "en=<red>The bandits block the way. Deal with them first!; de=<red>Die Banditen versperren den Weg. Erledige sie zuerst!").get());
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -219,6 +268,7 @@ public class TutorialListener implements Listener {
         if (!isInTutorial(player, to)) return;
         player.setFallDistance(0);
         player.teleport(checkpoint(to));
+        reenterInstanceLater(player);
     }
 
     @EventHandler(ignoreCancelled = true)
@@ -247,7 +297,9 @@ public class TutorialListener implements Listener {
     @EventHandler(priority = EventPriority.HIGHEST)
     public void onRespawn(PlayerRespawnEvent event) {
         Location death = event.getPlayer().getLocation();
-        if (isInTutorial(event.getPlayer(), death)) event.setRespawnLocation(checkpoint(death));
+        if (!isInTutorial(event.getPlayer(), death)) return;
+        event.setRespawnLocation(checkpoint(death));
+        reenterInstanceLater(event.getPlayer());
     }
 
     @EventHandler(ignoreCancelled = true)

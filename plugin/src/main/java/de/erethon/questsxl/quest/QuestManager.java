@@ -17,10 +17,8 @@ public class QuestManager {
     Set<QQuest> quests = new LinkedHashSet<>();
 
     public QQuest getByName(String name) {
-        QuestsXL.log("Searching for quest " + name + " Quests: " + quests.size());
         for (QQuest quest : quests) {
             if (quest.getName().equalsIgnoreCase(name)) {
-                QuestsXL.log("Found " + quest.getName());
                 return quest;
             }
         }

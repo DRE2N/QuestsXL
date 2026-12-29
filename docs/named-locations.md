@@ -74,12 +74,13 @@ Every place of the tutorial has its own location. The quest references the spawn
 | --- | --- |
 | `tutorial.start` | Arrival, first checkpoint, anchor of the cutscene `tutorial_intro` |
 | `tutorial.guard`, `.bandits`, `.captain`, `.ambush` | Spawns of the quest mobs |
-| `tutorial.envoys` | End of the way, outside of the fight area |
+| `tutorial.envoys` | End of the way, in front of the envoys |
+| `tutorial.envoy_blue`, `_green`, `_red`, `tutorial.farewell` | Spawns of the three envoys and of the guard who ends the tutorial |
 | `tutorial.checkpoint_1`, `_2`, `_3`, ... | Where players return to after a fall or death, in the order of the way, without gaps in the numbers |
-| `tutorial.fight_corner_1`, `_2` | Opposite corners of the private area. Guard and all fights must be inside |
+| `tutorial.fight_corner_1`, `_2` | Opposite corners of the private area. Everything from the start to the envoys must be inside, with some room below for falls |
 | `tutorial_exit.*`, `tutorial_goal.*` | Mainland arrival and first goal per alliance |
 
-Falling more than 16 blocks below the checkpoints returns the player to the last one. These rules, the protection from fall damage and other players, and keeping items on death only apply to players who are doing the tutorial and are within 60 blocks of one of its places, so the tutorial can stand next to other places. Its blocks are protected from everyone outside of creative, in the fight area and 30 blocks around each place. The fight area may be up to 300 blocks long. The envoys and the guard next to them are placed mobs and have to be moved separately. New characters arrive at the Aergia warp `tutorial`, which has to match `tutorial.start`.
+Falling more than 16 blocks below the checkpoints returns the player to the last one. These rules, the protection from fall damage and other players, and keeping items on death only apply to players who are doing the tutorial and are within 60 blocks of one of its places, so the tutorial can stand next to other places. Its blocks are protected from everyone outside of creative, in the fight area and 30 blocks around each place. The fight area may be up to 300 blocks long. All mobs, including the envoys, are spawned by the quest and only visible to the player who does the tutorial. After a relog, a fall or a death the current stage spawns them again. The blocks are the same for everyone. New characters arrive at the Aergia warp `tutorial`, which has to match `tutorial.start`.
 
 ## Hermes and local AI API
 

@@ -157,6 +157,9 @@ public class ApartmentService implements Listener {
     }
 
     public void reconcilePlayer(Player player) {
+        if (plugin.getAnimationManager().isPlaying(player)) {
+            return; // The camera moves, the return to their spot checks again
+        }
         QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(player);
         if (qPlayer == null) {
             return;

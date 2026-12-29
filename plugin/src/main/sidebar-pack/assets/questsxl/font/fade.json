@@ -1,0 +1,13 @@
+{
+  "providers": [
+    {
+      "type": "bitmap",
+      "file": "questsxl:font/fade.png",
+      "ascent": 509,
+      "height": 1024,
+      "chars": [
+        "\ue500"
+      ]
+    }
+  ]
+}

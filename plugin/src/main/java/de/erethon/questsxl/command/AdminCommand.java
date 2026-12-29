@@ -108,6 +108,7 @@ public class AdminCommand extends ECommand {
                 MessageUtil.sendMessage(player, QuestsXL.ERROR + "Dieser Spieler hat diese Quest bereits.");
                 return;
             }
+            if (quest.getName().equals(TutorialListener.QUEST)) plugin.getTutorialListener().bringToStart(otherPlayer);
             qPlayer.addActive(quest);
             qPlayer.setTrackedQuest(quest, 9999);
             MessageUtil.sendMessage(otherPlayer, "&a" + player.getName() + " &7hat dir die Quest &a" + quest.getName() + " &7gegeben.");
@@ -347,6 +348,7 @@ public class AdminCommand extends ECommand {
             }
             boolean restart = args.length > 4 && (args[4].equalsIgnoreCase("start") || args[4].equalsIgnoreCase("true"));
             if (restart) {
+                if (tutorial) plugin.getTutorialListener().bringToStart(targetPlayer);
                 qPlayer.startQuest(quest);
             }
             if (!hadQuest && !tutorial) {

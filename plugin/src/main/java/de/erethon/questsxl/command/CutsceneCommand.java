@@ -68,6 +68,7 @@ public class CutsceneCommand extends ECommand {
                 } else {
                     QCutscene copy = new QCutscene(existing.getId());
                     existing.getKeyframes().forEach(frame -> copy.addKeyframe(frame.tick(), frame.location()));
+                    copy.anchorLike(existing);
                     copy.setCameraOverlay(existing.hasCameraOverlay());
                     existing.getSubtitles().forEach(cue -> copy.addSubtitle(cue.tick(), cue.duration(), cue.text()));
                     if (openEditor(player, copy)) {
