@@ -31,8 +31,8 @@ import java.util.UUID;
 
 @QLoadableDoc(
         value = "use_prop",
-        contexts = "events",
-        description = "Shows something that is not part of the world and is completed when someone right-clicks it, optionally for some seconds. It disappears with the objective; use place_scenery in onComplete to leave something behind. Use it for things to repair, search or open at generated places.",
+        contexts = {"events", "quests"},
+        description = "Shows something that is not part of the world and is completed when someone right-clicks it, optionally for some seconds. In a quest, only the player sees it. It disappears with the objective; use place_scenery in onComplete to leave something behind. Use it for things to repair, search or open at generated places.",
         shortExample = "<YAML section required>",
         longExample = {
                 "chest:",
@@ -55,12 +55,16 @@ public class UsePropObjective extends QBaseObjective<PlayerInteractEntityEvent> 
 
     @QParamDoc(name = "location", description = "Where the block stands. QLocation", required = true)
     private QLocation location;
-    @QParamDoc(name = "scenery", description = "What to show. Easier to find than a single block. The team can build more in the game, see /q scenery", catalog = "qxl.scenery")
+    @QParamDoc(name = "scenery", description = "What to show. Easier to find than a single block. It can be a model or something the team has built in the game, see /q scenery", catalog = "qxl.scenery")
     private Scenery scenery;
     @QParamDoc(name = "block", description = "The block to show if there is no scenery", def = "barrel")
     private Material block;
-    @QParamDoc(name = "size", description = "How large it is, from 0.25 to 3", def = "1")
+    @QParamDoc(name = "size", description = "How large it is, from 0.25 to 10", def = "1")
     private double size;
+    @QParamDoc(name = "rotation", description = "Where the front looks, in degrees from -180 to 180 like the F3 screen. Without it, every place has its own")
+    private Double rotation;
+    @QParamDoc(name = "animated", description = "Whether a model plays its animation. One called idle goes first", def = "false")
+    private boolean animated;
     @QParamDoc(name = "holdTime", description = "Seconds a player has to stay and look at it. 0 is at once", def = "0")
     private int holdTime;
     @QParamDoc(name = "holdTitle", description = "Shown above the progress bar. Supports QTranslatable format.")
@@ -80,10 +84,18 @@ public class UsePropObjective extends QBaseObjective<PlayerInteractEntityEvent> 
 
     @Override
     public void onStart(ActiveObjective active) {
-        if (!(active.getHolder() instanceof QEvent event)) throw new IllegalArgumentException("use_prop belongs to an event.");
-        Location point = location.get(event.getLocation());
+        QEvent event = active.getHolder() instanceof QEvent holder ? holder : null;
+        QPlayer owner = active.getHolder() instanceof QPlayer holder ? holder : null;
+        if (event == null && owner == null) throw new IllegalArgumentException("use_prop belongs to an event or a quest.");
+        Location point = location.get(event != null ? event.getLocation() : owner.getPlayer().getLocation());
         PlacedScenery placed = scenery == null ? PlacedScenery.of(event, point, block, size) : PlacedScenery.of(event, point, scenery, size);
-        active.state(STATE).placed = placed.labelled(getDisplayText(null).get()).marked(guide).usable().start(active.getRuntimeScope());
+        if (owner != null) placed.onlyFor(owner);
+        active.state(STATE).placed = placed.turned(rotation).animated(animated).labelled(getDisplayText(null).get()).marked(guide).usable().start(active.getRuntimeScope());
+    }
+
+    @Override
+    public void onResume(ActiveObjective active) {
+        onStart(active);
     }
 
     @Override
@@ -91,9 +103,8 @@ public class UsePropObjective extends QBaseObjective<PlayerInteractEntityEvent> 
         State state = active.state(STATE);
         Player player = e.getPlayer();
         if (e.getHand() != EquipmentSlot.HAND || state.placed == null || !state.placed.isUsedBy(e.getRightClicked()) || !conditions(player)) return;
-        if (!(active.getHolder() instanceof QEvent event)) return;
         QPlayer character = plugin.getDatabaseManager().getCurrentPlayer(player);
-        if (!event.acceptsSignalFrom(character)) return;
+        if (active.getHolder() instanceof QEvent event ? !event.acceptsSignalFrom(character) : active.getHolder() != character) return;
         e.setCancelled(true);
         if (holdTime <= 0) {
             checkCompletion(active, this, character, Signal.INTERACTION, null);
@@ -150,7 +161,9 @@ public class UsePropObjective extends QBaseObjective<PlayerInteractEntityEvent> 
         block = Material.matchMaterial(name);
         if (block == null || !block.isBlock() || block.isAir()) throw new IllegalArgumentException(name + " is not a block.");
         size = cfg.getDouble("size", 1);
-        if (size < 0.25 || size > 3) throw new IllegalArgumentException("size must be between 0.25 and 3.");
+        if (size < 0.25 || size > 10) throw new IllegalArgumentException("size must be between 0.25 and 10.");
+        rotation = cfg.contains("rotation") ? cfg.getDouble("rotation", 0) : null;
+        animated = cfg.getBoolean("animated", false);
         holdTime = cfg.getInt("holdTime", 0);
         if (holdTime < 0 || holdTime > 60) throw new IllegalArgumentException("holdTime must be between 0 and 60 seconds.");
         holdTitle = cfg.contains("holdTitle") ? QTranslatable.fromString(cfg.getString("holdTitle")) : null;

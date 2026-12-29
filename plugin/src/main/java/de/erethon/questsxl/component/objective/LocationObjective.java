@@ -9,6 +9,7 @@ import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
 import de.erethon.questsxl.livingworld.ContentGuide;
 import de.erethon.questsxl.livingworld.QEvent;
+import de.erethon.questsxl.player.QPlayer;
 import de.erethon.questsxl.scenery.PlacedScenery;
 import de.erethon.questsxl.scenery.Scenery;
 import org.bukkit.Location;
@@ -40,7 +41,7 @@ public class LocationObjective extends QBaseObjective<PlayerMoveEvent> {
     private int range;
     @QParamDoc(name = "guide", description = "Whether the content guide and the minimap lead players here. Turn this off if finding the place is part of the challenge", def = "true")
     private boolean guide;
-    @QParamDoc(name = "scenery", description = "Shows this at the place, with the objective's text above it. Only in events. The team can build more in the game, see /q scenery", catalog = "qxl.scenery")
+    @QParamDoc(name = "scenery", description = "Shows this at the place, with the objective's text above it. In a quest, only the player sees it. It can be a model or something the team has built in the game, see /q scenery", catalog = "qxl.scenery")
     private Scenery scenery;
 
     public QLocation getLocation() {
@@ -50,8 +51,22 @@ public class LocationObjective extends QBaseObjective<PlayerMoveEvent> {
     @Override
     public void onStart(ActiveObjective active) {
         super.onStart(active);
-        if (scenery == null || !(active.getHolder() instanceof QEvent event)) return;
-        PlacedScenery.of(event, loc.get(event.getLocation()), scenery, 1).labelled(guideName() == null ? null : guideName().get()).marked(guide).start(active.getRuntimeScope());
+        showScenery(active);
+    }
+
+    @Override
+    public void onResume(ActiveObjective active) {
+        super.onResume(active);
+        showScenery(active);
+    }
+
+    private void showScenery(ActiveObjective active) {
+        if (scenery == null) return;
+        PlacedScenery placed;
+        if (active.getHolder() instanceof QEvent event) placed = PlacedScenery.of(event, loc.get(event.getLocation()), scenery, 1);
+        else if (active.getHolder() instanceof QPlayer player) placed = PlacedScenery.of(null, loc.get(player.getPlayer().getLocation()), scenery, 1).onlyFor(player);
+        else return;
+        placed.labelled(guideName() == null ? null : guideName().get()).marked(guide).start(active.getRuntimeScope());
     }
 
     @Override

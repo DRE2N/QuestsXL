@@ -79,6 +79,10 @@ public class QQuest implements Completable, QComponent {
         }
     }
 
+    public Set<QAction> getStartActions() {
+        return startActions;
+    }
+
     public void runStartActions(QPlayer player) {
         for (QAction action : startActions) {
             try (var frame = ExecutionContext.rebind(player, this)) {

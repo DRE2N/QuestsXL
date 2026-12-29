@@ -8,7 +8,7 @@ import org.jetbrains.annotations.NotNull;
 
 import java.util.List;
 
-/** Something that content can put into the world without changing it, built out of displayed blocks. */
+/** Something that content can put into the world without changing it, built out of displayed blocks or a model of Daedalus. */
 public final class Scenery {
 
     /** The bottom middle, the size, and the rotation in degrees around the height and around the width. */
@@ -32,11 +32,13 @@ public final class Scenery {
     }
 
     private final String id;
+    private final boolean model;
     private volatile Shape shape;
 
-    Scenery(@NotNull String id, @NotNull Shape shape) {
+    Scenery(@NotNull String id, @NotNull Shape shape, boolean model) {
         this.id = id;
         this.shape = shape;
+        this.model = model;
     }
 
     /** @throws IllegalArgumentException if there is none with this name */
@@ -57,12 +59,21 @@ public final class Scenery {
         return id;
     }
 
+    /** Whether it is a model of Daedalus and not built of blocks. */
+    public boolean isModel() {
+        return model;
+    }
+
     public double width() {
         return shape.width();
     }
 
     public double height() {
         return shape.height();
+    }
+
+    @NotNull Shape shape() {
+        return shape;
     }
 
     public @NotNull List<Part> parts() {

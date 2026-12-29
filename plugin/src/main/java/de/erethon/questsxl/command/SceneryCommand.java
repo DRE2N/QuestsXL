@@ -47,6 +47,7 @@ public class SceneryCommand extends ECommand {
         if (action.equals("list")) {
             MessageUtil.sendMessage(player, "&7Built by the team: &a" + names(library, true));
             MessageUtil.sendMessage(player, "&7Part of the plugin: &f" + names(library, false));
+            MessageUtil.sendMessage(player, "&7Models: &b" + names(library.all().stream().filter(Scenery::isModel).map(Scenery::id)));
             return;
         }
         if (args.length < 3 || !ACTIONS.contains(action)) {
@@ -83,7 +84,7 @@ public class SceneryCommand extends ECommand {
 
     private void save(Player player, SceneryLibrary library, String id) throws IOException {
         if (!id.matches(SceneryLibrary.ID_PATTERN)) throw new IllegalArgumentException("Names may only contain small letters, digits and underscores.");
-        boolean replaced = library.all().stream().anyMatch(scenery -> scenery.id().equals(id));
+        boolean replaced = library.all().stream().anyMatch(scenery -> scenery.id().equals(id) && !scenery.isModel());
         Scenery saved;
         try {
             Region selection = WorldEdit.getInstance().getSessionManager().get(BukkitAdapter.adapt(player)).getSelection(BukkitAdapter.adapt(player.getWorld()));
@@ -107,17 +108,22 @@ public class SceneryCommand extends ECommand {
     }
 
     private void explain(Player player) {
-        Stream.of("&6Scenery for events and contracts",
+        Stream.of("&6Scenery for quests, events and incidents",
                 "&f1. &7Build it anywhere, at most " + SceneryLibrary.MAXIMUM_SIZE + " blocks wide and high.",
                 "&f2. &7Select it with the WorldEdit wand (&f//wand&7), without the ground below.",
                 "&f3. &f/q scenery save <name> &7takes a copy. Save it again after changes.",
                 "&f4. &f/q scenery show <name> &7shows it as players will see it.",
                 "&f5. &7Pick the name in Hermes, in a step such as “Show scenery” or “Use shown scenery”.",
+                "&7Models work as well, without building anything. &f/prop place <name> &7puts any of it into the world for good.",
                 "&7Also: &f/q scenery list&7, &f/q scenery tp <name>&7, &f/q scenery delete <name>").forEach(line -> MessageUtil.sendMessage(player, line));
     }
 
     private static String names(SceneryLibrary library, boolean built) {
-        String names = library.all().stream().map(Scenery::id).filter(id -> library.isBuilt(id) == built).collect(Collectors.joining(", "));
+        return names(library.all().stream().filter(scenery -> !scenery.isModel()).map(Scenery::id).filter(id -> library.isBuilt(id) == built));
+    }
+
+    private static String names(Stream<String> ids) {
+        String names = ids.collect(Collectors.joining(", "));
         return names.isEmpty() ? "nothing yet" : names;
     }
 

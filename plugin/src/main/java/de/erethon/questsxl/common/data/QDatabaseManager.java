@@ -968,6 +968,17 @@ public class QDatabaseManager extends EDatabaseManager {
             changed = true;
         }
         if (changed) saveQuestStage(activeQuest);
+        for (var action : activeQuest.getQuest().getStartActions()) restoreScenery(player, action);
+        for (var action : stage.getStartActions()) restoreScenery(player, action);
+    }
+
+    private static void restoreScenery(QPlayer player, de.erethon.questsxl.component.action.QAction action) {
+        if (!(action instanceof de.erethon.questsxl.component.action.PlaceSceneryAction scenery)) return;
+        try {
+            scenery.restore(player);
+        } catch (RuntimeException exception) {
+            QuestsXL.get().getLogger().log(java.util.logging.Level.WARNING, "Could not show the scenery of a quest again for " + player.getName(), exception);
+        }
     }
 
     private CompletableFuture<Void> restoreActiveObjective(ObjectiveHolder holder, Completable completable, int stageId, String objectiveId, String objectiveType, int progress, boolean completed, String objectiveData) {

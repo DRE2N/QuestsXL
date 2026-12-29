@@ -176,6 +176,10 @@ public class QStage implements QComponent {
         return goals;
     }
 
+    public Set<QAction> getStartActions() {
+        return startActions;
+    }
+
     public Set<QCondition> getConditions() {
         return conditions;
     }

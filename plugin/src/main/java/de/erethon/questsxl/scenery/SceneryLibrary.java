@@ -36,6 +36,8 @@ public final class SceneryLibrary {
 
     private final File folder;
     private final Map<String, Scenery> all = new TreeMap<>();
+    /** Models of Daedalus that content has asked for, see {@link #get}. */
+    private final Map<String, Scenery> models = new TreeMap<>();
     private final Map<String, Location> built = new TreeMap<>();
 
     public SceneryLibrary(@NotNull File folder) {
@@ -46,7 +48,12 @@ public final class SceneryLibrary {
     public synchronized void reload() {
         all.clear();
         built.clear();
-        for (BuiltInScenery scenery : BuiltInScenery.values()) all.put(scenery.id(), new Scenery(scenery.id(), scenery.shape()));
+        for (BuiltInScenery scenery : BuiltInScenery.values()) all.put(scenery.id(), new Scenery(scenery.id(), scenery.shape(), false));
+        readFolder();
+        share();
+    }
+
+    private void readFolder() {
         File[] files = folder.listFiles((directory, name) -> name.endsWith(".yml"));
         if (files == null) return;
         for (File file : files) {
@@ -64,18 +71,44 @@ public final class SceneryLibrary {
 
     private void put(String id, Scenery.Shape shape) {
         Scenery known = all.get(id);
-        if (known == null) all.put(id, new Scenery(id, shape));
+        if (known == null) all.put(id, new Scenery(id, shape, false));
         else known.change(shape);
     }
 
     public synchronized @NotNull Scenery get(@NotNull String name) {
-        Scenery scenery = all.get(name.trim().toLowerCase(Locale.ROOT));
+        String id = name.trim().toLowerCase(Locale.ROOT);
+        Scenery scenery = all.containsKey(id) ? all.get(id) : model(id);
         if (scenery == null) throw new IllegalArgumentException("There is no scenery called '" + name + "'.");
         return scenery;
     }
 
+    private @Nullable Scenery model(String id) {
+        Scenery.Shape shape = DaedalusLink.isThere() ? DaedalusLink.shape(id) : null;
+        if (shape == null) return null;
+        Scenery scenery = models.computeIfAbsent(id, ignored -> new Scenery(id, shape, true));
+        // The model may have been uploaded again.
+        scenery.change(shape);
+        return scenery;
+    }
+
+    /** What is built of blocks, and then the models. */
     public synchronized @NotNull Collection<Scenery> all() {
-        return List.copyOf(all.values());
+        List<Scenery> result = new ArrayList<>(all.values());
+        if (DaedalusLink.isThere()) for (String id : DaedalusLink.models()) if (!all.containsKey(id)) result.add(get(id));
+        return result;
+    }
+
+    /** Whether something built of blocks has this name. */
+    public synchronized boolean isTaken(@NotNull String id) {
+        return all.containsKey(id);
+    }
+
+    /** Lets the team place it as props. */
+    private void share() {
+        if (!DaedalusLink.isThere()) return;
+        Map<String, Scenery.Shape> shapes = new TreeMap<>();
+        all.forEach((id, scenery) -> shapes.put(id, scenery.shape()));
+        DaedalusLink.share(shapes);
     }
 
     /** Whether the team has built it. */
@@ -94,6 +127,7 @@ public final class SceneryLibrary {
      * @throws IllegalArgumentException if it is empty or too large, with a text for the builder
      */
     public synchronized @NotNull Scenery save(@NotNull String id, @NotNull World world, @NotNull BlockVector from, @NotNull BlockVector to) throws IOException {
+        if (!all.containsKey(id) && model(id) != null) throw new IllegalArgumentException("There is already a model called '" + id + "'. Choose another name.");
         int width = to.getBlockX() - from.getBlockX() + 1, height = to.getBlockY() - from.getBlockY() + 1, depth = to.getBlockZ() - from.getBlockZ() + 1;
         if (Math.max(width, Math.max(height, depth)) > MAXIMUM_SIZE) {
             throw new IllegalArgumentException("The selection is " + width + "×" + height + "×" + depth + " blocks. At most " + MAXIMUM_SIZE + " in every direction are possible.");
@@ -115,6 +149,7 @@ public final class SceneryLibrary {
         saved.save(file(id));
         put(id, new Scenery.Shape(Math.max(width, depth), height, blocks.stream().map(Scenery.Part::read).toList()));
         built.put(id, place);
+        share();
         new SceneryChangedEvent(id, file(id).toPath(), false).callEvent();
         return get(id);
     }
@@ -135,6 +170,7 @@ public final class SceneryLibrary {
         BuiltInScenery original = java.util.Arrays.stream(BuiltInScenery.values()).filter(scenery -> scenery.id().equals(id)).findFirst().orElse(null);
         if (original == null) all.remove(id);
         else put(id, original.shape());
+        share();
         new SceneryChangedEvent(id, file(id).toPath(), true).callEvent();
     }
 

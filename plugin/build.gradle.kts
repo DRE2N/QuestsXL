@@ -25,6 +25,7 @@ dependencies {
     compileOnly("com.github.MilkBowl:VaultAPI:1.7") { isTransitive = false }
     compileOnly("de.erethon.hecate:Hecate:1.3-SNAPSHOT")
     compileOnly("de.erethon.tyche:Tyche:1.0-SNAPSHOT")
+    compileOnly("de.erethon:Daedalus:1.4-SNAPSHOT") { isTransitive = false }
     implementation("com.google.code.gson:gson:2.11.0")
     implementation("de.erethon.rhea:Rhea:0.1.0-SNAPSHOT")
     testRuntimeOnly("de.erethon.hecate:Hecate:1.3-SNAPSHOT") { isTransitive = false }
@@ -191,7 +192,7 @@ tasks {
         name = "QuestsXL"
         authors = listOf("Malfrador", "Fyreum")
         depend = listOf("Hecate")
-        softDepend = listOf("Aergia")
+        softDepend = listOf("Aergia", "Daedalus")
     }
 }
 

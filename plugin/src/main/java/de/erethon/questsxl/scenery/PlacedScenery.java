@@ -23,7 +23,7 @@ import org.joml.Vector3f;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Scenery of an event at a place. It is not saved and comes back when its chunk is loaded again. */
+/** Scenery of an event or quest at a place. It is not saved and comes back when its chunk is loaded again. */
 public final class PlacedScenery {
 
     private static final int CHECK_TICKS = 20;
@@ -34,12 +34,16 @@ public final class PlacedScenery {
     private static final Color MARK = Color.fromRGB(0xF0C878);
     private static final Particle.DustOptions BEAM = new Particle.DustOptions(MARK, 2.2f);
 
-    private final QEvent event;
+    private final @Nullable QEvent event;
     private final Location point;
     private final List<Scenery.Part> parts;
     private final double width;
     private final double height;
     private final double scale;
+    /** The model of Daedalus to show instead of the parts. */
+    private final @Nullable String model;
+    private @Nullable QPlayer viewer;
+    private boolean animated;
     private Component label;
     private boolean marked;
     private boolean usable;
@@ -48,7 +52,7 @@ public final class PlacedScenery {
     private final List<Entity> entities = new ArrayList<>();
     private Interaction area;
 
-    private PlacedScenery(QEvent event, Location point, List<Scenery.Part> parts, double width, double height, double scale) {
+    private PlacedScenery(QEvent event, Location point, List<Scenery.Part> parts, double width, double height, double scale, @Nullable String model) {
         this.event = event;
         this.point = point.toBlockLocation().add(0.5, 0, 0.5);
         this.point.setPitch(0);
@@ -58,14 +62,15 @@ public final class PlacedScenery {
         this.width = width * scale;
         this.height = height * scale;
         this.scale = scale;
+        this.model = model;
     }
 
     public static PlacedScenery of(@Nullable QEvent event, Location point, Scenery scenery, double scale) {
-        return new PlacedScenery(event, point, scenery.parts(), scenery.width(), scenery.height(), scale);
+        return new PlacedScenery(event, point, scenery.parts(), scenery.width(), scenery.height(), scale, scenery.isModel() ? scenery.id() : null);
     }
 
-    public static PlacedScenery of(QEvent event, Location point, Material block, double scale) {
-        return new PlacedScenery(event, point, Scenery.of(block), 1, 1, scale);
+    public static PlacedScenery of(@Nullable QEvent event, Location point, Material block, double scale) {
+        return new PlacedScenery(event, point, Scenery.of(block), 1, 1, scale, null);
     }
 
     /** Shows it for a while without an event. */
@@ -73,6 +78,24 @@ public final class PlacedScenery {
         PlacedScenery preview = of(null, point, scenery, 1);
         preview.show();
         QuestsXL.get().getServer().getScheduler().runTaskLater(QuestsXL.get(), preview::remove, ticks);
+    }
+
+    /** @param rotation in degrees like the view of a player, or null to leave it to the place */
+    public PlacedScenery turned(@Nullable Double rotation) {
+        if (rotation != null) point.setYaw(rotation.floatValue());
+        return this;
+    }
+
+    /** Models play their usual animation, if they have one. */
+    public PlacedScenery animated(boolean animated) {
+        this.animated = animated;
+        return this;
+    }
+
+    /** Nobody else sees or uses it. */
+    public PlacedScenery onlyFor(QPlayer viewer) {
+        this.viewer = viewer;
+        return this;
     }
 
     /** Floats above it. */
@@ -121,7 +144,9 @@ public final class PlacedScenery {
             remove();
             show();
         }
-        if (marked) event.getPlayersInRange().stream().map(QPlayer::getPlayer).forEach(this::showBeam);
+        if (!marked) return;
+        if (viewer != null) showBeam(viewer.getPlayer());
+        else if (event != null) event.getPlayersInRange().stream().map(QPlayer::getPlayer).forEach(this::showBeam);
     }
 
     private void showBeam(Player player) {
@@ -132,15 +157,19 @@ public final class PlacedScenery {
     }
 
     private void show() {
+        if (model != null) {
+            Display display = DaedalusLink.isThere() ? DaedalusLink.show(model, point, scale, animated, viewer == null ? null : viewer.getPlayer()) : null;
+            if (display != null) {
+                mark(display);
+                entities.add(display);
+            }
+        }
         for (Scenery.Part part : parts) entities.add(point.getWorld().spawn(point, BlockDisplay.class, display -> {
             display.setPersistent(false);
             display.setBlock(part.data());
-            display.setTransformation(transformation(part));
+            display.setTransformation(transformation(part, scale));
             display.setViewRange(2);
-            if (!marked) return;
-            display.setGlowing(true);
-            display.setGlowColorOverride(MARK);
-            display.setBrightness(new Display.Brightness(10, 15));
+            mark(display);
         }));
         if (label != null) {
             Location above = point.clone().add(0, height + 0.5, 0);
@@ -167,9 +196,21 @@ public final class PlacedScenery {
             });
             entities.add(area);
         }
+        if (viewer == null) return;
+        for (Entity entity : entities) {
+            entity.setVisibleByDefault(false);
+            viewer.getPlayer().showEntity(QuestsXL.get(), entity);
+        }
     }
 
-    private Transformation transformation(Scenery.Part part) {
+    private void mark(Display display) {
+        if (!marked) return;
+        display.setGlowing(true);
+        display.setGlowColorOverride(MARK);
+        display.setBrightness(new Display.Brightness(10, 15));
+    }
+
+    static Transformation transformation(Scenery.Part part, double scale) {
         Quaternionf rotation = new Quaternionf().rotateY((float) Math.toRadians(part.turn())).rotateX((float) Math.toRadians(part.tilt()));
         Vector3f size = new Vector3f((float) (part.width() * scale), (float) (part.height() * scale), (float) (part.depth() * scale));
         Vector3f corner = rotation.transform(new Vector3f(-size.x / 2, 0, -size.z / 2))
@@ -178,14 +219,14 @@ public final class PlacedScenery {
     }
 
     private void end() {
-        if (!lingering || !QuestsXL.get().isEnabled()) {
+        if (!lingering || !QuestsXL.get().isEnabled() || viewer != null && viewer.isClosed()) {
             remove();
             return;
         }
         QuestsXL.get().getServer().getScheduler().runTaskLater(QuestsXL.get(), this::remove, LINGER_TICKS);
     }
 
-    private void remove() {
+    void remove() {
         entities.forEach(Entity::remove);
         entities.clear();
         area = null;

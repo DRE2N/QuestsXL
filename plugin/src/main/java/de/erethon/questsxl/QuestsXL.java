@@ -230,7 +230,7 @@ public final class QuestsXL extends EPlugin {
         }
         sceneryLibrary = new SceneryLibrary(SCENERY);
         AuthoringAssets.register("qxl.scenery", () -> sceneryLibrary.all().stream()
-                .map(scenery -> new AuthoringAssets.Option(scenery.id(), Character.toUpperCase(scenery.id().charAt(0)) + scenery.id().substring(1).replace('_', ' '))).toList());
+                .map(scenery -> new AuthoringAssets.Option(scenery.id(), Character.toUpperCase(scenery.id().charAt(0)) + scenery.id().substring(1).replace('_', ' ') + (scenery.isModel() ? " (model)" : ""))).toList());
         namedLocationRegistry = new NamedLocationRegistry(LOCATIONS, getLogger()::warning,
                 (locationId, deleted) -> getServer().getPluginManager().callEvent(
                         new NamedLocationChangedEvent(locationId, deleted, !Bukkit.isPrimaryThread())));

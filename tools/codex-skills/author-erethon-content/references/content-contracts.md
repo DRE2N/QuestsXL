@@ -59,7 +59,7 @@ Named locations are stored in `server/plugins/QuestsXL/locations.yml` and expose
 - Let `complete_event` objectives pick events with `select: world_events`, `fixed_events` or `incidents`, plus `exclude` for exceptions, instead of listing IDs that go stale.
 - For the story of a broken road, fill in a pattern: `pattern: restore_route`, `version: <number>`, `values`, and `overrides` for exceptions. The parameters are in `incidentPatterns.yml`. Never change a version that is in use, add the next number.
 - Use `incidentSite` for recipe location slots. Populate tags using existing named locations.
-- Everything a goal mentions has to be visible. Give `use_prop` and `location` a `scenery`, show camps, posts and meeting points with `place_scenery` in `onStart`, and leave repaired things behind with `place_scenery` in `onComplete`. Builders add scenery in the game: build it, select it with WorldEdit, `/q scenery save <name>`; `/q scenery` explains the steps.
+- Everything a goal mentions has to be visible. Give `use_prop` and `location` a `scenery`, show camps, posts and meeting points with `place_scenery` in `onStart`, and leave repaired things behind with `place_scenery` in `onComplete`. Builders add scenery in the game: build it, select it with WorldEdit, `/q scenery save <name>`; `/q scenery` explains the steps. Every Daedalus model works as `scenery` too, by its file name in lower case. `rotation` turns it and `animated: true` plays its animation. In quests, only the player sees the scenery, until the stage is over.
 - Mark a stage `validateSpawnBudget: true` when its required kills are supplied by direct, fixed `spawn_mob` actions in that stage's `onStart`.
 - Keep generated `event-chain-state.yml` and `event-runs.tsv` out of authoring bundles.
 
