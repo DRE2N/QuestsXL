@@ -22,7 +22,6 @@ final class DialoguePanel implements DialogueView {
     private static final int REFRESH_TICKS = 25;
     private static final int OPEN_TICKS = 6;
     private static final int LINE_PAUSE = 3;
-    private static final int ANSWER_PAUSE = 2;
     private static final double GAP = 10;
     private static final long PAST = Long.MIN_VALUE / 2;
 
@@ -46,7 +45,6 @@ final class DialoguePanel implements DialogueView {
     private long started;
     /** Same as the start, but stays if the player skips the letters. */
     private long turned;
-    private long asked = PAST;
     private long marked = PAST;
     private long sent;
     private boolean hidden;
@@ -67,16 +65,24 @@ final class DialoguePanel implements DialogueView {
         play(TURN, 0.5f, 0.8f);
     }
 
+    /** What an answer means is smaller than the answer, and its font has no bold. */
+    private static final int HINT_SIZE = 8;
+
     /** Reads the fonts once, which takes a moment. */
     private static final class Fonts {
-        private static final RheaText TEXT = read("AlegreyaSans-Medium.ttf"), BOLD = read("AlegreyaSans-Bold.ttf");
+        private static final RheaText TEXT = read("AlegreyaSans-Medium.ttf", 11), BOLD = read("AlegreyaSans-Bold.ttf", 11);
+        private static final RheaText HINT = read("AlegreyaSans-Medium.ttf", HINT_SIZE);
 
-        private static RheaText read(String name) {
-            return new RheaText(DialoguePanel.class.getResourceAsStream("/dialogue/" + name), 11, 4);
+        private static RheaText read(String name, int size) {
+            return new RheaText(DialoguePanel.class.getResourceAsStream("/dialogue/" + name), size, 4);
         }
 
         private static double width(String text, boolean bold) {
             return (bold ? BOLD : TEXT).width(text, false);
+        }
+
+        private static double hintWidth(String text, boolean bold) {
+            return HINT.width(text, false);
         }
     }
 
@@ -117,8 +123,8 @@ final class DialoguePanel implements DialogueView {
         if (answer.hint() == null) return new PanelAnswer(text, null, false);
         String words = PlainTextComponentSerializer.plainText().serialize(answer.hint());
         // A hint has one row
-        while (Fonts.width(words, false) > width) words = words.substring(0, words.length() - 2).stripTrailing() + "…";
-        Row hint = DialogueLayout.plain(words, Ink.QUIET, false, Fonts::width);
+        while (Fonts.hintWidth(words, false) > width) words = words.substring(0, words.length() - 2).stripTrailing() + "…";
+        Row hint = DialogueLayout.plain(words, Ink.QUIET, false, Fonts::hintWidth);
         return new PanelAnswer(text, hint, text.getLast().width() + GAP + hint.width() > width);
     }
 
@@ -182,10 +188,6 @@ final class DialoguePanel implements DialogueView {
             marked = now();
             play(SELECT, 0.35f, 1.5f);
         }
-        if (!asking) {
-            asked = now();
-            marked = asked + 4;
-        }
         asking = true;
         this.selected = selected;
         draw();
@@ -204,7 +206,7 @@ final class DialoguePanel implements DialogueView {
         // The NPC can leave in the middle of a line
         this.timed = timed;
         if (!asking && page < pages.size() - 1 && now() >= Math.max(ends(), turned + reading())) turnTo(page + 1);
-        if (now() - sent >= REFRESH_TICKS) draw();
+        if (now() - sent >= REFRESH_TICKS || sent < opened + OPEN_TICKS && now() >= opened + OPEN_TICKS) draw();
     }
 
     @Override
@@ -218,12 +220,14 @@ final class DialoguePanel implements DialogueView {
         DialogueLayout layout = new DialogueLayout(rows, sent, opened);
         int right = DialogueLayout.WIDTH - DialogueLayout.MARGIN;
         Row name = DialogueLayout.plain(sender, Ink.GOLD, true, Fonts::width);
-        layout.text(Part.NAME, 0, DialogueLayout.MARGIN, name, opened + 3, null);
-        String help = help();
+        // The panel is painted from left to right first
+        boolean painted = sent >= opened + OPEN_TICKS;
+        if (painted) layout.text(Part.NAME, 0, DialogueLayout.MARGIN, name, null);
+        String help = painted ? help() : "";
         if (!help.isEmpty()) {
-            Row keys = DialogueLayout.plain(help, Ink.QUIET, false, Fonts::width);
+            Row keys = DialogueLayout.plain(help, Ink.QUIET, false, Fonts::hintWidth);
             double x = right - keys.width();
-            if (x > DialogueLayout.MARGIN + name.width() + GAP) layout.text(Part.NAME, 0, x, keys, opened + OPEN_TICKS, null);
+            if (x > DialogueLayout.MARGIN + name.width() + GAP) layout.text(Part.NAME_HINT, 0, x, keys, null);
         }
         long appears = started;
         List<Row> text = pages.get(page);
@@ -240,7 +244,6 @@ final class DialoguePanel implements DialogueView {
         for (int index = 0; index < answers.size(); index++) {
             PanelAnswer answer = answers.get(index);
             boolean chosen = index == selected;
-            long appears = asked + (long) index * ANSWER_PAUSE;
             if (chosen) {
                 for (int marking = 0; marking < answer.height(); marking++) {
                     if (row + marking > 0 && row + marking < rows) layout.mark(row + marking, marked);
@@ -250,13 +253,15 @@ final class DialoguePanel implements DialogueView {
                 if (row < 1 || row >= rows) continue;
                 if (part == 0) {
                     Row number = DialogueLayout.plain(String.valueOf(index + 1), Ink.GOLD, true, Fonts::width);
-                    layout.text(Part.TEXT, row, DialogueLayout.MARGIN, number, appears, chosen ? Ink.GOLD : Ink.QUIET);
+                    layout.text(Part.TEXT, row, DialogueLayout.MARGIN, number, chosen ? Ink.GOLD : Ink.QUIET);
                 }
                 if (part < answer.rows().size()) {
-                    layout.text(Part.TEXT, row, DialogueLayout.MARGIN + DialogueLayout.ANSWER_INDENT, answer.rows().get(part), appears, chosen ? Ink.BRIGHT : Ink.QUIET);
+                    layout.text(Part.TEXT, row, DialogueLayout.MARGIN + DialogueLayout.ANSWER_INDENT, answer.rows().get(part), chosen ? Ink.BRIGHT : Ink.QUIET);
                 }
                 if (answer.hint() != null && part == answer.height() - 1) {
-                    layout.text(Part.TEXT, row, right - answer.hint().width(), answer.hint(), appears, chosen ? Ink.GOLD : Ink.QUIET);
+                    // In a row of its own it belongs below the answer
+                    double x = answer.hintBelow() ? DialogueLayout.MARGIN + DialogueLayout.ANSWER_INDENT : right - answer.hint().width();
+                    layout.text(Part.HINT, row, x, answer.hint(), chosen ? Ink.GOLD : Ink.QUIET);
                 }
             }
         }

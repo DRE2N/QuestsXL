@@ -21,6 +21,8 @@ WIDTH, PIECES, ROW = 360, 5, 12
 MIN_ROWS, MAX_ROWS, MARKED_ROWS = 3, 12, 8
 PADDING = 22  # above, below and between the rows together
 LIFTS = {"text": 0, "line": 3, "name": 7}  # answers, what is said and the name have a gap between them
+HINTS = {"hint": 0, "name_hint": 7}  # smaller
+HINT_SIZE = 8  # same as in DialoguePanel
 BASE = 65     # baseline of the action bar above the bottom of the screen
 LOWEST = 10   # baseline of the lowest row above the bottom of the screen
 MARK_WIDTH, MARK_HEIGHT, MARK_BOX = 350, 13, 48
@@ -94,6 +96,10 @@ for row in range(MARKED_ROWS):
     # The strip starts 10 pixels above the baseline of its row
     write(f"mark{row}", [{"type": "bitmap", "file": "questsxl:font/dialogue/mark.png", "height": MARK_BOX,
                           "ascent": LOWEST + row * ROW + 10 - BASE, "chars": ["".join(chr(0xE7E0 + i) for i in range(PIECES))]}])
+for part, lift in HINTS.items():
+    for row in range(MAX_ROWS):
+        write(f"{part}{row}", [{"type": "ttf", "file": "questsxl:dialogue_medium.ttf", "size": HINT_SIZE, "oversample": 4,
+                                "shift": [0, BASE - LOWEST - row * ROW - lift]}])
 for weight, file in ("", "Medium"), ("_bold", "Bold"):
     shutil.copyfile(f"src/main/rhea/assets/AlegreyaSans-{file}.ttf", ASSETS / f"font/dialogue_{file.lower()}.ttf")
     for part, lift in LIFTS.items():

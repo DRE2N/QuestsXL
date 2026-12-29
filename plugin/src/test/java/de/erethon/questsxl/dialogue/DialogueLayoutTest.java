@@ -41,7 +41,7 @@ class DialogueLayoutTest {
         layout.mark(5, 4995);
         Row row = DialogueLayout.wrap(Component.text("Ein Bier, bitte."), 300, METRICS).getFirst();
         layout.text(DialogueLayout.Part.TEXT, 5, 28, row, 5000, null);
-        layout.text(DialogueLayout.Part.TEXT, 5, 346 - row.width(), row, 5000, Ink.GOLD);
+        layout.text(DialogueLayout.Part.TEXT, 5, 346 - row.width(), row, Ink.GOLD);
         double width = 0;
         for (Component part : layout.build().children()) {
             String content = ((TextComponent) part).content();

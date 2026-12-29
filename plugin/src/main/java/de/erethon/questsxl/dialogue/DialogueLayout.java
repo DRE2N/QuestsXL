@@ -39,7 +39,7 @@ final class DialogueLayout {
     }
 
     /** Which gap a row has below it. Same names as the fonts. */
-    enum Part { NAME, LINE, TEXT }
+    enum Part { NAME, NAME_HINT, LINE, TEXT, HINT }
 
     /** Text without a change of ink or weight. */
     record Run(@NotNull String text, @NotNull Ink ink, boolean bold) {
@@ -100,6 +100,11 @@ final class DialogueLayout {
             add(Component.text(String.valueOf((char) (first + piece))).font(font).color(code(Ink.ART, since)));
             move(-(x + (piece + 1) * width + 1));
         }
+    }
+
+    /** Text that is there at once. */
+    void text(@NotNull Part part, int row, double x, @NotNull Row text, @Nullable Ink override) {
+        text(part, row, x, text, now - LONG_AGO, override);
     }
 
     /** @param appears the tick at which the text starts to appear at its left end */
