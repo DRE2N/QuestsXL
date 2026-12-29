@@ -34,6 +34,8 @@ final class InstancePhysicalWorld {
 
     static void clear(InstanceTemplate template) {
         requireMainThread();
+        // These blocks have no snapshot, clearing them would destroy the shared world
+        if (template.isEntitiesOnly()) return;
         ServerLevel level = level(template);
         if (level == null) {
             return;
@@ -49,6 +51,7 @@ final class InstancePhysicalWorld {
 
     static void restore(InstanceTemplate template, Collection<InstanceTemplate> remainingTemplates) {
         requireMainThread();
+        if (template.isEntitiesOnly()) return;
         ServerLevel level = level(template);
         if (level == null) {
             return;
