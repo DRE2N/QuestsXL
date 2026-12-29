@@ -35,6 +35,7 @@ export function FactionsGearWorkspace({ selectedPath, yaml, assets, disabled, on
     onYamlChange(doc.toString());
   };
   const baseline = Number(data.baselineItemLevel ?? 30);
+  const lends = LOANS.some(([weight]) => loan(data, weight).length > 0);
   const lift = data.liftLowerGear !== false;
   const effect = (level: number) => {
     if (data.enabled === false) return 'unchanged';
@@ -81,9 +82,10 @@ export function FactionsGearWorkspace({ selectedPath, yaml, assets, disabled, on
                 </Paper>
                 <Paper p="md" withBorder className="slotBox">
                   <Stack gap="sm">
-                    <Text fw={700}>Armor on loan</Text>
-                    <Text size="sm" c="dimmed">Players without armor in a slot get the stats of these pieces in war zones. They do not get the item.</Text>
-                    {LOANS.map(([weight, label]) => <div key={weight}>
+                    <Switch label="Armor on loan" description="Players without armor in a slot get the stats of these pieces in war zones. They do not get the item."
+                      checked={lends} disabled={disabled}
+                      onChange={(event) => setIn('loan', event.currentTarget.checked ? { light: usualLoan('light'), heavy: usualLoan('heavy') } : { light: [], heavy: [] })} />
+                    {lends && LOANS.map(([weight, label]) => <div key={weight}>
                       <Text size="sm" fw={600}>{label}</Text>
                       <SimpleGrid cols={{ base: 1, md: 4 }}>
                         {PIECES.map((piece, index) => <AssetSelect key={piece} label={piece} choices={items} value={loan(data, weight)[index]} disabled={disabled}
@@ -129,9 +131,12 @@ function validate(data: Data): string[] {
   return hints;
 }
 
-/** Older files have none, then the server lends these. */
+/** What the switch starts with. */
+function usualLoan(weight: string): string[] {
+  return PIECES.map((piece) => `erethon:${weight === 'light' ? 'hardened' : 'steel'}_${piece.toLowerCase()}`);
+}
+
 function loan(data: Data, weight: string): string[] {
-  if (data.loan === undefined) return PIECES.map((piece) => `erethon:${weight === 'light' ? 'hardened' : 'steel'}_${piece.toLowerCase()}`);
   return Array.isArray(data.loan?.[weight]) ? data.loan[weight].map(String) : [];
 }
 
