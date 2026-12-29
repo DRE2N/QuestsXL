@@ -144,11 +144,11 @@ const BROODMOTHER = 'de.erethon.aether.creature.boss.BroodmotherBoss';
 
 // The same numbers as in BroodSettings of Aether
 const BROOD_FIELDS = [
-  { path: 'brood.clutchSeconds', label: 'New eggs every (seconds)', fallback: 25, min: 5, max: 300, step: 1, whole: false, description: 'She waits longer while all three places for eggs are taken.' },
+  { path: 'brood.clutchSeconds', label: 'New egg every (seconds)', fallback: 7, min: 2, max: 300, step: 1, whole: false, description: 'Two at once from half of her health on. Up to twelve eggs lie in the nest.' },
   { path: 'brood.ripenSeconds', label: 'Eggs hatch after (seconds)', fallback: 14, min: 3, max: 120, step: 1, whole: false, description: 'Players hear knocking for the last four seconds.' },
-  { path: 'brood.eggHealthPercent', label: 'Health of an egg (%)', fallback: 0.6, min: 0.01, max: 20, step: 0.1, whole: false, description: 'Share of the health of the Broodmother.' },
+  { path: 'brood.eggHealthPercent', label: 'Health of an egg (%)', fallback: 1, min: 0.01, max: 20, step: 0.1, whole: false, description: 'Share of the health of the Broodmother.' },
   { path: 'brood.hatchlings', label: 'Spiderlings in an egg', fallback: 3, min: 1, max: 6, step: 1, whole: true, description: 'How many come out of each egg.' },
-  { path: 'brood.hatchlingHealthPercent', label: 'Health of a spiderling (%)', fallback: 0.25, min: 0.01, max: 20, step: 0.05, whole: false, description: 'Share of the health of the Broodmother.' },
+  { path: 'brood.hatchlingHealthPercent', label: 'Health of a spiderling (%)', fallback: 0.4, min: 0.01, max: 20, step: 0.05, whole: false, description: 'Share of the health of the Broodmother.' },
   { path: 'brood.atMost', label: 'Spiderlings at once', fallback: 9, min: 1, max: 20, step: 1, whole: true, description: 'Eggs that would exceed it wait.' },
   { path: 'poison.seconds', label: 'Poison lasts (seconds)', fallback: 6, min: 1, max: 30, step: 1, whole: false, description: 'Each stack takes 1 % of the full health per second. There are at most five.' },
   { path: 'web.seconds', label: 'Web in the face lasts (seconds)', fallback: 5, min: 1, max: 20, step: 1, whole: false, description: 'It slows down as well. A dodge tears it off.' }
