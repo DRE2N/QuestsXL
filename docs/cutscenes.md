@@ -92,7 +92,7 @@ saved recovery marker after an unexpected shutdown.
 Every cutscene fades to black before it starts, waits behind the black screen
 until the client has received the chunks the camera looks at, fades in and only then starts to move. The end
 does the same on the way back, and `runAfter` actions run once the screen is
-clear. The wait is at most ten seconds at the start and three at the end. The
+clear. Start and end take at most three seconds each, longer only if the client does not see the camera yet. The
 fade is a title, so a title sent at the same moment replaces it. Players without
 the resource pack see no fade, but the flight still waits for the chunks.
 

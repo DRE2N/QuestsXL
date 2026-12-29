@@ -44,8 +44,10 @@ final class CutscenePlayback {
     private int tick;
     private boolean closed;
     private QCutscene.Subtitle displayedSubtitle;
-    /** Longest wait for the chunks in sight before the camera moves anyway. */
-    private static final int MAX_PRELOAD_TICKS = 200;
+    /** Longest wait for the chunks in sight before the camera moves anyway. With the fade it is three seconds. */
+    private static final int MAX_PRELOAD_TICKS = 60 - CutsceneFade.FADE_TICKS;
+    /** Without its camera there is no cutscene, so this can take longer. */
+    private static final int MAX_TRACKING_TICKS = 200;
     /** Plugin chunk tickets are not counted, so playbacks that share a chunk count their claims here. */
     private static final Map<ChunkClaim, Integer> CHUNK_CLAIMS = new HashMap<>();
     /** Chunks stay claimed for this long after the return, until the player themself keeps them loaded again. */
@@ -172,7 +174,7 @@ final class CutscenePlayback {
             boolean tracked = player.isChunkSent(camera.getChunk()) && camera.getTrackedBy().contains(player);
             trackingTicks = tracked ? trackingTicks + 1 : 0;
             if (trackingTicks < 3) {
-                if (preloadTicks < MAX_PRELOAD_TICKS) return;
+                if (preloadTicks < MAX_TRACKING_TICKS) return;
                 if (!tracked) {
                     QuestsXL.get().getLogger().warning("Camera never tracked for " + scene.getId());
                     close(false);
