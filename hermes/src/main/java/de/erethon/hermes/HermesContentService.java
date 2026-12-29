@@ -922,6 +922,7 @@ public class HermesContentService {
 
     /** What names a file, in the content of every plugin. */
     List<ContentUses.Use> usesOf(HermesContentType type, String itemPath, String yaml) throws IOException {
+        if (type == HermesContentType.DAEDALUS_MODELS) return ContentUses.of(ContentUses.model(itemPath), uses.files());
         return ContentUses.isChecked(type) ? ContentUses.of(ContentUses.read(type, displayPath(type, itemPath), yaml), uses.files()) : List.of();
     }
 

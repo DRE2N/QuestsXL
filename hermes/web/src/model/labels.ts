@@ -102,7 +102,7 @@ const PARAM_LABELS: Record<string, string> = {
   scopeProgress: 'Who the progress steps run for', scopeComplete: 'Who the completion steps run for', scopeSuccess: 'Who the success steps run for',
   scopeFail: 'Who the failure steps run for', scopeConditionFail: 'Who the steps for unmet conditions run for',
   holdTime: 'Hold for (seconds)', holdTitle: 'Text while holding', homeRange: 'Distance mobs keep to their spawn', randomxz: 'Spread sideways', randomy: 'Spread up and down',
-  scale: 'Grow with the number of players', x: 'X', y: 'Y', z: 'Z', id: 'ID', guide: 'Show the way there',
+  scale: 'Grow with the number of players', x: 'X', y: 'Y', z: 'Z', id: 'ID', guide: 'Show the way there', rotation: 'Rotation (degrees)', animated: 'Play the animation of the model',
   startLocation: 'Location', range: 'Range', canActivateRange: 'Start range', displayName: 'Name', giveAllRewards: 'Give all reached reward tiers',
   autoStart: 'Starts by itself', autoNext: 'Continue by itself', npcId: 'NPC', canStartFromNPC: 'Starts when talking to the NPC', participationProfile: 'Participation rules',
   timeoutSeconds: 'Time limit', startMessage: 'Message at the start', completeMessage: 'Message at the end', description: 'Description',

@@ -3,7 +3,11 @@ import { Alert, Box, Button, Code, CopyButton, Group, Paper, Select, Stack, Tabl
 import { IconDownload, IconTrash, IconUpload } from '@tabler/icons-react';
 import { api, apiRaw } from '../../api/client';
 import type { ContentItem, DaedalusModelItem } from '../../api/types';
+import type { Use } from '../../model/authoring';
+import { useAnswer } from '../authoring/draft';
+import { UseList } from '../authoring/UsedBy';
 import type { CheckMessage } from '../checks/CheckMessageCard';
+import { ModelViewer } from './ModelViewer';
 
 const STILL = 'Stands still';
 
@@ -18,7 +22,9 @@ export function DaedalusModelsWorkspace({ selectedPath, selectedItem, disabled, 
   const fileInput = useRef<HTMLInputElement | null>(null);
   const [animation, setAnimation] = useState(STILL);
   const model = selectedItem as DaedalusModelItem | undefined;
-  useEffect(() => setAnimation(STILL), [selectedPath]);
+  const [animations, setAnimations] = useState<string[]>([]);
+  const uses = useAnswer<Use[]>('uses', selectedPath ? { type: 'daedalusModels', path: selectedPath, yaml: '' } : null, selectedPath);
+  useEffect(() => { setAnimation(STILL); setAnimations([]); }, [selectedPath]);
 
   const download = async () => {
     const response = await apiRaw(`/api/files/daedalusModels/download?path=${encodeURIComponent(selectedPath)}`);
@@ -51,7 +57,8 @@ export function DaedalusModelsWorkspace({ selectedPath, selectedItem, disabled, 
     onChecks(result.errors?.length ? result.errors : [{ title: 'Validation passed', message: 'The model looks fine.', location: selectedPath }]);
   };
   const remove = async () => {
-    if (!confirm(`Delete ${selectedPath}? Mobs and props that use it lose their look. Hermes keeps a backup.`)) return;
+    const users = uses.result?.length ? ` It is used by ${uses.result.map(({ id }) => id).join(', ')}.` : '';
+    if (!confirm(`Delete ${selectedPath}?${users} Mobs, scenery and props that use it lose their look. Hermes keeps a backup.`)) return;
     const result = await api<{ success: boolean; errors?: CheckMessage[] }>('/api/files/daedalusModels/delete', {
       method: 'POST',
       body: JSON.stringify({ path: selectedPath })
@@ -64,12 +71,12 @@ export function DaedalusModelsWorkspace({ selectedPath, selectedItem, disabled, 
   if (!selectedPath) {
     return <Box p="lg">
       <Title order={2}>Models</Title>
-      <Text c="dimmed" size="sm">Upload .bbmodel files from Blockbench with the button on the left. They can be used for mobs and as props.</Text>
+      <Text c="dimmed" size="sm">Upload .bbmodel files from Blockbench with the button on the left. They can be used for mobs, as props, and as scenery in events, quests and incidents.</Text>
     </Box>;
   }
 
-  const animations = model?.propAnimations ?? [];
-  const command = `/prop place ${model?.propId}${animation === STILL ? '' : ` ${animation}`}`;
+  const animated = animation !== STILL && !!model?.propAnimations?.includes(animation);
+  const command = `/prop place ${model?.propId}${animated ? ` ${animation}` : ''}`;
   return (
     <Box p="lg">
       <Group justify="space-between" mb="md">
@@ -88,16 +95,26 @@ export function DaedalusModelsWorkspace({ selectedPath, selectedItem, disabled, 
         {model?.propProblems?.map((problem) => <Alert key={problem} color="yellow" variant="light">{problem}</Alert>)}
 
         <Paper p="md" withBorder>
+          {animations.length > 0 && <Select label="Animation" w={320} data={[STILL, ...new Set(animations)]} value={animation} allowDeselect={false} onChange={(value) => setAnimation(value ?? STILL)} />}
+          <ModelViewer path={selectedPath} version={model?.updatedAt} animation={animation} onLoaded={setAnimations} />
+        </Paper>
+
+        <Paper p="md" withBorder>
           <Text fw={700}>Place as a prop</Text>
           {model?.propId ? <Stack gap="sm" mt="xs">
             <Text size="sm" c="dimmed">Enter this in the game, look where the prop should go and click. F switches to moving, rotating and scaling it.</Text>
-            {animations.length > 0 && <Select label="Animation" description="An animated prop costs more performance, so only use it where it matters." w={320}
-              data={[STILL, ...animations]} value={animation} allowDeselect={false} onChange={(value) => setAnimation(value ?? STILL)} />}
             <Group gap="xs">
               <Code fz="sm" p="xs">{command}</Code>
               <CopyButton value={command}>{({ copied, copy }) => <Button size="xs" variant="light" onClick={copy}>{copied ? 'Copied' : 'Copy'}</Button>}</CopyButton>
             </Group>
+            {animated && <Text size="xs" c="dimmed">An animated prop costs more performance, so only use it where it matters.</Text>}
+            <Text size="sm" c="dimmed">In events, quests and incidents, pick {model.propId} as scenery.</Text>
           </Stack> : <Text size="sm" c="dimmed" mt="xs">The server could not load this model, or it has no cubes with a texture.</Text>}
+        </Paper>
+
+        <Paper p="md" withBorder>
+          <Text fw={700} mb="xs">Used by</Text>
+          {uses.result ? <UseList uses={uses.result} /> : <Text size="sm" c={uses.error ? 'red' : 'dimmed'}>{uses.error ?? 'Looking…'}</Text>}
         </Paper>
 
         <Paper p="md" withBorder>

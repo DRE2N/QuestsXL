@@ -49,7 +49,7 @@ final class ContentUses {
             Map.entry("dialogue", HermesContentType.DIALOGUES), Map.entry("dialogues", HermesContentType.DIALOGUES), Map.entry("shop", HermesContentType.HEPHAESTUS_SHOPS),
             Map.entry("spell", HermesContentType.SPELLBOOK_SPELLS), Map.entry("spells", HermesContentType.SPELLBOOK_SPELLS), Map.entry("skills", HermesContentType.SPELLBOOK_SPELLS),
             Map.entry("trait", HermesContentType.SPELLBOOK_TRAITS), Map.entry("traits", HermesContentType.SPELLBOOK_TRAITS), Map.entry("effect", HermesContentType.SPELLBOOK_EFFECTS),
-            Map.entry("scenery", HermesContentType.SCENERY), Map.entry("animation", HermesContentType.ANIMATIONS), Map.entry("dungeon", HermesContentType.ARIADNE_DUNGEONS),
+            Map.entry("scenery", HermesContentType.SCENERY), Map.entry("modelid", HermesContentType.DAEDALUS_MODELS), Map.entry("animation", HermesContentType.ANIMATIONS), Map.entry("dungeon", HermesContentType.ARIADNE_DUNGEONS),
             Map.entry("resident", HermesContentType.FACTIONS_HOME), Map.entry("pattern", HermesContentType.INCIDENT_PATTERNS));
     /** Sections of single files whose keys are ids that others name. */
     private static final Map<HermesContentType, String> SECTIONS = Map.of(HermesContentType.INCIDENTS, "recipes", HermesContentType.INCIDENT_PATTERNS, "patterns", HermesContentType.FACTIONS_HOME, "residents");
@@ -64,6 +64,11 @@ final class ContentUses {
 
     static boolean isChecked(HermesContentType type) {
         return !SKIPPED.contains(type);
+    }
+
+    /** A model as what the content names, which is not a YAML file. */
+    static File model(String path) {
+        return new File(HermesContentType.DAEDALUS_MODELS, path, HermesModelFileService.modelId(path), "", List.of(), Set.of(), List.of());
     }
 
     /** @return every file on the server */
@@ -155,6 +160,8 @@ final class ContentUses {
         if (file.defines().stream().anyMatch(reference.id()::equalsIgnoreCase)) {
             return file.type() == reference.type() || file.type() == HermesContentType.INCIDENTS && reference.type() == HermesContentType.EVENTS;
         }
+        // Models are scenery as well.
+        if (file.type() == HermesContentType.DAEDALUS_MODELS && reference.type() == HermesContentType.SCENERY) return file.id().equalsIgnoreCase(reference.id());
         return file.type() == reference.type() && !SECTIONS.containsKey(file.type()) && file.id().equalsIgnoreCase(reference.id());
     }
 

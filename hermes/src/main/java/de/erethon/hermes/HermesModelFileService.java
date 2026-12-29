@@ -1,5 +1,6 @@
 package de.erethon.hermes;
 
+import de.erethon.questsxl.QuestsXL;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -96,6 +97,7 @@ public class HermesModelFileService {
                 List<Map<String, Object>> errors = new ArrayList<>(warnings);
                 errors.addAll((List<Map<String, Object>>) validation.get("errors"));
                 errors.addAll(propProblems(displayPath(itemPath)));
+                errors.addAll(sceneryProblems(displayPath(itemPath)));
                 errors.addAll(plugin.getGitExportService().markDirty(HermesContentType.DAEDALUS_MODELS, displayPath(itemPath), target, false));
                 future.complete(Map.of("success", warnings.isEmpty(), "valid", true, "errors", errors, "path", displayPath(itemPath)));
             } catch (Throwable e) {
@@ -121,6 +123,7 @@ public class HermesModelFileService {
                 List<Map<String, Object>> warnings = reloadDaedalus();
                 List<Map<String, Object>> errors = new ArrayList<>(warnings);
                 errors.addAll(plugin.getGitExportService().markDirty(HermesContentType.DAEDALUS_MODELS, displayPath(itemPath), source, true));
+                errors.addAll(sceneryProblems(displayPath(nextPath)));
                 errors.addAll(plugin.getGitExportService().markDirty(HermesContentType.DAEDALUS_MODELS, displayPath(nextPath), target, false));
                 future.complete(Map.of("success", warnings.isEmpty(), "errors", errors, "path", displayPath(nextPath), "oldPath", displayPath(itemPath)));
             } catch (Throwable e) {
@@ -219,6 +222,14 @@ public class HermesModelFileService {
     private static List<Map<String, Object>> propProblems(String path) {
         PropModel prop = PropModel.get(modelId(path));
         return prop == null ? List.of() : prop.problems().stream().map(problem -> warning("Problem in the model", problem, path)).toList();
+    }
+
+    /** Models and what the team builds of blocks are picked from the same list. */
+    private static List<Map<String, Object>> sceneryProblems(String path) {
+        String id = modelId(path);
+        return QuestsXL.get().getSceneryLibrary().isTaken(id)
+                ? List.of(warning("Name is also scenery", "There is scenery called " + id + ", which events, quests and /prop show instead of this model. Give the model another file name if it should be used there.", path))
+                : List.of();
     }
 
     /** The game knows models by their file name only, so a second one in another folder would take the place of the first. */
@@ -340,7 +351,7 @@ public class HermesModelFileService {
     }
 
     /** The name of the model in the game. */
-    private static String modelId(String path) {
+    static String modelId(String path) {
         return StringToResourcePackFilename.convert(idFromPath(path));
     }
 
