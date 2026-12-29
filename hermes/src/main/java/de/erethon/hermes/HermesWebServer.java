@@ -493,6 +493,7 @@ public class HermesWebServer {
         }
         requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.VIEWER, user -> plugin.getInsights()
                 .read(name, Insights.Filter.read(query(exchange)))
+                .thenApply(json -> forRole(name, json, user, query(exchange).getOrDefault("name", "")))
                 // The database may take a while, so it must not keep the threads of the web server.
                 .whenComplete((json, exception) -> answer(exchange, () -> {
                     if (exception == null) {
@@ -505,6 +506,14 @@ public class HermesWebServer {
                         sendJson(exchange, 503, Map.of("error", "The database does not answer."));
                     }
                 }))));
+    }
+
+    /** Only admins see what single players did, and it is noted who looked at it. */
+    private String forRole(String name, String json, HermesWebUser user, String run) {
+        if (!name.equals(Insights.RUNS) && !name.equals(Insights.RUN)) return json;
+        if (!user.role().canAdmin()) return Insights.withoutNames(json);
+        if (name.equals(Insights.RUN) && !json.equals("null")) plugin.getLogger().info(user.playerName() + " looks at the dungeon run " + run);
+        return json;
     }
 
     private void handleMapUpdateApi(HttpExchange exchange, String path) throws IOException {

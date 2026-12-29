@@ -43,4 +43,10 @@ class InsightsTest {
         assertTrue(Insights.knows("change"));
         assertFalse(Insights.knows("stages"));
     }
+
+    @Test
+    void hidesNamesFromEveryoneButAdmins() {
+        assertEquals("[{\"id\":\"a\",\"players\":[{\"powers\":\"x\"}]}]", Insights.withoutNames("[{\"id\":\"a\",\"players\":[{\"name\":\"Somebody\",\"powers\":\"x\"}]}]"));
+        assertEquals("{\"names\":[]}", Insights.withoutNames("{\"names\":[],\"group\":[\"Somebody\"]}"));
+    }
 }

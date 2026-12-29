@@ -4,7 +4,7 @@ import type { IndexEntry } from '../../model/contentIndex';
 const TYPES = { skills: 'spellbookSpells', disciplines: 'hecateTraitlines', enemies: 'aetherMobs', quests: 'quests', events: 'events' } as const;
 
 /** Only named in the insights, without values of their own. */
-const FILE_TYPES = { ...TYPES, items: 'hephaestusItems', effects: 'spellbookEffects' } as const;
+const FILE_TYPES = { ...TYPES, items: 'hephaestusItems', effects: 'spellbookEffects', traits: 'spellbookTraits', dungeons: 'ariadneDungeons', chambers: 'ariadneChambers' } as const;
 
 /** Where the server keeps the files of a type. Longer folders come first. */
 const FOLDERS: Array<[string, string]> = [

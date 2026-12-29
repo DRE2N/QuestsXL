@@ -1,6 +1,7 @@
 import { HeatMap } from './heatmap.js'
+import { dungeonPages, dungeonsMarkup } from './runs.js'
 
-const markup = `<nav aria-label="Views"><a href="#overview">Overview</a><a href="#skills">Skills</a><a href="#disciplines">Disciplines</a><a href="#enemies">Enemies</a><a href="#quests">Quests</a><a href="#events">Events</a><a href="#economy">Economy</a><a href="#map">Map</a><a href="#versions">Versions</a></nav>
+const markup = `<nav aria-label="Views"><a href="#overview">Overview</a><a href="#skills">Skills</a><a href="#disciplines">Disciplines</a><a href="#enemies">Enemies</a><a href="#quests">Quests</a><a href="#events">Events</a><a href="#dungeons">Dungeons</a><a href="#economy">Economy</a><a href="#map">Map</a><a href="#versions">Versions</a></nav>
 <form id="filter" autocomplete="off">
   <label>Period <select name="days"><option value="1">Last 24 hours<option value="7" selected>Last 7 days<option value="14">Last 14 days</select></label>
   <label>Where <select name="context"><option value="">Everywhere<option value="PVE">Open world<option value="PVP">Open PvP<option value="ARENA">Arena<option value="DUNGEON">Dungeons</select></label>
@@ -96,6 +97,8 @@ const markup = `<nav aria-label="Views"><a href="#overview">Overview</a><a href=
       <div class="part"><h3>Last runs</h3><div id="event-runs"></div></div>
     </div>
   </section>
+
+  ${dungeonsMarkup}
 
   <section data-view="economy" hidden>
     <h2 tabindex="-1">Economy</h2>
@@ -873,6 +876,7 @@ export function showInsights(root, {findFile, findChangedFile, openFile}) {
 
   // Loading
 
+  const dungeons = dungeonPages(root, {element, table, measure, part, explain, showTip, hideTip:() => tip.hidden = true, facts, number, rough, percent, count, readable, discipline, duration, moment, day, fileLink, skillLink, enemyLink, sum, highest})
   const views = {
     overview:{needs:() => ['skills', 'disciplines', 'enemies', 'duels', 'quests', 'events'], draw:overview},
     skills:{needs:() => ['skills'], draw:skills},
@@ -884,6 +888,8 @@ export function showInsights(root, {findFile, findChangedFile, openFile}) {
     quest:{needs:() => ['quest'], draw:quest, title:readable, under:'quests'},
     events:{needs:() => ['events'], draw:events},
     event:{needs:() => ['event'], draw:event, title:readable, under:'events'},
+    dungeons:{needs:() => ['dungeonruns'], draw:dungeons.overview, own:true, whole:true},
+    dungeonrun:{needs:() => ['dungeonruns', 'dungeonrun'], draw:dungeons.single, title:readable, under:'dungeons', own:true, whole:true},
     economy:{needs:() => ['money', 'moneydays', 'moneylevels', 'traded'], draw:economy},
     change:{needs:() => ['change'], draw:change, title:id => `Version ${id}`, under:'versions', own:true},
     map:{needs:() => [layer], draw:data => places(data[layer])},
@@ -923,13 +929,14 @@ export function showInsights(root, {findFile, findChangedFile, openFile}) {
   const widest = () => form.days.value === '14' && !form.context.value && !form.version.value
 
   async function load() {
-    const current = ++round, {view, name} = route(), {needs, draw, title, under, own} = views[view], key = view + '=' + name
+    const current = ++round, {view, name} = route(), {needs, draw, title, under, own, whole} = views[view], key = view + '=' + name
     tip.hidden = true
     root.querySelectorAll('nav a').forEach(entry => entry.hash === '#' + (under || view) ? entry.setAttribute('aria-current', 'page') : entry.removeAttribute('aria-current'))
     // On a phone the views do not fit next to each other.
     const nav = root.querySelector('nav'), here = nav.querySelector('[aria-current]')
     nav.scrollLeft = here.offsetLeft - nav.offsetLeft - (nav.clientWidth - here.offsetWidth) / 2
-    form.hidden = view === 'versions'
+    // These have filters of their own or none.
+    form.hidden = whole || view === 'versions'
     form.version.parentElement.hidden = view === 'change'
     // The old values stay visible while the filter changes, but never those of another view.
     root.querySelector('.views').setAttribute('aria-busy', 'true')
@@ -1012,5 +1019,6 @@ export function showInsights(root, {findFile, findChangedFile, openFile}) {
     round++
     removeEventListener('hashchange', load)
     map?.close()
+    dungeons.close()
   }
 }

@@ -49,7 +49,7 @@ public final class Hermes extends JavaPlugin {
         getServer().getPluginManager().registerEvents(inGameLink, this);
         worldMap = new WorldMap(this);
         YamlConfiguration environment = YamlConfiguration.loadConfiguration(new File(getServer().getWorldContainer(), "environment.yml"));
-        insights = new Insights(environment.getString("dbUrl"), environment.getString("dbUser"), environment.getString("dbPassword"));
+        insights = new Insights(environment.getString("dbUrl"), environment.getString("dbUser"), environment.getString("dbPassword"), getLogger());
         getCommand("hermes").setExecutor(new HermesCommand(this));
 
         FileConfiguration config = getConfig();

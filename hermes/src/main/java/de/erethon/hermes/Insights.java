@@ -26,13 +26,21 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Reads what Argus has recorded. It has connections and threads of its own, so a slow page never keeps players waiting. */
 final class Insights {
 
+    /** Runs of dungeons name their players, so only admins get these answers as they are. */
+    static final String RUNS = "dungeonruns";
+    static final String RUN = "dungeonrun";
     private static final int THREADS = 3;
+    private static final long KEEP_MINUTES = 5;
     private static final int LONGEST_DAYS = 14;
     private static final long CACHE_MILLIS = 60_000;
     private static final Set<String> CONTEXTS = Set.of("PVE", "PVP", "ARENA", "DUNGEON");
@@ -119,16 +127,20 @@ final class Insights {
     private final String password;
     private final ExecutorService threads = Executors.newFixedThreadPool(THREADS, Thread.ofPlatform().daemon().name("Hermes insights ", 0).factory());
     private final Map<Question, Answer> cache = new ConcurrentHashMap<>();
+    private final ScheduledExecutorService keeper = Executors.newSingleThreadScheduledExecutor(Thread.ofPlatform().daemon().name("Hermes dungeon runs").factory());
+    private final Logger logger;
     private Database database;
 
-    Insights(String url, String user, String password) {
+    Insights(String url, String user, String password, Logger logger) {
         this.url = url;
         this.user = user;
         this.password = password;
+        this.logger = logger;
+        if (url != null) keeper.scheduleWithFixedDelay(this::keepRuns, 1, KEEP_MINUTES, TimeUnit.MINUTES);
     }
 
     static boolean knows(String name) {
-        return InsightQueries.LISTS.containsKey(name) || DETAILS.containsKey(name) || Set.of("versions", "state", "change").contains(name);
+        return InsightQueries.LISTS.containsKey(name) || DETAILS.containsKey(name) || Set.of("versions", "state", "change", RUNS, RUN).contains(name);
     }
 
     /** @return the answer as JSON */
@@ -136,11 +148,34 @@ final class Insights {
         long now = System.currentTimeMillis();
         cache.values().removeIf(answer -> now - answer.time() > CACHE_MILLIS || answer.json().isCompletedExceptionally());
         // The name only matters for a single thing.
-        Question question = new Question(name, DETAILS.containsKey(name) ? filter : new Filter(filter.days(), filter.version(), filter.context(), filter.marked(), ""));
+        Question question = new Question(name, DETAILS.containsKey(name) || name.equals(RUN) ? filter : new Filter(filter.days(), filter.version(), filter.context(), filter.marked(), ""));
         return cache.computeIfAbsent(question, key -> new Answer(now, CompletableFuture.supplyAsync(() -> load(name, key.filter()), threads))).json();
     }
 
+    /** Runs have to be kept before Argus deletes their hits. */
+    private void keepRuns() {
+        try (Connection connection = database().open(); var statement = connection.createStatement()) {
+            if (!hasRuns(connection, "insights.hits")) return;
+            statement.execute(DungeonRuns.TABLE);
+            DungeonRuns.keepAll(connection);
+        } catch (Exception exception) {
+            // It has to go on with the next try.
+            logger.log(Level.WARNING, "Could not keep the recordings of dungeon runs", exception);
+        }
+    }
+
+    /** Ariadne creates its table for runs, Argus the one for hits and Hermes the one for recordings. */
+    private static boolean hasRuns(Connection connection, String other) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("select to_regclass('dungeon_moments') is not null and to_regclass(?) is not null")) {
+            statement.setString(1, other);
+            try (ResultSet found = statement.executeQuery()) {
+                return found.next() && found.getBoolean(1);
+            }
+        }
+    }
+
     void close() {
+        keeper.shutdownNow();
         threads.shutdownNow();
         synchronized (this) {
             if (database != null) database.close();
@@ -178,6 +213,8 @@ final class Insights {
             case "versions" -> rows(connection, VERSIONS);
             case "state" -> rows(connection, STATE);
             case "change" -> GSON.toJson(change(connection, filter));
+            case RUNS -> hasRuns(connection, "insights.dungeon_recordings") ? rows(connection, DungeonRuns.LIST) : "[]";
+            case RUN -> hasRuns(connection, "insights.dungeon_recordings") ? GSON.toJson(DungeonRuns.read(connection, filter.name())) : "null";
             default -> {
                 Map<String, String> parts = DETAILS.get(name);
                 if (parts == null) yield rows(connection, InsightQueries.LISTS.get(name), values);
@@ -267,6 +304,17 @@ final class Insights {
                 return result.getString(1);
             }
         }
+    }
+
+    /** @return the answer about dungeon runs without the names of players */
+    static String withoutNames(String json) {
+        JsonElement answer = JsonParser.parseString(json);
+        if (answer.isJsonArray()) {
+            for (JsonElement run : answer.getAsJsonArray()) {
+                if (run.getAsJsonObject().get("players") instanceof JsonArray players) players.forEach(player -> player.getAsJsonObject().remove("name"));
+            }
+        } else if (answer.isJsonObject()) answer.getAsJsonObject().remove("group");
+        return GSON.toJson(answer);
     }
 
     /** @return whether the tables of Argus are missing */
