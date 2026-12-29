@@ -163,6 +163,13 @@ const WEB_OPACITIES = [
 const ZAMUEL = 'de.erethon.aether.creature.boss.ZamuelBoss';
 const ALGATUS = 'de.erethon.aether.creature.boss.AlgatusBoss';
 
+const GILDED = 'de.erethon.aether.creature.boss.GildedBoss';
+
+// The same numbers as in GildedSettings of Aether
+const GILDED_FIELDS = [
+  { path: 'skulls.seconds', label: 'Skulls kill after (seconds)', fallback: 4, min: 1, max: 20, step: 0.1, whole: false, description: 'How long players have to leave the skulls on the ground.' }
+];
+
 // The same numbers as in CryptSettings of Aether
 const ZAMUEL_FIELDS = [
   { path: 'dome.seconds', label: 'Dome stands for (seconds)', fallback: 8, min: 1, max: 60, step: 1, whole: false, description: 'It throws back what is shot into it from outside.' },
@@ -185,7 +192,7 @@ function nested(record: Record<string, unknown>, path: string) {
 }
 
 function BossSection({ data, disabled, update }: SectionProps) {
-  const spells = data.class === ZAMUEL ? { title: 'Reflecting dome', fields: ZAMUEL_FIELDS } : data.class === ALGATUS ? { title: 'Knights, chains and soul bond', fields: ALGATUS_FIELDS } : null;
+  const spells = data.class === GILDED ? { title: 'Skulls on the ground', fields: GILDED_FIELDS } : data.class === ZAMUEL ? { title: 'Reflecting dome', fields: ZAMUEL_FIELDS } : data.class === ALGATUS ? { title: 'Knights, chains and soul bond', fields: ALGATUS_FIELDS } : null;
   const boss = asRecord(data.boss);
   const breakbar = asRecord(boss.breakbar);
   return (
@@ -843,7 +850,7 @@ function validateMob(data: MobData, assets: AssetCatalog) {
   if (!String(data.displayType || '').trim()) errors.displayType = 'Choose what the mob looks like.';
   const warnings = asRecord(data.boss).blowWarnings;
   if (warnings != null && !BLOW_WARNINGS.some(({ value }) => value === String(warnings).toLowerCase())) errors['boss.blowWarnings'] = 'Choose never, charged blows or every blow.';
-  for (const field of [...BROOD_FIELDS, ...ZAMUEL_FIELDS, ...ALGATUS_FIELDS]) {
+  for (const field of [...BROOD_FIELDS, ...GILDED_FIELDS, ...ZAMUEL_FIELDS, ...ALGATUS_FIELDS]) {
     const set = nested(asRecord(data.boss), field.path);
     if (set == null) continue;
     const value = Number(set);
