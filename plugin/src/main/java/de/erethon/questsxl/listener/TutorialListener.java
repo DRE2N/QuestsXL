@@ -13,6 +13,8 @@ import de.erethon.questsxl.quest.ActiveQuest;
 import de.erethon.questsxl.quest.QQuest;
 import de.erethon.questsxl.livingworld.instancing.InstanceManager;
 import de.erethon.questsxl.livingworld.instancing.InstanceTemplate;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.title.Title;
 import org.bukkit.Bukkit;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
@@ -30,6 +32,7 @@ import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
 
+import java.time.Duration;
 import java.util.Locale;
 
 /**
@@ -47,6 +50,7 @@ public class TutorialListener implements Listener {
     public static final String INSTANCE = "tutorial_island";
     /** After this stage only the way to the envoys is left. */
     private static final int LAST_FIGHT_STAGE = 5;
+    private static final Title.Times BORDER_TITLE = Title.Times.times(Duration.ZERO, Duration.ofSeconds(2), Duration.ofMillis(500));
 
     private final QuestsXL plugin;
 
@@ -253,9 +257,10 @@ public class TutorialListener implements Listener {
         back.setYaw(to.getYaw());
         back.setPitch(to.getPitch());
         event.setTo(back);
-        player.sendActionBar(QTranslatable.fromString(active.getCurrentStage().getId() > LAST_FIGHT_STAGE
+        // In combat mode the HUD has the action bar to itself. No fade in, every step against the border shows this again.
+        player.showTitle(Title.title(Component.empty(), QTranslatable.fromString(active.getCurrentStage().getId() > LAST_FIGHT_STAGE
                 ? "en=<red>Talk to the guard next to the envoys to set out; de=<red>Sprich mit der Wache bei den Gesandten, um aufzubrechen"
-                : "en=<red>The bandits block the way. Deal with them first!; de=<red>Die Banditen versperren den Weg. Erledige sie zuerst!").get());
+                : "en=<red>The bandits block the way. Deal with them first!; de=<red>Die Banditen versperren den Weg. Erledige sie zuerst!").get(), BORDER_TITLE));
     }
 
     @EventHandler(ignoreCancelled = true)
