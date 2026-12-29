@@ -122,6 +122,7 @@ public final class QuestsXL extends EPlugin {
     private AutoTrackingManager autoTrackingManager;
     private LootChestManager lootChestManager;
     private InteractionManager interactionManager;
+    private de.erethon.questsxl.livingworld.NpcHighlights npcHighlights;
     private PeriodicQuestManager periodicQuestManager;
     private NamedLocationRegistry namedLocationRegistry;
 
@@ -398,6 +399,7 @@ public final class QuestsXL extends EPlugin {
         interactionManager = new InteractionManager(this);
         interactionManager.loadInteractions(INTERACTIONS);
         QuestsXL.log("Interaction manager initialized");
+        npcHighlights = new de.erethon.questsxl.livingworld.NpcHighlights(this);
 
         // Initialize periodic quest manager
         QuestsXL.log("Loading periodic quests...");
@@ -434,6 +436,9 @@ public final class QuestsXL extends EPlugin {
         // Shutdown instance manager
         if (instanceManager != null) {
             instanceManager.shutdown();
+        }
+        if (npcHighlights != null) {
+            npcHighlights.shutdown();
         }
         // Shutdown interaction manager
         if (interactionManager != null) {

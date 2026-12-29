@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { Button, SegmentedControl } from '@mantine/core';
 import { IconArrowBackUp, IconRefresh } from '@tabler/icons-react';
 import type { DialogueDocument, DialogueSelection } from '../../model/dialogue';
@@ -30,6 +30,9 @@ export function DialogueTalk({ doc, names, selection, onSelect }: { doc: Dialogu
   const spokenIn = (text: unknown) => textIn(text, language)?.trim() ? textIn(text, language)! : textIn(text, language === 'en' ? 'de' : 'en') ?? '';
   const stage = current && doc.stages.find((candidate) => candidate.key === current.stage);
   const nearNpc = Boolean(doc.npcId) && doc.canStartFromNPC;
+  /** Like in the game, only new lines appear letter by letter. */
+  const read = useRef(new Set<string>());
+  const text = current && stage ? spokenIn(stage.messages[current.index]?.text) : '';
   const go = (next: number[]) => { setChoices(next); setSaid(0); };
   const flip = (key: string) => { setSaid(0); setRefused((before) => { const next = new Set(before); if (!next.delete(key)) next.add(key); return next; }); };
 
@@ -39,15 +42,15 @@ export function DialogueTalk({ doc, names, selection, onSelect }: { doc: Dialogu
         <SegmentedControl size="xs" aria-label="Language" value={language} onChange={(next) => setLanguage(next as Language)} data={[{ value: 'en', label: 'English' }, { value: 'de', label: 'German' }]} />
         <span />
         <Button size="compact-sm" variant="subtle" leftSection={<IconArrowBackUp size={15} />} disabled={choices.length === 0} onClick={() => go(choices.slice(0, -1))}>Undo answer</Button>
-        <Button size="compact-sm" variant="subtle" leftSection={<IconRefresh size={15} />} disabled={choices.length === 0 && said === 0 && refused.size === 0} onClick={() => { go([]); setRefused(new Set()); }}>Start over</Button>
+        <Button size="compact-sm" variant="subtle" leftSection={<IconRefresh size={15} />} disabled={choices.length === 0 && said === 0 && refused.size === 0} onClick={() => { go([]); setRefused(new Set()); read.current.clear(); }}>Start over</Button>
       </header>
-      {current && stage && <DialoguePanelView key={`${choices.join()} ${current.at} ${language}`} line={current.index} asks={Boolean(last && asks)} timed={!nearNpc} leavable={nearNpc} seconds={current.seconds} german={language === 'de'}
+      {current && stage && <DialoguePanelView key={`${choices.join()} ${current.at} ${language}`} line={current.index} known={read.current.has(text)} asks={Boolean(last && asks)} timed={!nearNpc} leavable={nearNpc} seconds={current.seconds} german={language === 'de'}
         content={{
           sender: withoutTags(spokenIn(doc.sender)), lines: stage.messages.map((message) => spokenIn(message.text)),
           answers: stage.autoNext ? [] : stage.options.map((option) => ({ text: spokenIn(option.text), hint: spokenIn(option.hint) })),
           first: Math.max(0, stage.options.findIndex((option) => option.default))
         }}
-        onNext={() => setSaid((before) => before + 1)} onChoose={(index) => go([...choices, index])} />}
+        onNext={() => { read.current.add(text); setSaid((before) => before + 1); }} onChoose={(index) => { read.current.add(text); go([...choices, index]); }} />}
       <ol>{shown.map((line, index) => <Line key={index} line={line} language={language} names={names} selection={selection} onSelect={onSelect} onFlip={flip} />)}</ol>
     </div>
   );

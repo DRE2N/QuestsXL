@@ -57,6 +57,15 @@ public interface QObjective<T extends Event> extends QComponent {
         return false;
     }
 
+    /**
+     * Whether an NPC is highlighted for players with this objective.
+     *
+     * @param ready whether the conditions of the objective are met
+     */
+    default boolean highlights(org.bukkit.entity.Entity entity, boolean ready) {
+        return false;
+    }
+
     void setGlobal(boolean global);
     boolean isGlobal();
 

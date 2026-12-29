@@ -284,16 +284,18 @@ public class ActiveDialogue extends BukkitRunnable {
         lineDelay = !isTimed() ? Math.max(message.getValue(), reading) + PATIENCE_TICKS
                 : message.getValue() > 0 ? message.getValue() : reading;
         qPlayer.addDialogueRecollection(plain(dialogue.getSenderName()), text);
-        view.say(index, isTimed());
+        view.say(index, isTimed(), qPlayer.hasReadDialogueLine(text));
     }
 
     private void next() {
+        qPlayer.markDialogueLineRead(plain(stage.messages.get(line).getKey()));
         if (isLastLine()) endStage();
         else say(line + 1);
     }
 
     private void endStage() {
         QActiveDialogueStage ended = stage;
+        qPlayer.markDialogueLineRead(plain(ended.messages.get(line).getKey()));
         if (!options().isEmpty()) {
             phase = Phase.ASKING;
             selected = ended.getDefaultIndex();

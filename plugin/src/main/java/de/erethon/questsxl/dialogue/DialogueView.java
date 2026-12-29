@@ -22,8 +22,11 @@ interface DialogueView {
      */
     void begin(@NotNull Component sender, @NotNull List<Component> lines, @NotNull List<Answer> answers);
 
-    /** @param timed the next line follows by itself */
-    void say(int line, boolean timed);
+    /**
+     * @param timed the next line follows by itself
+     * @param known the player has read this before, so nobody has to wait for the letters
+     */
+    void say(int line, boolean timed, boolean known);
 
     /** Shows more of the line at once, or its next page. @return false if all of it is visible already */
     boolean skip();

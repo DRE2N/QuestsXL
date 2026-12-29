@@ -229,6 +229,7 @@ public class QxlComponentCatalogService {
             case "objective" -> {
                 addSynthetic(params, componentId, "display", "Objective display text.", "", false, "QTranslatable");
                 addSynthetic(params, componentId, "hidden", "Hide this objective from the player.", "false", false, "boolean");
+                addSynthetic(params, componentId, "highlight", "NPCs that stand out nearby, in addition to the one players have to talk to. With conditions, only until these are met.", "", false, "List");
                 addSynthetic(params, componentId, "cancel", "Cancel the triggering Bukkit event when supported.", "false", false, "boolean");
                 addSynthetic(params, componentId, "conditions", "Conditions required before this objective can progress.", "", false, "Set");
                 addSynthetic(params, componentId, "onConditionFail", "Actions to run when objective conditions fail.", "", false, "Set");
@@ -402,7 +403,7 @@ public class QxlComponentCatalogService {
     }
 
     private boolean isMobListField(String lowerName, String javaType) {
-        return lowerName.equals("mobs") || lowerName.equals("mobids") || ((lowerName.endsWith("mobs") || lowerName.endsWith("mobids")) && isListType(javaType));
+        return lowerName.equals("highlight") || lowerName.equals("mobs") || lowerName.equals("mobids") || ((lowerName.endsWith("mobs") || lowerName.endsWith("mobids")) && isListType(javaType));
     }
 
     private boolean isDeprecatedMobIdComponent(String componentId) {

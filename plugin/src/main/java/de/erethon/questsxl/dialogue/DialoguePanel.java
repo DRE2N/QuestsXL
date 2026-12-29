@@ -40,6 +40,7 @@ final class DialoguePanel implements DialogueView {
     private int line;
     private int page;
     private boolean timed;
+    private boolean known;
     private boolean asking;
     private int selected;
     private long started;
@@ -129,9 +130,10 @@ final class DialoguePanel implements DialogueView {
     }
 
     @Override
-    public void say(int line, boolean timed) {
+    public void say(int line, boolean timed, boolean known) {
         this.line = line;
         this.timed = timed;
+        this.known = known;
         pages = lines.get(line);
         turnTo(0);
         if (line > 0) play(TURN, 0.25f, 1.4f);
@@ -146,6 +148,7 @@ final class DialoguePanel implements DialogueView {
 
     /** When the last letter of the page is there. */
     private long ends() {
+        if (known) return turned;
         long end = started;
         for (Row row : pages.get(page)) end += pace(row);
         return end;
@@ -229,8 +232,8 @@ final class DialoguePanel implements DialogueView {
             double x = right - keys.width();
             if (x > DialogueLayout.MARGIN + name.width() + GAP) layout.text(Part.NAME_HINT, 0, x, keys, null);
         }
-        long appears = started;
-        List<Row> text = pages.get(page);
+        long appears = known ? PAST : started;
+        List<Row> text = known && !painted ? List.of() : pages.get(page);
         for (int index = 0; index < text.size(); index++) {
             layout.text(Part.LINE, 1 + index, DialogueLayout.MARGIN, text.get(index), appears, null);
             appears += pace(text.get(index));

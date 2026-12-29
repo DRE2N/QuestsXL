@@ -57,7 +57,7 @@ final class DialogueForm implements DialogueView {
     }
 
     @Override
-    public void say(int line, boolean timed) {
+    public void say(int line, boolean timed, boolean known) {
         this.timed = timed;
         Component text = lines.get(line);
         if (timed) {

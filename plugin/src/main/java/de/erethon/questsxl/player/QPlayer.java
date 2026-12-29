@@ -64,6 +64,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     private final Set<ActiveObjective> currentObjectives = new HashSet<>();
     private final List<Component> chatQueue = new CopyOnWriteArrayList<>();
     private final List<String> dialogueRecollection = new ArrayList<>();
+    private final Set<String> readDialogueLines = new HashSet<>();
 
     private final Set<QRegion> currentRegions = new HashSet<>();
     private final ConcurrentHashMap<String, Integer> scores = new ConcurrentHashMap<>();
@@ -454,6 +455,15 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
             Component darkComponent = GsonComponentSerializer.gson().deserialize(output);
             sendMarkedMessage(darkmode ? darkComponent : chatComponent);
         }
+    }
+
+    /** Whether the player has read this text since they joined. */
+    public boolean hasReadDialogueLine(@NotNull String text) {
+        return readDialogueLines.contains(text);
+    }
+
+    public void markDialogueLineRead(@NotNull String text) {
+        readDialogueLines.add(text);
     }
 
     public void clearDialogueRecollection() {

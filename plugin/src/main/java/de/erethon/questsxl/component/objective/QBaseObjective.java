@@ -45,6 +45,7 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
     private ActionScope progressScope = ActionScope.PLAYER;
     private ActionScope conditionFailScope = ActionScope.PLAYER;
     private ActionScope failScope = ActionScope.PLAYER;
+    private final Set<String> highlightedMobs = new HashSet<>();
     private final boolean failed = false;
     private boolean optional = false;
     private boolean persistent = false;
@@ -417,6 +418,19 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
         return failActions;
     }
 
+    /** Whether players have to click this NPC to make progress. */
+    protected boolean wantsClickOn(org.bukkit.entity.Entity entity) {
+        return false;
+    }
+
+    /** The other NPCs help to meet the conditions, so they are of no interest after that. */
+    @Override
+    public boolean highlights(org.bukkit.entity.Entity entity, boolean ready) {
+        if (ready && wantsClickOn(entity)) return true;
+        return (!ready || conditions.isEmpty()) && !highlightedMobs.isEmpty() && entity instanceof de.erethon.papyrus.entities.CustomMob mob
+                && mob.getPapyrusId() != null && highlightedMobs.contains(mob.getPapyrusId().toLowerCase(java.util.Locale.ROOT));
+    }
+
     @Override
     public QTranslatable guideName() {
         return displayText;
@@ -518,6 +532,9 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
         }
         if (cfg.contains("hidden")) {
             isHidden = cfg.getBoolean("hidden", false);
+        }
+        if (cfg.contains("highlight")) {
+            for (String mob : cfg.getStringArray("highlight")) highlightedMobs.add(mob.trim().toLowerCase(java.util.Locale.ROOT));
         }
         if (cfg.contains("cancel")) {
             shouldCancelEvent = cfg.getBoolean("cancel");

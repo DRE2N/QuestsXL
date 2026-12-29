@@ -35,14 +35,17 @@ const measure: Measure = (text, size, bold) => {
 
 export type PanelContent = { sender: string; lines: string[]; answers: { text: string; hint?: string }[]; first: number };
 
+const calm = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
+
 /**
  * The panel as players see it, with the pictures and fonts of the game. Mount a new one for every line.
  * @param asks whether the answers follow this line
  * @param timed nobody waits for the player, because no NPC is there
+ * @param known the player has read this line before, so it is there at once
  * @param seconds how long the line stays if nobody clicks
  */
-export function DialoguePanelView({ content, line, asks, timed, leavable, seconds, german, onNext, onChoose }: {
-  content: PanelContent; line: number; asks: boolean; timed: boolean; leavable: boolean; seconds?: number; german: boolean; onNext: () => void; onChoose: (index: number) => void;
+export function DialoguePanelView({ content, line, known, asks, timed, leavable, seconds, german, onNext, onChoose }: {
+  content: PanelContent; line: number; known: boolean; asks: boolean; timed: boolean; leavable: boolean; seconds?: number; german: boolean; onNext: () => void; onChoose: (index: number) => void;
 }) {
   const [ready, setReady] = useState(false);
   useEffect(() => {
@@ -53,15 +56,15 @@ export function DialoguePanelView({ content, line, asks, timed, leavable, second
   const key = JSON.stringify(content);
   const panel = useMemo(() => ready ? setPanel(content.lines, content.answers, measure) : null, [ready, key]);
   if (!panel) return <div className="talkScreen" />;
-  return <Painted panel={panel} {...{ content, line, asks, timed, leavable, seconds, german, onNext, onChoose }} />;
+  return <Painted panel={panel} {...{ content, line, known, asks, timed, leavable, seconds, german, onNext, onChoose }} />;
 }
 
-function Painted({ panel, content, line, asks, timed, leavable, seconds, german, onNext, onChoose }: Parameters<typeof DialoguePanelView>[0] & { panel: Panel }) {
+function Painted({ panel, content, line, known, asks, timed, leavable, seconds, german, onNext, onChoose }: Parameters<typeof DialoguePanelView>[0] & { panel: Panel }) {
   const id = useId();
   const box = useRef<HTMLDivElement>(null);
   const [opened] = useState(() => performance.now());
   const [now, setNow] = useState(opened);
-  const [turn, setTurn] = useState({ page: 0, started: opened, skipped: matchMedia('(prefers-reduced-motion: reduce)').matches });
+  const [turn, setTurn] = useState({ page: 0, started: opened, skipped: known || calm() });
   const [selected, setSelected] = useState(content.first);
   const pages = panel.lines[line] ?? [[]];
   const page = Math.min(turn.page, pages.length - 1);
@@ -80,7 +83,7 @@ function Painted({ panel, content, line, asks, timed, leavable, seconds, german,
     return () => cancelAnimationFrame(frame);
   }, [said]);
 
-  const turnTo = (next: number) => { const time = performance.now(); setNow(time); setTurn({ page: next, started: time, skipped: turn.skipped && matchMedia('(prefers-reduced-motion: reduce)').matches }); };
+  const turnTo = (next: number) => { const time = performance.now(); setNow(time); setTurn({ page: next, started: time, skipped: known || calm() }); };
   const next = useRef(onNext);
   next.current = onNext;
   useEffect(() => {

@@ -36,6 +36,12 @@ public class EntityInteractObjective extends QBaseObjective<PlayerInteractEntity
         checkCompletion(active, this, plugin.getDatabaseManager().getCurrentPlayer(player));
     }
 
+    /** Villagers and traders, but not every cow. */
+    @Override
+    protected boolean wantsClickOn(Entity entity) {
+        return entity instanceof org.bukkit.entity.NPC && entity.getType().name().equalsIgnoreCase(mob);
+    }
+
     @Override
     public void load(QConfig cfg) {
         super.load(cfg);
