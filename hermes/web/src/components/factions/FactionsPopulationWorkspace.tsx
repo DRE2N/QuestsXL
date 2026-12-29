@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { Alert, Badge, Box, Group, NumberInput, Paper, ScrollArea, SimpleGrid, Stack, Tabs, Text, Title, Textarea } from '@mantine/core';
+import { Alert, Badge, Box, Group, NumberInput, Paper, ScrollArea, SimpleGrid, Stack, Tabs, Text, TextInput, Title, Textarea } from '@mantine/core';
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 
@@ -17,14 +17,6 @@ const SECTIONS: Array<{ title: string; help: string; fields: Field[] }> = [
     ]
   },
   {
-    title: 'Free switch',
-    help: 'New players may switch alliance without the cooldown while both limits hold.',
-    fields: [
-      { path: ['freeSwitch', 'maxLevel'], label: 'Up to level', help: 'The free switch ends when the current character reaches this level. 0 turns it off.', min: 0, max: 100 },
-      { path: ['freeSwitch', 'days'], label: 'Days after first join', help: 'The free switch ends this many days after the first alliance choice. 0 turns it off.', min: 0, max: 60 }
-    ]
-  },
-  {
     title: 'Recruit bonus',
     help: 'Granted once per player for joining the clearly smallest alliance. Switching away ends it.',
     fields: [
@@ -33,6 +25,8 @@ const SECTIONS: Array<{ title: string; help: string; fields: Field[] }> = [
     ]
   }
 ];
+const ALLIANCES = [{ id: '0', name: 'Heiliger Bund' }, { id: '1', name: 'Konföderation der Erhabenen' }, { id: '2', name: 'Liga der freien Völker' }];
+const LANGUAGES = [{ id: 'de', name: 'German' }, { id: 'en', name: 'English' }];
 const FIELDS = SECTIONS.flatMap((section) => section.fields);
 
 /**
@@ -46,7 +40,9 @@ export function FactionsPopulationWorkspace({ selectedPath, yaml, disabled, onYa
   // Edit through the YAML document so the comments in the file survive.
   const setIn = (path: Array<string | number>, value: unknown) => {
     const doc = parseDocument(yaml || '{}');
-    doc.setIn(path, doc.createNode(value));
+    // The file may write the alliance number as a number, which would not match a text key
+    const keys = path[0] === 'alliances' && doc.hasIn(['alliances', Number(path[1])]) ? ['alliances', Number(path[1]), ...path.slice(2)] : path;
+    doc.setIn(keys, doc.createNode(value));
     onYamlChange(doc.toString());
   };
   const commands: string[] = Array.isArray(get(data, ['recruit', 'commands'])) ? (get(data, ['recruit', 'commands']) as unknown[]).map(String) : [];
@@ -57,7 +53,7 @@ export function FactionsPopulationWorkspace({ selectedPath, yaml, disabled, onYa
         <Group justify="space-between" mb="md">
           <Box>
             <Title order={2}>{selectedPath || 'population.yml'}</Title>
-            <Text c="dimmed" size="sm">Alliance chooser, free switch and recruit bonus</Text>
+            <Text c="dimmed" size="sm">Alliance window and recruit bonus</Text>
           </Box>
           <Group gap="xs">
             <Badge variant="outline">Factions</Badge>
@@ -74,7 +70,7 @@ export function FactionsPopulationWorkspace({ selectedPath, yaml, disabled, onYa
             <Tabs.Panel value="editor" pt="md">
               <Stack gap="md">
                 {hints.length > 0 && <Alert color="red" variant="light" title="Problems">{hints.map((hint) => <Text key={hint} size="sm">{hint}</Text>)}</Alert>}
-                <Alert variant="light" title="How it works">New players choose their alliance in the tutorial. Switching later opens a dialog (/alliance choose) that lists each alliance with its active players. The clearly smallest alliance offers the recruit bonus; a crowded one asks for confirmation. The normal switch cooldown is a technical setting in config.yml.</Alert>
+                <Alert variant="light" title="How it works">New players choose their alliance in the tutorial. The envoys there and /f alliance choose open a window that shows all three next to each other. The clearly smallest alliance offers the recruit bonus; a crowded one asks for confirmation. Players may switch freely until they swear an oath to their first faction. The cooldown after that is a technical setting in config.yml.</Alert>
                 {SECTIONS.map((section) => (
                   <Paper key={section.title} p="md" withBorder className="slotBox">
                     <Stack gap="sm">
@@ -98,6 +94,29 @@ export function FactionsPopulationWorkspace({ selectedPath, yaml, disabled, onYa
                     </Stack>
                   </Paper>
                 ))}
+                <Paper p="md" withBorder className="slotBox">
+                  <Stack gap="sm">
+                    <Text fw={700}>Alliance window</Text>
+                    <Text size="sm" c="dimmed">What new players read about each alliance. The start is only a text, the place itself is the location tutorial_exit.</Text>
+                    <SimpleGrid cols={{ base: 1, md: 3 }}>
+                      {ALLIANCES.map((alliance) => (
+                        <Stack key={alliance.id} gap="xs">
+                          <Text fw={600} size="sm">{alliance.name}</Text>
+                          {LANGUAGES.map((language) => (
+                            <Textarea key={language.id} label={`Description, ${language.name}`} description="Up to about 110 characters" autosize minRows={3} disabled={disabled}
+                              value={String(get(data, ['alliances', alliance.id, 'about', language.id]) ?? '')}
+                              onChange={(event) => setIn(['alliances', alliance.id, 'about', language.id], event.currentTarget.value.replace(/\n/g, ' '))} />
+                          ))}
+                          {LANGUAGES.map((language) => (
+                            <TextInput key={language.id} label={`Start, ${language.name}`} disabled={disabled}
+                              value={String(get(data, ['alliances', alliance.id, 'start', language.id]) ?? '')}
+                              onChange={(event) => setIn(['alliances', alliance.id, 'start', language.id], event.currentTarget.value)} />
+                          ))}
+                        </Stack>
+                      ))}
+                    </SimpleGrid>
+                  </Stack>
+                </Paper>
               </Stack>
             </Tabs.Panel>
             <Tabs.Panel value="yaml" pt="md">
@@ -122,6 +141,15 @@ function validate(data: Data): string[] {
   }
   const commands = get(data, ['recruit', 'commands']);
   if (commands !== undefined && !Array.isArray(commands)) hints.push('recruit.commands must be a list of commands.');
+  const alliances = get(data, ['alliances']);
+  if (alliances && typeof alliances === 'object') {
+    for (const id of Object.keys(alliances)) {
+      if (!/^\d{1,4}$/.test(id)) hints.push(`alliances.${id}: use the number of the alliance.`);
+      for (const text of ['about', 'start']) for (const language of ['en', 'de']) {
+        if (!String(get(data, ['alliances', id, text, language]) ?? '').trim()) hints.push(`Missing 'alliances.${id}.${text}.${language}'.`);
+      }
+    }
+  }
   return hints;
 }
 
