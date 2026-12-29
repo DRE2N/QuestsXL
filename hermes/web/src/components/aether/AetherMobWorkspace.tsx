@@ -134,10 +134,19 @@ const BREAKBAR_FIELDS: { key: string; label: string; fallback: number; min: numb
   { key: 'ccPressurePerSecond', label: 'CC pressure per second', fallback: 20, min: 0, max: 1000, whole: false, description: 'Stuns and fears the boss ignores add this much pressure per second of duration; slows, silences and blinds count half. 0 disables.' }
 ];
 
+const BLOW_WARNINGS = [
+  { value: 'none', label: 'Never' },
+  { value: 'charged', label: 'Charged blows' },
+  { value: 'all', label: 'Every blow' }
+];
+
 function BossSection({ data, disabled, update }: SectionProps) {
   const breakbar = asRecord(asRecord(data.boss).breakbar);
   return (
     <Stack gap="sm">
+      <Paper p="md" withBorder className="slotBox">
+        <Select label="Marks its blows on the ground" description="Shows players where a blow lands before it does. Only for bosses that fight with moves, such as the Gilded. Charged blows are those that hurt most." allowDeselect={false} data={BLOW_WARNINGS} value={String(asRecord(data.boss).blowWarnings ?? 'none').toLowerCase()} disabled={disabled} onChange={(value) => update('boss.blowWarnings', value || 'none')} />
+      </Paper>
       <Paper p="md" withBorder className="slotBox">
         <Stack gap="sm">
           <Group grow>
@@ -742,6 +751,8 @@ function validateMob(data: MobData, assets: AssetCatalog) {
   const errors: Record<string, string> = {};
   if (!String(data.class || '').trim()) errors.class = 'The code of the mob is missing. Use de.erethon.aether.creature.AetherBaseMob under Advanced.';
   if (!String(data.displayType || '').trim()) errors.displayType = 'Choose what the mob looks like.';
+  const warnings = asRecord(data.boss).blowWarnings;
+  if (warnings != null && !BLOW_WARNINGS.some(({ value }) => value === String(warnings).toLowerCase())) errors['boss.blowWarnings'] = 'Choose never, charged blows or every blow.';
   const breakbar = asRecord(asRecord(data.boss).breakbar);
   for (const field of BREAKBAR_FIELDS) {
     if (breakbar[field.key] == null) continue;
