@@ -98,7 +98,7 @@ export function componentChoices(entries: ComponentEntry[], category: EntryCateg
 
 const PARAM_LABELS: Record<string, string> = {
   mob: 'Mob', mobs: 'Mobs', goal: 'How many', amount: 'Amount', chance: 'Chance in %', display: 'Text for players', displayText: 'Text for players',
-  hidden: 'Hidden from players', optional: 'Optional', persistent: 'Keeps counting after it is done', global: 'Counts for the whole server', cancel: 'Cancel the original action',
+  hidden: 'Hidden from players', optional: 'Optional', highlight: 'More NPCs to highlight', persistent: 'Keeps counting after it is done', global: 'Counts for the whole server', cancel: 'Cancel the original action',
   scopeProgress: 'Who the progress steps run for', scopeComplete: 'Who the completion steps run for', scopeSuccess: 'Who the success steps run for',
   scopeFail: 'Who the failure steps run for', scopeConditionFail: 'Who the steps for unmet conditions run for',
   holdTime: 'Hold for (seconds)', holdTitle: 'Text while holding', homeRange: 'Distance mobs keep to their spawn', randomxz: 'Spread sideways', randomy: 'Spread up and down',

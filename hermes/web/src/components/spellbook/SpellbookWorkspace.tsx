@@ -20,6 +20,7 @@ const COMMON = ['class', 'name', 'description', 'tooltip', 'cooldown', 'duration
 export function SpellbookWorkspace({ selectedType, selectedPath, yaml, assets, disabled, onYamlChange }: WorkspaceProps) {
   const { data, error, update } = useYamlForm(yaml, onYamlChange);
   const spell = selectedType === 'spellbookSpells';
+  const effect = selectedType === 'spellbookEffects';
   const values = Object.entries(omit(data, spell ? COMMON : ['class', 'name', 'description', 'availablePlaceholders']));
   return (
     <EditorFrame title={plainText(readTranslation(data.name).en || readTranslation(data.name).any) || selectedPath} path={selectedPath} yaml={yaml} disabled={disabled} error={error} onYamlChange={onYamlChange} sections={[
@@ -27,7 +28,7 @@ export function SpellbookWorkspace({ selectedType, selectedPath, yaml, assets, d
         id: 'about', label: 'About', problems: data.class ? [] : ['The code of this file is missing. A developer has to set it under Advanced.'], render: () => <>
           <Card title="About">
             <LocalizedText label="Name" value={data.name} disabled={disabled} onChange={(value) => update('name', value)} />
-            {(!spell || data.description != null) && <SpellDescription data={data} label={spell ? 'Old description, replaced by the short text' : 'Description'} disabled={disabled} onChange={update} />}
+            {(!spell || data.description != null) && <SpellDescription data={data} label={spell ? 'Old description, replaced by the short text' : effect ? 'Short text' : 'Description'} hint={effect ? 'What the effect does, on its card below the player list in combat. About 27 characters fit. Leave the name or this empty to use the text of the plugin.' : undefined} disabled={disabled} onChange={update} />}
           </Card>
           {spell && <SkillTooltipCard data={data} disabled={disabled} onChange={update} />}
           <Advanced>
@@ -57,10 +58,10 @@ function isStructure(value: unknown) {
   return isPlainObject(value) || Array.isArray(value);
 }
 
-function SpellDescription({ data, label, disabled, onChange }: { data: Record<string, any>; label: string; disabled: boolean; onChange: (field: string, value: unknown) => void }) {
+function SpellDescription({ data, label, hint, disabled, onChange }: { data: Record<string, any>; label: string; hint?: string; disabled: boolean; onChange: (field: string, value: unknown) => void }) {
   const placeholders = useMemo(() => spellPlaceholders(data.availablePlaceholders), [data.availablePlaceholders]);
   const description = asRecord(data.description);
-  return <TranslationPairField label={label} en={spellDescriptionText(description.en, placeholders)} de={spellDescriptionText(description.de, placeholders)} disabled={disabled}
+  return <TranslationPairField label={label} hint={hint} en={spellDescriptionText(description.en, placeholders)} de={spellDescriptionText(description.de, placeholders)} disabled={disabled}
     placeholders={placeholders.map(({ name }) => `{${name}}`)} onChange={(language, text) => onChange(`description.${language}`, serializeSpellDescription(text, placeholders))} />;
 }
 

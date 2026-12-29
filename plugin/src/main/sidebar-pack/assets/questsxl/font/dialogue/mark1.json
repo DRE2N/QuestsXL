@@ -1,0 +1,13 @@
+{
+  "providers": [
+    {
+      "type": "bitmap",
+      "file": "questsxl:font/dialogue/mark.png",
+      "height": 48,
+      "ascent": -33,
+      "chars": [
+        "\ue7e0\ue7e1\ue7e2\ue7e3\ue7e4"
+      ]
+    }
+  ]
+}

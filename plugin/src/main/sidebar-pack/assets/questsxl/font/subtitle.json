@@ -1,6 +1,13 @@
 {
   "providers": [
     {
+      "type": "ttf",
+      "file": "questsxl:dialogue_bold.ttf",
+      "size": 11,
+      "oversample": 5,
+      "shift": [0, 49]
+    },
+    {
       "type": "reference",
       "id": "minecraft:include/space"
     },

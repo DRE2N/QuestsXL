@@ -1,0 +1,14 @@
+{
+  "providers": [
+    {
+      "type": "ttf",
+      "file": "questsxl:dialogue_medium.ttf",
+      "size": 8,
+      "oversample": 4,
+      "shift": [
+        0,
+        -72
+      ]
+    }
+  ]
+}

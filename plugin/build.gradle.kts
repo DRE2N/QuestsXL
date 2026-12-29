@@ -180,6 +180,11 @@ tasks {
         filteringCharset = Charsets.UTF_8.name()
         dependsOn(verifyRhea)
         from(rheaOutput.map { it.dir("templates") }) { into("rhea/templates") }
+        // Dialogues measure their text with the fonts of the pack
+        from("src/main/rhea/assets") {
+            include("AlegreyaSans-Medium.ttf", "AlegreyaSans-Bold.ttf")
+            into("dialogue")
+        }
     }
     test {
         useJUnitPlatform()

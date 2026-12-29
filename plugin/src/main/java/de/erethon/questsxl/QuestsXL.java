@@ -122,6 +122,7 @@ public final class QuestsXL extends EPlugin {
     private AutoTrackingManager autoTrackingManager;
     private LootChestManager lootChestManager;
     private InteractionManager interactionManager;
+    private de.erethon.questsxl.livingworld.NpcHighlights npcHighlights;
     private PeriodicQuestManager periodicQuestManager;
     private NamedLocationRegistry namedLocationRegistry;
 
@@ -243,6 +244,7 @@ public final class QuestsXL extends EPlugin {
         config.addDefault("apartments.rentCost", 1);
         config.addDefault("apartments.rentDurationMinutes", 1440L);
         config.addDefault("instances.shutdownSaveTimeoutMillis", 5000L);
+        config.addDefault("dialogues.backgroundBlur", true);
         config.options().copyDefaults(true);
         saveConfig();
         reloadConfig();
@@ -397,6 +399,7 @@ public final class QuestsXL extends EPlugin {
         interactionManager = new InteractionManager(this);
         interactionManager.loadInteractions(INTERACTIONS);
         QuestsXL.log("Interaction manager initialized");
+        npcHighlights = new de.erethon.questsxl.livingworld.NpcHighlights(this);
 
         // Initialize periodic quest manager
         QuestsXL.log("Loading periodic quests...");
@@ -424,12 +427,18 @@ public final class QuestsXL extends EPlugin {
     @Override
     public void onDisable() {
         coreLoaded = false;
+        if (dialogueManager != null && databaseManager != null) {
+            dialogueManager.shutdown();
+        }
         if (animationManager != null) {
             animationManager.shutdown();
         }
         // Shutdown instance manager
         if (instanceManager != null) {
             instanceManager.shutdown();
+        }
+        if (npcHighlights != null) {
+            npcHighlights.shutdown();
         }
         // Shutdown interaction manager
         if (interactionManager != null) {

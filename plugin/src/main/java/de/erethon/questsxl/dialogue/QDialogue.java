@@ -12,6 +12,7 @@ import de.erethon.questsxl.error.FriendlyError;
 import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.bukkit.entity.Entity;
 
 import java.io.File;
 import java.util.Collection;
@@ -137,13 +138,13 @@ public class QDialogue implements QComponent {
 
     public ActiveDialogue start(Quester quester, Runnable onFinish) {
         if (quester instanceof QPlayer player && canStart(player)) {
-            return startAfterConditionCheck(player, onFinish);
+            // A quest can let an NPC next to the player talk
+            Entity speaker = npcId == null || npcId.isBlank() ? null : QDialogueManager.findNearestNpc(npcId, player.getPlayer());
+            ActiveDialogue activeDialogue = new ActiveDialogue(player, this, onFinish, null, speaker == null ? null : speaker.getUniqueId());
+            activeDialogue.start();
+            return activeDialogue;
         }
         return null;
-    }
-
-    ActiveDialogue startAfterConditionCheck(QPlayer player, Runnable onFinish) {
-        return startAfterConditionCheck(player, onFinish, null);
     }
 
     ActiveDialogue startAfterConditionCheck(QPlayer player, Runnable onFinish, UUID npcEntityId) {

@@ -990,7 +990,7 @@ function setPathValue(target: Record<string, any>, path: string, value: unknown)
 
 function isCommonParam(key: string) {
   return [
-    'display', 'displayText', 'hidden', 'cancel', 'conditions', 'runAfter', 'onSuccess', 'onFail', 'onConditionFail', 'onProgress', 'onComplete',
+    'display', 'displayText', 'hidden', 'highlight', 'cancel', 'conditions', 'runAfter', 'onSuccess', 'onFail', 'onConditionFail', 'onProgress', 'onComplete',
     'scopeSuccess', 'scopeProgress', 'scopeConditionFail', 'scopeFail', 'scopeComplete', 'optional', 'persistent', 'global', 'goal'
   ].includes(key);
 }

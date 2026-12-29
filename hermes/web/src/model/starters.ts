@@ -228,7 +228,6 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
       activeDays: 14,
       minActivePlayers: 10,
       dominantShare: 0.4,
-      freeSwitch: { maxLevel: 10, days: 7 },
       recruit: { days: 14, vaultBonus: 0.5, commands: [] }
     });
   }

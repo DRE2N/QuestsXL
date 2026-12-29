@@ -9,9 +9,6 @@ import de.erethon.questsxl.common.QRegistries;
 import de.erethon.questsxl.common.script.QTranslatable;
 import de.erethon.questsxl.error.FriendlyError;
 import de.erethon.questsxl.player.QPlayer;
-import net.kyori.adventure.text.Component;
-import net.kyori.adventure.text.event.ClickEvent;
-import net.kyori.adventure.text.minimessage.MiniMessage;
 import org.bukkit.entity.Player;
 
 import java.util.HashMap;
@@ -37,25 +34,13 @@ public class DialogueOption implements QComponent {
         this.dialogueStage = stage;
     }
 
-    public void show(Player player) {
-        show(player, isDefault);
+    public QTranslatable getText() {
+        return displayText;
     }
 
-    public void show(Player player, boolean selected) {
-        String prefix = selected ? "<gray> <gold>></gold> <dark_gray>[</dark_gray><i>" : "<gray> - <dark_gray>[</dark_gray><i>";
-        Component component = MiniMessage.miniMessage().deserialize(prefix)
-                .append(displayText.get())
-                .append(MiniMessage.miniMessage().deserialize("<dark_gray>]"));
-        if (hoverHint != null) {
-            component = component.hoverEvent(hoverHint.get());
-        }
-        component = component.clickEvent(ClickEvent.callback(
-                (clickEvent) -> {
-                    onCallback(player);
-                }
-        ));
-        QPlayer qplayer = QPlayer.get(player);
-        qplayer.sendMarkedMessage(component);
+    /** What choosing this means, such as its price, or null. */
+    public QTranslatable getHint() {
+        return hoverHint;
     }
 
     private void onCallback(Player player) {
@@ -112,6 +97,7 @@ public class DialogueOption implements QComponent {
                 throw new RuntimeException("The next stage index is invalid: " + index);
             }
             nextStage = dialogueStage.dialogue.getStages().get(index);
+            nextStageIndex = index;
         }
     }
 

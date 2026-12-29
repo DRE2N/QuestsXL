@@ -1,0 +1,119 @@
+{
+  "providers": [
+    {
+      "type": "space",
+      "advances": {
+        "\ue600": 1,
+        "\ue601": 2,
+        "\ue602": 4,
+        "\ue603": 8,
+        "\ue604": 16,
+        "\ue605": 32,
+        "\ue606": 64,
+        "\ue607": 128,
+        "\ue608": 256,
+        "\ue610": -1,
+        "\ue611": -2,
+        "\ue612": -4,
+        "\ue613": -8,
+        "\ue614": -16,
+        "\ue615": -32,
+        "\ue616": -64,
+        "\ue617": -128,
+        "\ue618": -256,
+        "\ue620": 0.25,
+        "\ue621": 0.5
+      }
+    },
+    {
+      "type": "bitmap",
+      "file": "questsxl:font/dialogue/panel_3.png",
+      "height": 58,
+      "ascent": -7,
+      "chars": [
+        "\ue700\ue701\ue702\ue703\ue704"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "questsxl:font/dialogue/panel_4.png",
+      "height": 70,
+      "ascent": 5,
+      "chars": [
+        "\ue705\ue706\ue707\ue708\ue709"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "questsxl:font/dialogue/panel_5.png",
+      "height": 82,
+      "ascent": 17,
+      "chars": [
+        "\ue70a\ue70b\ue70c\ue70d\ue70e"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "questsxl:font/dialogue/panel_6.png",
+      "height": 94,
+      "ascent": 29,
+      "chars": [
+        "\ue70f\ue710\ue711\ue712\ue713"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "questsxl:font/dialogue/panel_7.png",
+      "height": 106,
+      "ascent": 41,
+      "chars": [
+        "\ue714\ue715\ue716\ue717\ue718"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "questsxl:font/dialogue/panel_8.png",
+      "height": 118,
+      "ascent": 53,
+      "chars": [
+        "\ue719\ue71a\ue71b\ue71c\ue71d"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "questsxl:font/dialogue/panel_9.png",
+      "height": 130,
+      "ascent": 65,
+      "chars": [
+        "\ue71e\ue71f\ue720\ue721\ue722"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "questsxl:font/dialogue/panel_10.png",
+      "height": 142,
+      "ascent": 77,
+      "chars": [
+        "\ue723\ue724\ue725\ue726\ue727"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "questsxl:font/dialogue/panel_11.png",
+      "height": 154,
+      "ascent": 89,
+      "chars": [
+        "\ue728\ue729\ue72a\ue72b\ue72c"
+      ]
+    },
+    {
+      "type": "bitmap",
+      "file": "questsxl:font/dialogue/panel_12.png",
+      "height": 166,
+      "ascent": 101,
+      "chars": [
+        "\ue72d\ue72e\ue72f\ue730\ue731"
+      ]
+    }
+  ]
+}

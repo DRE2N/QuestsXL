@@ -24,11 +24,9 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.event.ClickEvent;
 import net.kyori.adventure.text.event.HoverEvent;
 import net.kyori.adventure.text.format.NamedTextColor;
-import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.format.TextDecoration;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.serializer.gson.GsonComponentSerializer;
-import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.kyori.adventure.translation.GlobalTranslator;
 import net.minecraft.server.level.ServerPlayer;
 import org.bukkit.Location;
@@ -66,6 +64,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     private final Set<ActiveObjective> currentObjectives = new HashSet<>();
     private final List<Component> chatQueue = new CopyOnWriteArrayList<>();
     private final List<String> dialogueRecollection = new ArrayList<>();
+    private final Set<String> readDialogueLines = new HashSet<>();
 
     private final Set<QRegion> currentRegions = new HashSet<>();
     private final ConcurrentHashMap<String, Integer> scores = new ConcurrentHashMap<>();
@@ -458,50 +457,29 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
         }
     }
 
-    public void endDialogueAndSendRecollection(String sender) {
-        StringBuilder hoverText = new StringBuilder();
-        for (String s : dialogueRecollection) {
-            hoverText.append(s + "\n");
-        }
-        Component recollection = Component.text("Dialog mit " + sender + " beendet.", NamedTextColor.GRAY)
-                .hoverEvent(HoverEvent.showText(Component.text(hoverText.toString())))
-                .decorate(TextDecoration.ITALIC);
-        player.sendMessage(recollection);
+    /** Whether the player has read this text since they joined. */
+    public boolean hasReadDialogueLine(@NotNull String text) {
+        return readDialogueLines.contains(text);
     }
 
-    public void sendConversationMsg(@NotNull QTranslatable translatable, QTranslatable senderName, int id, int max, boolean hasMoreMessages) {
-        renderConversationMsg(translatable, senderName, id, max, hasMoreMessages, true);
+    public void markDialogueLineRead(@NotNull String text) {
+        readDialogueLines.add(text);
     }
 
-    public void redrawConversationMsg(@NotNull QTranslatable translatable, QTranslatable senderName, int id, int max, boolean hasMoreMessages) {
-        renderConversationMsg(translatable, senderName, id, max, hasMoreMessages, false);
+    public void clearDialogueRecollection() {
+        dialogueRecollection.clear();
     }
 
-    private void renderConversationMsg(@NotNull QTranslatable translatable, QTranslatable senderName, int id, int max,
-                                       boolean hasMoreMessages, boolean addToRecollection) {
-        Component message = translatable.get();
-        Component renderedMessage = GlobalTranslator.render(message, getPlayer().locale());
-        renderedMessage = renderedMessage.colorIfAbsent(TextColor.color(220, 220, 220)); // A nice light gray
+    public void addDialogueRecollection(@NotNull String speaker, @NotNull String text) {
+        dialogueRecollection.add(speaker + ": " + text);
+    }
 
-        sendMessagesInQueue(true);
-        String plainSenderName = PlainTextComponentSerializer.plainText().serialize(GlobalTranslator.render(senderName.get(), getPlayer().locale()));
-        sendMarkedMessage(Component.empty());
-        sendMarkedMessage(Component.empty());
-        sendMarkedMessage(Component.empty());
-        Component skipButton = Component.empty();
-        if (hasMoreMessages) {
-            skipButton = miniMessage.deserialize(" <gray>[<yellow><click:run_command:'/q dialogue next'>>></click></yellow>]")
-                    .append(Component.text("").clickEvent(ClickEvent.runCommand("qxl_marker")));
-        }
-        Component header = miniMessage.deserialize("<green>                      <b>" + plainSenderName + "<!b> <dark_gray> -  <gray>[" + id + "/" + max + "]");
-        sendMarkedMessage(header.append(skipButton));
-        sendMarkedMessage(Component.empty());
-        sendMarkedMessage(renderedMessage);
-        if (addToRecollection) {
-            dialogueRecollection.add(plainSenderName + ": " + PlainTextComponentSerializer.plainText().serialize(renderedMessage));
-        }
-        sendMarkedMessage(Component.empty());
-
+    /** Leaves a line in the chat that shows the whole dialogue on hover. */
+    public void sendDialogueRecollection(@NotNull String speaker) {
+        if (dialogueRecollection.isEmpty()) return;
+        String label = player.locale().getLanguage().equals("de") ? "Gespräch mit " + speaker : "Conversation with " + speaker;
+        player.sendMessage(Component.text(label, NamedTextColor.GRAY, TextDecoration.ITALIC)
+                .hoverEvent(HoverEvent.showText(Component.text(String.join("\n", dialogueRecollection)))));
     }
 
     public void sendMarkedMessage(Component component) {
