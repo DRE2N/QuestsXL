@@ -17,6 +17,7 @@ from brush import noise, stroke  # noqa: E402
 
 ASSETS = Path("src/main/sidebar-pack/assets/questsxl")
 FONTS, ART = ASSETS / "font/dialogue", ASSETS / "textures/font/dialogue"
+WEB = Path("../hermes/web/src/assets/dialogue")  # the preview in Hermes shows the same panel
 WIDTH, PIECES, ROW = 360, 5, 12
 MIN_ROWS, MAX_ROWS, MARKED_ROWS = 3, 12, 8
 PADDING = 22  # above, below and between the rows together
@@ -106,3 +107,6 @@ for weight, file in ("", "Medium"), ("_bold", "Bold"):
         for row in range(MAX_ROWS):
             write(f"{part}{row}{weight}", [{"type": "ttf", "file": f"questsxl:dialogue_{file.lower()}.ttf", "size": 11,
                                             "oversample": 4, "shift": [0, BASE - LOWEST - row * ROW - lift]}])
+WEB.mkdir(parents=True, exist_ok=True)
+for file in [*ART.glob("*.png"), *(ASSETS / "font").glob("dialogue_*.ttf")]:
+    shutil.copyfile(file, WEB / file.name)
