@@ -243,6 +243,7 @@ public final class QuestsXL extends EPlugin {
         config.addDefault("apartments.rentCost", 1);
         config.addDefault("apartments.rentDurationMinutes", 1440L);
         config.addDefault("instances.shutdownSaveTimeoutMillis", 5000L);
+        config.addDefault("dialogues.backgroundBlur", true);
         config.options().copyDefaults(true);
         saveConfig();
         reloadConfig();
@@ -424,6 +425,9 @@ public final class QuestsXL extends EPlugin {
     @Override
     public void onDisable() {
         coreLoaded = false;
+        if (dialogueManager != null && databaseManager != null) {
+            dialogueManager.shutdown();
+        }
         if (animationManager != null) {
             animationManager.shutdown();
         }

@@ -14,7 +14,12 @@ import java.util.regex.Pattern;
 /** Finds parts of a dialogue that players never get to see or can't use. */
 final class DialogueChecks {
     private static final Pattern NEXT = Pattern.compile("(?:^|\\|)\\s*next=\\s*(\\d+)\\s*(?=\\||$)");
-    private static final Pattern DELAY = Pattern.compile("(?s).*\\|\\s*\\d+\\s*");
+    private static final Pattern LANGUAGE = Pattern.compile("(?:^|;)\\s*(?:en|de)=");
+    private static final Pattern DELAY = Pattern.compile("\\|\\s*\\d+\\s*$"), TAG = Pattern.compile("<[^<>]*>");
+    /** About what fits into the three rows of the dialogue panel. */
+    private static final int LONG_LINE = 190;
+    /** Every answer that a number key can choose. */
+    private static final int MOST_OPTIONS = 4;
 
     private DialogueChecks() {}
 
@@ -36,9 +41,12 @@ final class DialogueChecks {
                         "Turn off that it continues by itself, or remove the options.");
             }
             List<String> messages = stage.getStringList("messages");
-            for (int i = 0; i < messages.size() - 1; i++) {
-                if (DELAY.matcher(messages.get(i)).matches()) continue;
-                warn(diagnostics, source, "QXL-DIALOGUE-NO-DELAY", path + ".messages[" + i + "]", "The next line appears at once, so nobody can read this one.", "Add a delay.");
+            for (int i = 0; i < messages.size(); i++) {
+                if (longest(messages.get(i)) <= LONG_LINE) continue;
+                warn(diagnostics, source, "QXL-DIALOGUE-LONG-LINE", path + ".messages[" + i + "]", "This line does not fit on one page of the dialogue.", "Split it into two lines.");
+            }
+            if (!continues(stage) && stage.getStringList("options").size() > MOST_OPTIONS) {
+                warn(diagnostics, source, "QXL-DIALOGUE-MANY-OPTIONS", path + ".options", "Only the first " + MOST_OPTIONS + " answers have a number key.", "Use fewer answers or another stage.");
             }
         }
     }
@@ -63,6 +71,13 @@ final class DialogueChecks {
             if (matcher.find()) targets.add(matcher.group(1));
         }
         return targets;
+    }
+
+    private static int longest(String message) {
+        String text = TAG.matcher(DELAY.matcher(message).replaceFirst("")).replaceAll("");
+        int longest = 0;
+        for (String translation : LANGUAGE.split(text)) longest = Math.max(longest, translation.strip().length());
+        return longest;
     }
 
     private static boolean continues(ConfigurationSection stage) {

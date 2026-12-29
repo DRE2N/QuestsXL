@@ -34,7 +34,6 @@ import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.player.PlayerJoinEvent;
-import org.bukkit.event.player.PlayerItemHeldEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
@@ -206,28 +205,6 @@ public class PlayerListener extends AbstractListener {
                     player.getPlayer(), QuestsXL.ERROR + "Du kannst den Chat jetzt nicht nutzen."));
         }
     }
-
-    @EventHandler(ignoreCancelled = true)
-    public void onHeldItemChange(PlayerItemHeldEvent event) {
-        QPlayer qPlayer = databaseManager.getCurrentPlayer(event.getPlayer());
-        if (qPlayer == null || qPlayer.getActiveDialogue() == null) {
-            return;
-        }
-
-        int direction;
-        if (event.getNewSlot() == Math.floorMod(event.getPreviousSlot() + 1, 9)) {
-            direction = 1;
-        } else if (event.getNewSlot() == Math.floorMod(event.getPreviousSlot() - 1, 9)) {
-            direction = -1;
-        } else {
-            return;
-        }
-
-        if (qPlayer.getActiveDialogue().changeSelectedOption(direction)) {
-            event.setCancelled(true);
-        }
-    }
-
 
     @EventHandler
     public void onBreak(BlockBreakEvent event) {

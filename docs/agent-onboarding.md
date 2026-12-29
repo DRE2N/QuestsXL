@@ -889,6 +889,8 @@ play_dialogue: dialogue=blacksmith_intro
 play_cutscene: cutscene=city_arrival_cinematic
 ```
 
+Next to the NPC (`npcId`, 8 blocks) every line waits for a click. Without the NPC, lines follow each other after their delay, or after the time it takes to read them if they have none. Keep lines below 190 characters, at most four options per stage, and hints to a few words.
+
 Dialogues can contain branching choices that trigger `start_quest` or `stage` actions internally. If a referenced dialogue does not exist, loading will fail with an error.
 
 ---

@@ -24,12 +24,12 @@ class DialogueChecksTest {
 
     @Test
     void findsWhatPlayersNeverSee() {
-        assertEquals(List.of("QXL-DIALOGUE-OPTIONS-IGNORED stages.0.options", "QXL-DIALOGUE-NO-DELAY stages.0.messages[0]", "QXL-DIALOGUE-UNREACHABLE stages.2"), check("""
+        assertEquals(List.of("QXL-DIALOGUE-OPTIONS-IGNORED stages.0.options", "QXL-DIALOGUE-LONG-LINE stages.0.messages[1]", "QXL-DIALOGUE-UNREACHABLE stages.2"), check("""
                 stages:
-                  '0': {id: hello, messages: ['en=Hi', 'en=Well?'], options: ['text=en=Go|next=2']}
+                  '0': {id: hello, messages: ['en=Hi', 'en=Well?;de=%s'], options: ['text=en=Go|next=2']}
                   '1': {id: more, messages: ['en=More'], autoNext: false}
                   '2': {id: end, messages: ['en=Bye']}
-                """));
+                """.formatted("Tja ".repeat(50) + "und?")));
     }
 
     @Test

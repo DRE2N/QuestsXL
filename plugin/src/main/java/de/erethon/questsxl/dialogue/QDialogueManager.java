@@ -44,6 +44,7 @@ public class QDialogueManager extends Registry<String, QDialogue> {
             }
         }
         QuestsXL.log("Loaded " + size() + " dialogues.");
+        QuestsXL.get().getServer().getScheduler().runTaskAsynchronously(QuestsXL.get(), DialoguePanel::prepare);
     }
 
     public void onNPCRightClick(String npcId, Player player) {
@@ -84,7 +85,7 @@ public class QDialogueManager extends Registry<String, QDialogue> {
         }
     }
 
-    private Entity findNearestNpc(String npcId, Player player) {
+    static Entity findNearestNpc(String npcId, Player player) {
         Entity nearest = null;
         double nearestDistance = Double.MAX_VALUE;
         for (Entity entity : player.getNearbyEntities(8, 8, 8)) {
@@ -100,6 +101,16 @@ public class QDialogueManager extends Registry<String, QDialogue> {
             }
         }
         return nearest;
+    }
+
+    /** Gives players back their controls. */
+    public void shutdown() {
+        for (Player player : QuestsXL.get().getServer().getOnlinePlayers()) {
+            QPlayer qPlayer = QuestsXL.get().getDatabaseManager().getCachedCurrentPlayer(player);
+            if (qPlayer != null && qPlayer.getActiveDialogue() != null) {
+                qPlayer.getActiveDialogue().cancel();
+            }
+        }
     }
 
     public Registry<String, String> getNPCRegistry() {
