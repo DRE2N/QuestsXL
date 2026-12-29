@@ -21,6 +21,8 @@ export function DialogueTalk({ doc, names, selection, onSelect }: { doc: Dialogu
   const end = useRef<HTMLDivElement>(null);
   useEffect(() => { if (choices.length > 0) end.current?.scrollIntoView({ block: 'nearest' }); }, [choices]);
   const sender = textIn(doc.sender, language) ?? textIn(doc.sender, 'en') ?? '';
+  const question = talk.options.length > 0 ? [...talk.lines].reverse().find((line) => line.kind === 'line') : undefined;
+  const first = Math.max(0, talk.options.findIndex((option) => option.default));
   const flip = (stage: string) => setRefused((current) => { const next = new Set(current); if (!next.delete(stage)) next.add(stage); return next; });
 
   return (
@@ -32,12 +34,17 @@ export function DialogueTalk({ doc, names, selection, onSelect }: { doc: Dialogu
         <Button size="compact-sm" variant="subtle" leftSection={<IconRefresh size={15} />} disabled={choices.length === 0 && refused.size === 0} onClick={() => { setChoices([]); setRefused(new Set()); }}>Start over</Button>
       </header>
       <h3>{withoutTags(sender) || 'No name yet'}</h3>
-      <ol>{talk.lines.map((line, index) => <Line key={index} line={line} language={language} names={names} selection={selection} onSelect={onSelect} onFlip={flip} />)}</ol>
-      {talk.options.length > 0 && <div className="talkOptions" role="group" aria-label="Answers">
+      <ol>{talk.lines.filter((line) => line !== question).map((line, index) => <Line key={index} line={line} language={language} names={names} selection={selection} onSelect={onSelect} onFlip={flip} />)}</ol>
+      {question && <section className="talkPanel" aria-label="In the game">
+        <header><b>{withoutTags(sender) || 'No name yet'}</b><small>{language === 'de' ? 'Mausrad oder 1–' : 'Scroll or 1–'}{Math.min(4, talk.options.length)}</small></header>
+        <p><Spoken text={question.text} language={language} /></p>
         {talk.options.map((option, index) => (
-          <button key={index} type="button" title={withoutTags(textIn(option.hint, language) ?? '')} onClick={() => setChoices([...choices, index])}><Spoken text={option.text} language={language} /></button>
+          <button key={index} type="button" className={index === first ? 'first' : ''} onClick={() => setChoices([...choices, index])}>
+            <b>{index + 1}</b><span><Spoken text={option.text} language={language} /></span>
+            {option.hint && <small>{withoutTags(textIn(option.hint, language) ?? textIn(option.hint, 'en') ?? '')}</small>}
+          </button>
         ))}
-      </div>}
+      </section>}
       <div ref={end} />
     </div>
   );

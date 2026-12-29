@@ -16,6 +16,7 @@ import {
   type DialogueDocument, type DialogueMessage, type DialogueOption, type DialogueSelection, type DialogueStage
 } from '../../model/dialogue';
 import { DialogueTalk } from './DialogueTalk';
+import { dialogueAdvice } from '../../model/dialogueTalk';
 import { patchYaml } from '../../model/yamlPatch';
 
 export function DialogueWorkspace({ selectedPath, yaml, catalog, assets, disabled, onYamlChange }: { selectedPath: string; yaml: string; catalog: Catalog; assets: AssetCatalog; disabled: boolean; onYamlChange: (yaml: string) => void }) {
@@ -42,6 +43,7 @@ export function DialogueWorkspace({ selectedPath, yaml, catalog, assets, disable
         <div className="dialogueGraph">{content}</div>
         <Paper className="dialogueInspector" p="md" withBorder>
           <DialogueValidation errors={errors} />
+          <DialogueAdvice doc={doc} onSelect={setSelection} />
           <DialogueInspector doc={doc} selection={selected} catalog={catalog} assets={assets} variables={variables} disabled={disabled} onMutate={mutate} />
         </Paper>
       </div>
@@ -209,7 +211,7 @@ function MessageInspector({ stage, message, index, variables, disabled, onMutate
         <MoveDeleteButtons disabled={disabled} canUp={index > 0} canDown={index < stage.messages.length - 1} onUp={() => onMutate((draft) => moveMessage(draft, stage.key, index, -1))} onDown={() => onMutate((draft) => moveMessage(draft, stage.key, index, 1))} onDelete={() => onMutate((draft) => deleteMessage(draft, stage.key, index))} />
       </Group>
       <ValueField label="Message" value={message.text} kind="translatable" disabled={disabled} variables={variables} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).messages[index].text = String(value ?? ''); })} />
-      <NumberInput label="Pause before the next one" description="Empty: the next one follows right away." suffix=" s" min={0} step={0.5} decimalScale={2} value={message.delay === '' ? '' : Number(message.delay) / 20} disabled={disabled} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).messages[index].delay = value === '' ? '' : Math.round(Number(value) * 20); })} />
+      <NumberInput label="Pause before the next one" description="Only without an NPC nearby. Next to one, players click to go on. Empty: long enough to read." suffix=" s" min={0} step={0.5} decimalScale={2} value={message.delay === '' ? '' : Number(message.delay) / 20} disabled={disabled} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).messages[index].delay = value === '' ? '' : Math.round(Number(value) * 20); })} />
     </Stack>
   );
 }
@@ -245,7 +247,7 @@ function OptionInspector({ stage, option, index, doc, catalog, assets, variables
         <MoveDeleteButtons disabled={disabled} canUp={index > 0} canDown={index < stage.options.length - 1} onUp={() => onMutate((draft) => moveOption(draft, stage.key, index, -1))} onDown={() => onMutate((draft) => moveOption(draft, stage.key, index, 1))} onDelete={() => onMutate((draft) => deleteOption(draft, stage.key, index))} />
       </Group>
       <ValueField label="Answer" description="What the player says." value={option.text} kind="translatable" disabled={disabled} variables={variables} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).options[index].text = String(value ?? ''); })} />
-      <ValueField label="Hint" description="Shown when a player points at the answer." value={option.hint} kind="translatable" disabled={disabled} variables={variables} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).options[index].hint = String(value ?? ''); })} />
+      <ValueField label="Hint" description="Shown next to the answer, such as a price. Keep it short." value={option.hint} kind="translatable" disabled={disabled} variables={variables} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).options[index].hint = String(value ?? ''); })} />
       <Select label="Leads to" data={stageOptions} value={option.next} disabled={disabled} searchable onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).options[index].next = value || ''; })} />
       <ValueField label="Chosen first" description="The answer that is selected when the stage opens." value={option.default} kind="boolean" disabled={disabled} onChange={(value) => onMutate((draft) => { findStage(draft, stage.key).options[index].default = Boolean(value); })} />
       <QxlSlotEditor title="Then" slot="actions" category="action" entries={option.actions} catalog={catalog} assets={assets} variableOptions={variables} disabled={disabled} onChange={(entries) => onMutate((draft) => { findStage(draft, stage.key).options[index].actions = entries; })} />
@@ -270,6 +272,19 @@ function DialogueValidation({ errors }: { errors: Record<string, string> }) {
   return (
     <Alert color="red" variant="light" mb="sm" title={`${entries.length} problem${entries.length === 1 ? '' : 's'}`}>
       <Stack gap={2}>{entries.map(([field, message]) => <Text key={field} size="sm"><b>{field}</b>: {message}</Text>)}</Stack>
+    </Alert>
+  );
+}
+
+function DialogueAdvice({ doc, onSelect }: { doc: DialogueDocument; onSelect: (selection: DialogueSelection) => void }) {
+  const advice = doc.parseError ? [] : dialogueAdvice(doc);
+  if (advice.length === 0) return null;
+  return (
+    <Alert color="yellow" variant="light" mb="sm" title="Hard to read in the game">
+      <Stack gap={2} align="flex-start">{advice.map(({ stage, index, text }) => (
+        <Button key={`${stage}-${index}`} size="compact-sm" variant="subtle" color="yellow" h="auto" styles={{ label: { whiteSpace: 'normal', textAlign: 'left' } }}
+          onClick={() => onSelect(index == null ? { kind: 'stage', stageKey: stage } : { kind: 'message', stageKey: stage, index })}>Stage {stage}: {text}</Button>
+      ))}</Stack>
     </Alert>
   );
 }

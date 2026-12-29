@@ -3,7 +3,7 @@
 .talk header > span { flex: 1; }
 .talk h3 { margin: 0 0 8px; font-size: 16px; }
 .talk ol { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
-.talk li button, .talkOptions button { border: 0; font: inherit; font-size: 15px; line-height: 1.45; text-align: left; cursor: pointer; }
+.talk li button, .talkPanel button { border: 0; font: inherit; font-size: 15px; line-height: 1.45; text-align: left; cursor: pointer; }
 .talk em { color: var(--mantine-color-yellow-5); font-style: normal; }
 .talk button:focus-visible { outline: 2px solid var(--mantine-color-gold-4); }
 
@@ -19,6 +19,12 @@
 .talkNote svg { flex: 0 0 auto; width: 16px; height: 16px; }
 .talk li .talkFlip { padding: 0 4px; background: none; color: var(--mantine-color-gold-4); font-size: 13.5px; white-space: nowrap; }
 
-.talkOptions { display: grid; justify-items: end; gap: 6px; margin-top: 16px; }
-.talkOptions button { max-width: 480px; padding: 8px 14px; border-radius: 12px; background: none; box-shadow: inset 0 0 0 1px var(--mantine-color-gold-6); color: var(--mantine-color-gold-2); }
-.talkOptions button:hover { background: var(--mantine-color-dark-6); }
+/* Like the panel in the game */
+.talkPanel { margin-top: 18px; padding: 12px 0 10px; border-radius: 3px; background: linear-gradient(#1d1b18, #0e1216 60%); color: #f1ece2; font-size: 15px; line-height: 1.45; }
+.talk .talkPanel header { justify-content: space-between; margin: 0 16px 8px; padding-bottom: 5px; border-bottom: 1px solid #ce9c4e80; color: #f0c878; }
+.talkPanel p { margin: 0 16px 8px; }
+.talkPanel small { color: #c3c9c8; font-size: 13.5px; }
+.talkPanel button { display: flex; align-items: baseline; gap: 12px; width: 100%; padding: 3px 16px 3px 13px; border-left: 3px solid transparent; background: none; color: #c3c9c8; }
+.talkPanel button span { flex: 1; }
+.talkPanel button.first, .talkPanel button:hover { border-left-color: #ce9c4e; background: #5c482a99; color: #fff; }
+.talkPanel button.first b, .talkPanel button.first small, .talkPanel button:hover b, .talkPanel button:hover small { color: #f0c878; }
