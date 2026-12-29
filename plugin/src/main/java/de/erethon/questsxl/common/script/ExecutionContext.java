@@ -6,10 +6,15 @@ import de.erethon.questsxl.error.FriendlyError;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.livingworld.QEvent;
 import de.erethon.questsxl.player.QPlayer;
+import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.TextReplacementConfig;
 import org.bukkit.entity.Player;
 
 import java.util.HashMap;
 import java.util.Map;
+import java.util.TreeMap;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -26,18 +31,47 @@ import java.util.regex.Pattern;
  *   1. Cache (already resolved this frame)
  *   2. Built-in variables derived from the Quester (player_name, player_x, …)
  *   3. VariableProvider components walking up the parent chain from the originating component
+ *   4. Shared variables that other plugins registered
  *
  * Unresolved variables are kept as their literal %name% form and a warning is logged.
  */
 public class ExecutionContext {
 
     private static final Pattern VAR_PATTERN = Pattern.compile("%([a-zA-Z0-9_]+)%");
+    private static final Map<String, SharedVariable> SHARED = new ConcurrentHashMap<>();
     private static final ThreadLocal<ExecutionContext> CURRENT = new ThreadLocal<>();
     private static final ThreadLocal<Integer> DEPTH = ThreadLocal.withInitial(() -> 0);
 
     private final Quester quester;
     private final QComponent originComponent;
     private final Map<String, QVariable> cache = new HashMap<>();
+
+    /**
+     * @param source  the plugin that knows the value, shown in the editor
+     * @param numeric whether the value is a number
+     */
+    public record SharedVariable(String source, boolean numeric, Function<Quester, QVariable> value) {
+    }
+
+    /** Makes a value of another plugin available everywhere as %name%. */
+    public static void registerShared(String name, SharedVariable variable) {
+        SHARED.put(name, variable);
+    }
+
+    public static Map<String, SharedVariable> getShared() {
+        return new TreeMap<>(SHARED);
+    }
+
+    /** Fills the variables in a text that is about to be shown. Unknown ones stay as they are. */
+    public static Component resolveText(Quester quester, Component text) {
+        try (ReboundFrame ignored = rebind(quester, null)) {
+            ExecutionContext context = CURRENT.get();
+            return text.replaceText(TextReplacementConfig.builder().match(VAR_PATTERN).replacement((match, original) -> {
+                QVariable variable = context.resolve(match.group(1));
+                return variable == null ? original : Component.text(variable.asString());
+            }).build());
+        }
+    }
 
     private ExecutionContext(Quester quester, QComponent originComponent) {
         this(quester, originComponent, Map.of());
@@ -336,7 +370,12 @@ public class ExecutionContext {
             current = current.getParent();
         }
 
-        return null;
+        // 3. Values of other plugins
+        SharedVariable shared = SHARED.get(name);
+        if (shared == null) return null;
+        QVariable value = shared.value().apply(quester);
+        if (value != null) cache.put(name, value);
+        return value;
     }
 
     /**

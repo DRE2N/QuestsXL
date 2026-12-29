@@ -9,6 +9,9 @@ import io.papermc.paper.adventure.PaperAdventure;
 import net.kyori.adventure.text.Component;
 import net.minecraft.core.component.DataComponents;
 import net.minecraft.network.protocol.game.ClientboundBlockChangedAckPacket;
+import net.minecraft.network.protocol.game.ClientboundDeleteChatPacket;
+import net.minecraft.network.protocol.game.ClientboundDisguisedChatPacket;
+import net.minecraft.network.protocol.game.ClientboundPlayerChatPacket;
 import net.minecraft.network.protocol.game.ClientboundSetActionBarTextPacket;
 import net.minecraft.network.protocol.game.ClientboundSetHeldSlotPacket;
 import net.minecraft.network.protocol.game.ClientboundSetPlayerInventoryPacket;
@@ -34,12 +37,15 @@ import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 import org.jetbrains.annotations.Nullable;
 
+import java.util.ArrayDeque;
 import java.util.Queue;
 import java.util.concurrent.ConcurrentLinkedQueue;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Takes the mouse and the number keys of a player for a dialogue, so that nothing in the world and no skill reacts to
- * them, and keeps the texts of others out of the action bar while the dialogue is there.
+ * them, and keeps the texts of others out of the action bar while the dialogue is there. The client draws the chat over
+ * the action bar, so new chat messages wait until the dialogue is over.
  */
 final class DialogueInput extends ChannelDuplexHandler {
 
@@ -62,10 +68,17 @@ final class DialogueInput extends ChannelDuplexHandler {
     private static final long CLICK_PAUSE_NANOS = 280_000_000;
     private static final long REST_AFTER_NANOS = 300_000_000;
     private static final long REST_TIMEOUT_NANOS = 1_000_000_000;
+    /** The next dialogue can follow right away. Its handler takes over the messages that wait. */
+    private static final long LINGER_MILLIS = 150;
+
+    private record Held(Object message, ChannelPromise promise) {
+    }
 
     private final Player player;
     private final ServerPlayer handle;
     private final Queue<Action> actions = new ConcurrentLinkedQueue<>();
+    /** Chat in the order it was sent, which signed messages need. Only for the network thread. */
+    private final Queue<Held> chat = new ArrayDeque<>();
     private volatile boolean capturing;
     private volatile boolean sneaking;
     private volatile boolean dropped;
@@ -90,6 +103,10 @@ final class DialogueInput extends ChannelDuplexHandler {
         channel.eventLoop().execute(() -> {
             ChannelPipeline pipeline = channel.pipeline();
             if (pipeline.get("packet_handler") == null) return;
+            if (pipeline.get(NAME) instanceof DialogueInput before) {
+                chat.addAll(before.chat);
+                before.chat.clear();
+            }
             if (pipeline.get(NAME) != null) pipeline.remove(NAME);
             pipeline.addBefore("packet_handler", NAME, this);
         });
@@ -98,9 +115,11 @@ final class DialogueInput extends ChannelDuplexHandler {
     void disconnect() {
         setCapturing(false);
         Channel channel = handle.connection.connection.channel;
-        channel.eventLoop().execute(() -> {
-            if (channel.pipeline().get(NAME) == this) channel.pipeline().remove(this);
-        });
+        channel.eventLoop().schedule(() -> {
+            if (channel.pipeline().get(NAME) != this) return;
+            releaseChat(channel.pipeline().context(this));
+            channel.pipeline().remove(this);
+        }, LINGER_MILLIS, TimeUnit.MILLISECONDS);
     }
 
     boolean isCapturing() {
@@ -155,7 +174,27 @@ final class DialogueInput extends ChannelDuplexHandler {
     }
 
     void setExclusive(boolean exclusive) {
+        if (this.exclusive == exclusive) return;
         this.exclusive = exclusive;
+        if (exclusive) return;
+        Channel channel = handle.connection.connection.channel;
+        channel.eventLoop().execute(() -> {
+            ChannelHandlerContext context = channel.pipeline().context(this);
+            if (context != null) releaseChat(context);
+        });
+    }
+
+    private void releaseChat(ChannelHandlerContext context) {
+        if (chat.isEmpty()) return;
+        for (Held held = chat.poll(); held != null; held = chat.poll()) context.write(held.message(), held.promise());
+        context.flush();
+    }
+
+    private static boolean isChat(Object message) {
+        return message instanceof ClientboundSystemChatPacket system && !system.overlay()
+                || message instanceof ClientboundPlayerChatPacket
+                || message instanceof ClientboundDisguisedChatPacket
+                || message instanceof ClientboundDeleteChatPacket;
     }
 
     @Nullable Action poll() {
@@ -175,10 +214,17 @@ final class DialogueInput extends ChannelDuplexHandler {
     @Override
     public void write(ChannelHandlerContext context, Object message, ChannelPromise promise) throws Exception {
         boolean foreign = message instanceof ClientboundSetActionBarTextPacket && message != own
-                || message instanceof ClientboundSystemChatPacket chat && chat.overlay();
+                || message instanceof ClientboundSystemChatPacket system && system.overlay();
         if (foreign && exclusive) {
             promise.trySuccess();
             return;
+        }
+        if (isChat(message)) {
+            if (exclusive) {
+                chat.add(new Held(message, promise));
+                return;
+            }
+            releaseChat(context);
         }
         super.write(context, message, promise);
     }

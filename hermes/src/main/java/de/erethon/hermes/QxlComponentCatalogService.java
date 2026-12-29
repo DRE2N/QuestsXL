@@ -5,6 +5,7 @@ import de.erethon.questsxl.common.QRegistry;
 import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.doc.QParamGroup;
+import de.erethon.questsxl.common.script.ExecutionContext;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.script.VariableProvider;
 
@@ -138,6 +139,7 @@ public class QxlComponentCatalogService {
         addVariable(variables, "player_y", "number", "Built-in");
         addVariable(variables, "player_z", "number", "Built-in");
         addVariable(variables, "player_world", "string", "Built-in");
+        ExecutionContext.getShared().forEach((id, shared) -> addVariable(variables, id, shared.numeric() ? "number" : "string", shared.source()));
         return variables;
     }
 

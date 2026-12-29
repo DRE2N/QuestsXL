@@ -1,6 +1,7 @@
 package de.erethon.questsxl.dialogue;
 
 import de.erethon.questsxl.QuestsXL;
+import de.erethon.questsxl.common.script.ExecutionContext;
 import de.erethon.questsxl.common.script.QTranslatable;
 import de.erethon.questsxl.player.QPlayer;
 import de.erethon.questsxl.scoreboard.SidebarFont;
@@ -341,7 +342,7 @@ public class ActiveDialogue extends BukkitRunnable {
     }
 
     private Component render(QTranslatable text) {
-        return GlobalTranslator.render(text.get(), player.locale());
+        return ExecutionContext.resolveText(qPlayer, GlobalTranslator.render(text.get(), player.locale()));
     }
 
     private String plain(QTranslatable text) {
