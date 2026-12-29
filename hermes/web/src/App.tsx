@@ -327,9 +327,9 @@ export default function App() {
     }
   };
 
-  const loadGitStatus = async () => {
+  const loadGitStatus = async (fetch = false) => {
     try {
-      const loaded = await api<GitStatus>('/api/git/status');
+      const loaded = fetch ? await api<GitStatus>('/api/git/refresh', { method: 'POST', body: '' }) : await api<GitStatus>('/api/git/status');
       setGitStatus(loaded);
       return loaded;
     } catch {
@@ -1272,7 +1272,7 @@ export default function App() {
           onClose={() => setGitOpen(false)}
           me={me}
           status={gitStatus}
-          onRefresh={loadGitStatus}
+          onRefresh={() => loadGitStatus(true)}
           onPush={async (commitMessage) => {
             const result = await api<GitStatus>('/api/git/push', { method: 'POST', body: JSON.stringify({ commitMessage }) });
             setGitStatus(result);

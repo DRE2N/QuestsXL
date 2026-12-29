@@ -27,11 +27,15 @@ import java.util.logging.Level;
 public class HermesGitExportService {
 
     private static final int KEPT_PULL_BACKUPS = 10;
+    private static final long FETCH_INTERVAL_MILLIS = 60_000;
 
     private final Hermes plugin;
     private final Path queueFile;
     private final Path pullBackups;
     private final List<ContentSync.Target> syncTargets;
+    /** Fetching takes a while, and publishing on the main thread must not wait for it. */
+    private final Object fetchLock = new Object();
+    private long lastFetch;
     private ContentSync contentSync;
     private String contentSyncEmail;
 
@@ -95,8 +99,10 @@ public class HermesGitExportService {
         return status();
     }
 
-    public CompletableFuture<Map<String, Object>> refresh() {
+    /** @param fetch whether to ask the repository even if that was done just now */
+    public CompletableFuture<Map<String, Object>> refresh(boolean fetch) {
         return CompletableFuture.supplyAsync(() -> {
+            fetchForStatus(fetch);
             synchronized (this) {
                 Map<String, Object> status = new LinkedHashMap<>(status());
                 addFoundFiles(status, readQueueSafely());
@@ -105,10 +111,24 @@ public class HermesGitExportService {
         });
     }
 
+    private void fetchForStatus(boolean force) {
+        if (!configured() || !Files.exists(clonePath().resolve(".git"))) return;
+        synchronized (fetchLock) {
+            if (!force && System.currentTimeMillis() - lastFetch < FETCH_INTERVAL_MILLIS) return;
+            lastFetch = System.currentTimeMillis();
+            try (Git git = Git.open(clonePath().toFile())) {
+                fetch(git);
+            } catch (Throwable e) {
+                plugin.getLogger().log(Level.WARNING, "Could not fetch from Git, the changed files are compared with an older state.", e);
+            }
+        }
+    }
+
     /** Files also get to the server by other ways than the web editor, so nothing has queued them. */
     private void addFoundFiles(Map<String, Object> status, DirtyQueue queue) {
         if (!enabled() || !Files.exists(clonePath().resolve(".git"))) return;
         try (Git git = Git.open(clonePath().toFile())) {
+            resetToFetched(git);
             List<Object> files = new ArrayList<>((List<?>) status.get("dirtyFiles"));
             for (ContentSync.Difference file : compare(git, queue)) {
                 if (!file.unsaved() || queue.entries.containsKey(file.path())) continue;
@@ -360,8 +380,20 @@ public class HermesGitExportService {
     }
 
     private void resetToRemote(Git git) throws Exception {
+        fetch(git);
+        resetToFetched(git);
+    }
+
+    private void fetch(Git git) throws Exception {
+        synchronized (fetchLock) {
+            git.fetch().setCredentialsProvider(credentials()).call();
+        }
+    }
+
+    private void resetToFetched(Git git) throws Exception {
         String branch = configString("branch", "dev");
-        git.fetch().setCredentialsProvider(credentials()).call();
+        ObjectId fetched = git.getRepository().resolve("origin/" + branch);
+        if (fetched != null && fetched.equals(git.getRepository().resolve("HEAD")) && branch.equals(git.getRepository().getBranch()) && git.status().call().isClean()) return;
         if (branchExists(git, branch)) {
             git.checkout().setName(branch).call();
         } else {

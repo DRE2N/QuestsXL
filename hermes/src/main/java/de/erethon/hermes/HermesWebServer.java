@@ -770,9 +770,9 @@ public class HermesWebServer {
         String action = relative == null || relative.isBlank() ? "/status" : relative;
         switch (action) {
             case "/status" -> requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.VIEWER, user ->
-                    sendJson(exchange, 200, plugin.getGitExportService().refresh().join())));
+                    sendJson(exchange, 200, plugin.getGitExportService().refresh(false).join())));
             case "/refresh" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.VIEWER, user ->
-                    sendJson(exchange, 200, plugin.getGitExportService().refresh().join())));
+                    sendJson(exchange, 200, plugin.getGitExportService().refresh(true).join())));
             case "/push" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.EDITOR, user -> {
                 JsonObject body = readJson(exchange);
                 String commitMessage = body.has("commitMessage") && !body.get("commitMessage").isJsonNull()

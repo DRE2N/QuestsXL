@@ -112,6 +112,8 @@ export function GitModal({ opened, onClose, me, status, onRefresh, onPush, onPre
     setPullConfirmOpen(true);
     try {
       setPreview(await onPreviewPull());
+      // The preview has fetched the latest state of the repository, so the list behind it may be shorter now.
+      void onRefresh();
     } catch (error) {
       setPullConfirmOpen(false);
       throw error;
