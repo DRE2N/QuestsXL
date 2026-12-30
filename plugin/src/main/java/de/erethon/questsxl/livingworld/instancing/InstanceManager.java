@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.dedicated.DedicatedServer;
 import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.level.chunk.LevelChunk;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.World;
@@ -760,7 +761,8 @@ public class InstanceManager {
 
     /**
      * Switches a player's view using section block-change packets. No chunks are
-     * forgotten or resent, so entering and leaving remains visually seamless.
+     * forgotten or resent, so entering and leaving remains visually seamless. Unloaded chunks are left alone, the client
+     * does not have them either. Main thread only.
      */
     private void sendViewDifferences(QPlayer qPlayer, InstancedArea instance, boolean showInstance) {
         Player player = qPlayer.getPlayer();
@@ -769,23 +771,67 @@ public class InstanceManager {
             return;
         }
 
-        var level = ((CraftWorld) world).getHandle();
         InstanceTemplate template = instance.getTemplate();
+        if (template.isEntitiesOnly()) {
+            return; // Its blocks are the ones of the shared world
+        }
+        var level = ((CraftWorld) world).getHandle();
         Map<BlockPos, BlockState> updates = new LinkedHashMap<>();
-        for (int x = template.getMinBlockX(); x <= template.getMaxBlockX(); x++) {
-            for (int y = template.getMinBlockY(); y <= template.getMaxBlockY(); y++) {
-                for (int z = template.getMinBlockZ(); z <= template.getMaxBlockZ(); z++) {
-                    BlockPos pos = new BlockPos(x, y, z);
-                    BlockState physical = level.getBlockState(pos);
-                    BlockState virtual = instance.getEffectiveBlockState(pos);
-                    if (virtual != null && !virtual.equals(physical)) {
-                        updates.put(pos, showInstance ? virtual : physical);
-                    }
+        // A position without a stored block is air in the instance. It can only differ where the shared world is not air.
+        for (int chunkX = template.getMinBlockX() >> 4; chunkX <= template.getMaxBlockX() >> 4; chunkX++) {
+            for (int chunkZ = template.getMinBlockZ() >> 4; chunkZ <= template.getMaxBlockZ() >> 4; chunkZ++) {
+                LevelChunk chunk = level.getChunkIfLoaded(chunkX, chunkZ);
+                if (chunk == null) {
+                    continue;
                 }
+                for (BlockPos pos : template.getBaseBlocksInChunk(chunkX, chunkZ).keySet()) {
+                    addViewDifference(updates, instance, pos, chunk.getBlockState(pos), showInstance);
+                }
+                addPhysicalBlocks(updates, instance, chunk, showInstance);
+            }
+        }
+        for (BlockPos pos : instance.getModifiedBlocks().keySet()) {
+            LevelChunk chunk = level.getChunkIfLoaded(pos.getX() >> 4, pos.getZ() >> 4);
+            if (chunk != null) {
+                addViewDifference(updates, instance, pos, chunk.getBlockState(pos), showInstance);
             }
         }
         if (!updates.isEmpty()) {
             InstancePacketHelper.sendMultiBlockUpdate(player, updates);
+        }
+    }
+
+    /** Compares the blocks of the shared world that stand in the template area. Usually there are none. */
+    private void addPhysicalBlocks(Map<BlockPos, BlockState> updates, InstancedArea instance, LevelChunk chunk, boolean showInstance) {
+        InstanceTemplate template = instance.getTemplate();
+        int minX = Math.max(template.getMinBlockX(), chunk.getPos().getMinBlockX());
+        int maxX = Math.min(template.getMaxBlockX(), chunk.getPos().getMaxBlockX());
+        int minZ = Math.max(template.getMinBlockZ(), chunk.getPos().getMinBlockZ());
+        int maxZ = Math.min(template.getMaxBlockZ(), chunk.getPos().getMaxBlockZ());
+        int minY = Math.max(template.getMinBlockY(), chunk.getMinY());
+        int maxY = Math.min(template.getMaxBlockY(), chunk.getMaxY());
+        BlockPos.MutableBlockPos cursor = new BlockPos.MutableBlockPos();
+        for (int sectionY = minY >> 4; sectionY <= maxY >> 4; sectionY++) {
+            if (chunk.getSection(chunk.getSectionIndexFromSectionY(sectionY)).hasOnlyAir()) {
+                continue;
+            }
+            for (int y = Math.max(minY, sectionY << 4); y <= Math.min(maxY, (sectionY << 4) + 15); y++) {
+                for (int z = minZ; z <= maxZ; z++) {
+                    for (int x = minX; x <= maxX; x++) {
+                        BlockState physical = chunk.getBlockState(cursor.set(x, y, z));
+                        if (!physical.isAir()) {
+                            addViewDifference(updates, instance, cursor.immutable(), physical, showInstance);
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    private void addViewDifference(Map<BlockPos, BlockState> updates, InstancedArea instance, BlockPos pos, BlockState physical, boolean showInstance) {
+        BlockState virtual = instance.getEffectiveBlockState(pos);
+        if (virtual != null && !virtual.equals(physical)) {
+            updates.put(pos, showInstance ? virtual : physical);
         }
     }
 
