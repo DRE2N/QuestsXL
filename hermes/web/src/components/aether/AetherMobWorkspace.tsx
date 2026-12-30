@@ -145,6 +145,7 @@ const BROODMOTHER = 'de.erethon.aether.creature.boss.BroodmotherBoss';
 
 // The same numbers as in BroodSettings of Aether
 const BROOD_FIELDS = [
+  { path: 'jump.everySeconds', label: 'Jumps on a player every (seconds)', fallback: 20, min: 5, max: 300, step: 1, whole: false, description: 'On average. The real time is up to 40 % shorter or longer. Her jumps at certain shares of her health come on top.' },
   { path: 'brood.clutchSeconds', label: 'New egg every (seconds)', fallback: 7, min: 2, max: 300, step: 1, whole: false, description: 'Two at once from half of her health on. Up to twelve eggs lie in the nest.' },
   { path: 'brood.ripenSeconds', label: 'Eggs hatch after (seconds)', fallback: 14, min: 3, max: 120, step: 1, whole: false, description: 'Players hear knocking for the last four seconds.' },
   { path: 'brood.eggHealthPercent', label: 'Health of an egg (%)', fallback: 1, min: 0.01, max: 20, step: 0.1, whole: false, description: 'Share of the health of the Broodmother.' },
@@ -216,7 +217,7 @@ function BossSection({ data, disabled, update }: SectionProps) {
       {data.class === BROODMOTHER && (
         <Paper p="md" withBorder className="slotBox">
           <Stack gap="sm">
-            <Text fw={600}>Eggs, poison and webs</Text>
+            <Text fw={600}>Jumps, eggs, poison and webs</Text>
             <BossNumbers fields={BROOD_FIELDS} boss={boss} disabled={disabled} update={update} />
             <Select label="How much a web in the face hides" description="It always stays thinner in the middle, so that players can still see marks on the ground." allowDeselect={false} data={WEB_OPACITIES} value={String(asRecord(boss.web).opacity ?? 'normal').toLowerCase()} disabled={disabled} onChange={(value) => update('boss.web.opacity', value || 'normal')} />
           </Stack>
