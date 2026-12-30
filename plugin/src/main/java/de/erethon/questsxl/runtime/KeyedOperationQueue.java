@@ -1,9 +1,13 @@
 package de.erethon.questsxl.runtime;
 
+import java.time.Duration;
 import java.util.HashMap;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.function.Supplier;
 
 /** Orders operations for one identity without serializing unrelated identities. */
@@ -47,5 +51,25 @@ public final class KeyedOperationQueue<K> {
             tail = tails.getOrDefault(key, CompletableFuture.completedFuture(null));
         }
         return tail.handle((ignored, failure) -> null).thenApplyAsync(ignored -> operation.get(), executor);
+    }
+
+    /**
+     * Blocks until every operation queued so far has run.
+     * @return false if some were still pending when the time was up
+     */
+    public boolean awaitPending(Duration timeout) {
+        CompletableFuture<?>[] pending;
+        synchronized (tails) {
+            pending = tails.values().toArray(CompletableFuture[]::new);
+        }
+        try {
+            CompletableFuture.allOf(pending).get(timeout.toMillis(), TimeUnit.MILLISECONDS);
+            return true;
+        } catch (TimeoutException | ExecutionException exception) {
+            return false;
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            return false;
+        }
     }
 }

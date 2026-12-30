@@ -12,6 +12,7 @@ import de.erethon.questsxl.common.QRegistries;
 import de.erethon.questsxl.common.QStage;
 import de.erethon.questsxl.global.GlobalObjectives;
 import de.erethon.questsxl.livingworld.instancing.InstanceDao;
+import de.erethon.questsxl.livingworld.instancing.InstancePersistence;
 import de.erethon.questsxl.livingworld.PlayerExplorer;
 import de.erethon.questsxl.livingworld.QEvent;
 import de.erethon.questsxl.livingworld.QEventDao;
@@ -33,6 +34,7 @@ import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.Player;
 
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
@@ -41,6 +43,7 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
 import java.util.concurrent.ThreadPoolExecutor;
 
 public class QDatabaseManager extends EDatabaseManager {
@@ -93,6 +96,23 @@ public class QDatabaseManager extends EDatabaseManager {
 
     public <T> CompletableFuture<T> submitGlobalOperation(String namespace, java.util.function.Supplier<T> operation) {
         return operations.enqueue("global:" + namespace, operation);
+    }
+
+    /**
+     * Blocks until all queued writes are in the database and closes the connections. Called on the main thread when
+     * the server stops, because the JVM exits right after and would drop them. If the time runs out, the connections
+     * stay open so that the rest can still make it.
+     */
+    public void finishWrites(Duration timeout) {
+        long deadline = System.nanoTime() + timeout.toNanos();
+        boolean finished = operations.awaitPending(timeout);
+        finished &= InstancePersistence.shutdown(Duration.ofNanos(Math.max(0, deadline - System.nanoTime())));
+        if (!finished) {
+            QuestsXL.get().getLogger().warning("Not all quest data was saved within " + timeout.toSeconds() + " seconds.");
+            return;
+        }
+        ((ExecutorService) asyncExecutor).shutdown();
+        close();
     }
 
     @Override

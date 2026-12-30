@@ -63,6 +63,7 @@ import org.jetbrains.annotations.NotNull;
 import java.io.File;
 import java.io.IOException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -75,6 +76,8 @@ public final class QuestsXL extends EPlugin {
     private static QuestsXL plugin;
     public static String ERROR = "<dark_gray>[<red><bold>!<!bold><dark_gray>]<gray> ";
     public static String EXPLORATION = "<dark_gray>[<yellow>\uD83E\uDDED<dark_gray>]<gray> ";
+
+    private static final Duration SHUTDOWN_SAVE_TIMEOUT = Duration.ofSeconds(15);
 
     public static File ANIMATIONS;
     public static File QUESTS;
@@ -426,6 +429,15 @@ public final class QuestsXL extends EPlugin {
 
     @Override
     public void onDisable() {
+        try {
+            stopCore();
+        } finally {
+            // Later than everything that saves something, even if one part failed to stop
+            if (!internalReload && databaseManager != null) databaseManager.finishWrites(SHUTDOWN_SAVE_TIMEOUT);
+        }
+    }
+
+    private void stopCore() {
         coreLoaded = false;
         if (dialogueManager != null && databaseManager != null) {
             dialogueManager.shutdown();
