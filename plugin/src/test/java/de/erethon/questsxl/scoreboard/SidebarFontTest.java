@@ -7,7 +7,9 @@ import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import org.junit.jupiter.api.Test;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertSame;
 
 class SidebarFontTest {
     @Test
@@ -29,6 +31,18 @@ class SidebarFontTest {
         assertEquals("Cut Wood  Daily", PlainTextComponentSerializer.plainText().serialize(heading));
         assertEquals("Harvest", PlainTextComponentSerializer.plainText().serialize(
                 SidebarFont.heading(Component.text("Harvest"), TextColor.color(0x7FD99A))));
+    }
+
+    @Test
+    void rowsAreRememberedForTheSameLookOnly() {
+        TextColor color = TextColor.color(0xDEE6E0);
+        Component bullet = SidebarFont.symbol(SidebarFont.Symbol.BULLET, true);
+        var rows = SidebarText.rows(bullet, "Clear the rats by the village granary (0/5)", color);
+        assertSame(rows, SidebarText.rows(bullet, "Clear the rats by the village granary (0/5)", color));
+        assertNotEquals(rows, SidebarText.rows(bullet, "Clear the rats by the village granary (1/5)", color));
+        assertNotEquals(rows, SidebarText.rows(SidebarFont.symbol(SidebarFont.Symbol.BULLET, false),
+                "Clear the rats by the village granary (0/5)", color));
+        assertEquals(Component.empty().append(bullet).append(Component.text(SidebarText.wrap("Clear the rats by the village granary (0/5)").getFirst(), color)), rows.getFirst());
     }
 
     @Test

@@ -5,7 +5,10 @@ import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.format.TextColor;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.function.Supplier;
 
 final class SidebarText {
     // Body font advances in thousandths of an em, ASCII 32..126 at size 10.
@@ -19,8 +22,34 @@ final class SidebarText {
             509, 510, 323, 370, 319, 510, 423, 674, 435, 427, 412, 288, 314, 288, 480
     };
 
+    /** More than all players see at once, texts with a progress or distance come and go. */
+    private static final int CACHED_TEXTS = 2000;
+
+    /** The sidebar asks for the same rows on every update. Main thread only. */
+    private static final Map<Text, List<Component>> CACHE = new HashMap<>();
+
+    private record Text(Component prefix, TextComponent name, String text, TextColor color) { }
+
     static List<Component> heading(Component prefix, TextComponent name) {
-        List<Component> rows = rows(prefix, name.content(), name.color());
+        return cached(new Text(prefix, name, null, null), () -> buildHeading(prefix, name));
+    }
+
+    static List<Component> rows(Component prefix, String text, TextColor color) {
+        return cached(new Text(prefix, null, text, color), () -> buildRows(prefix, text, color));
+    }
+
+    private static List<Component> cached(Text key, Supplier<List<Component>> rows) {
+        List<Component> known = CACHE.get(key);
+        if (known == null) {
+            if (CACHE.size() >= CACHED_TEXTS) CACHE.clear();
+            known = List.copyOf(rows.get());
+            CACHE.put(key, known);
+        }
+        return known;
+    }
+
+    private static List<Component> buildHeading(Component prefix, TextComponent name) {
+        List<Component> rows = buildRows(prefix, name.content(), name.color());
         for (Component kind : name.children()) {
             if (kind instanceof TextComponent label) {
                 Component last = rows.getLast();
@@ -28,14 +57,14 @@ final class SidebarText {
                 if (width(tail + label.content()) <= LIMIT) {
                     rows.set(rows.size() - 1, last.append(kind));
                 } else {
-                    rows.addAll(rows(Component.text("   "), label.content(), label.color()));
+                    rows.addAll(buildRows(Component.text("   "), label.content(), label.color()));
                 }
             }
         }
         return rows;
     }
 
-    static List<Component> rows(Component prefix, String text, TextColor color) {
+    private static List<Component> buildRows(Component prefix, String text, TextColor color) {
         List<Component> result = new ArrayList<>();
         for (String line : wrap(text)) {
             Component indent = result.isEmpty() ? prefix : Component.text("   ");

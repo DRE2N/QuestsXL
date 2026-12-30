@@ -65,6 +65,14 @@ public class ContentGuide {
     private Component arrived;
     private int arrivedTicks;
     private boolean shownOnMap;
+    private Target discovery;
+    private Explorable discovered;
+    private boolean discoveryRevealed;
+    // What the hint in the sidebar was built from
+    private Component hint;
+    private Target hintTarget;
+    private char hintMarker;
+    private long hintDistance;
 
     /** What the guide can lead to. */
     public enum Kind { COURSE, PLACE, WAYPOINT, EVENT, QUEST, DISCOVERY }
@@ -179,34 +187,22 @@ public class ContentGuide {
             }
             for (Explorable explorable : set.entries()) {
                 if (explorable instanceof PointOfInterest poi) {
-                    if (explorer.hasExplored(poi)) {
-                        continue;
-                    }
-
-                    double dist = Math.sqrt(poi.location().distanceSquared(playerLoc));
-                    if (dist < closestDistance && dist <= MAX_DISTANCE_FOR_HINT) {
+                    double dist = poi.location().distance(playerLoc);
+                    if (dist < closestDistance && dist <= MAX_DISTANCE_FOR_HINT && !explorer.hasExplored(poi)) {
                         newClosest = poi;
                         closestDistance = dist;
                     }
                 } else if (explorable instanceof LootChest chest) {
-                    // Check if the chest has already been looted by this player
-                    if (plugin.getLootChestManager().hasPlayerLootedChest(player, chest.id())) {
-                        continue;
-                    }
-
-                    double dist = Math.sqrt(chest.location().distanceSquared(playerLoc));
-                    if (dist < closestDistance && dist <= MAX_DISTANCE_FOR_HINT) {
+                    double dist = chest.location().distance(playerLoc);
+                    if (dist < closestDistance && dist <= MAX_DISTANCE_FOR_HINT
+                            && !plugin.getLootChestManager().hasPlayerLootedChest(player, chest.id())) {
                         newClosest = chest;
                         closestDistance = dist;
                     }
                 } else if (explorable instanceof RespawnPoint respawnPoint) {
-                    // Check if the respawn point is visible and not yet unlocked
-                    if (!respawnPoint.isVisibleTo(player) || respawnPoint.isUnlockedFor(player)) {
-                        continue;
-                    }
-
-                    double dist = Math.sqrt(respawnPoint.location().distanceSquared(playerLoc));
-                    if (dist < closestDistance && dist <= MAX_DISTANCE_FOR_HINT) {
+                    double dist = respawnPoint.location().distance(playerLoc);
+                    if (dist < closestDistance && dist <= MAX_DISTANCE_FOR_HINT
+                            && respawnPoint.isVisibleTo(player) && !respawnPoint.isUnlockedFor(player)) {
                         newClosest = respawnPoint;
                         closestDistance = dist;
                     }
@@ -224,24 +220,15 @@ public class ContentGuide {
             }
 
             if (explorable instanceof RespawnPoint respawnPoint) {
-                // Check if the respawn point is visible and not yet unlocked
-                if (!respawnPoint.isVisibleTo(player) || respawnPoint.isUnlockedFor(player)) {
-                    continue;
-                }
-
-                double dist = Math.sqrt(respawnPoint.location().distanceSquared(playerLoc));
-                if (dist < closestDistance && dist <= MAX_DISTANCE_FOR_HINT) {
+                double dist = respawnPoint.location().distance(playerLoc);
+                if (dist < closestDistance && dist <= MAX_DISTANCE_FOR_HINT
+                        && respawnPoint.isVisibleTo(player) && !respawnPoint.isUnlockedFor(player)) {
                     newClosest = respawnPoint;
                     closestDistance = dist;
                 }
             } else {
-                // Handle other standalone explorables
-                if (explorer.hasExplored(explorable)) {
-                    continue;
-                }
-
-                double dist = Math.sqrt(explorable.location().distanceSquared(playerLoc));
-                if (dist < closestDistance && dist <= MAX_DISTANCE_FOR_HINT) {
+                double dist = explorable.location().distance(playerLoc);
+                if (dist < closestDistance && dist <= MAX_DISTANCE_FOR_HINT && !explorer.hasExplored(explorable)) {
                     newClosest = explorable;
                     closestDistance = dist;
                 }
@@ -263,13 +250,24 @@ public class ContentGuide {
         }
         if (next == null && closest != null && closest.location().getWorld() == from.getWorld()
                 && closest.location().distanceSquared(from) <= MAX_DISTANCE_FOR_HINT * MAX_DISTANCE_FOR_HINT) {
-            next = new Target(closest.id(), Kind.DISCOVERY, discoveryName(closest), closest.location());
+            next = discoveryTarget();
         }
         if (next != null && next == tracked && hasReached(next, from)) {
             arrive(next);
             next = null;
         }
         target = next;
+    }
+
+    /** The name only changes once the player has seen the place. */
+    private Target discoveryTarget() {
+        boolean revealed = explorer.isRevealed(closest);
+        if (discovery == null || discovered != closest || discoveryRevealed != revealed) {
+            discovery = new Target(closest.id(), Kind.DISCOVERY, discoveryName(closest), closest.location());
+            discovered = closest;
+            discoveryRevealed = revealed;
+        }
+        return discovery;
     }
 
     private boolean leadsToIncident(Target place, Location from) {
@@ -315,10 +313,30 @@ public class ContentGuide {
         } else if (target == null || shownOnMap) {
             player.setContentGuideText(null);
         } else {
-            player.setContentGuideText(Component.text(getDirectionalMarker(player.getPlayer(), target.location()) + " ", target.kind() == Kind.DISCOVERY ? DISCOVERY : ARROW)
-                    .append(target.name().colorIfAbsent(NAME))
-                    .append(Component.text(" " + distance(target.location().distance(player.getPlayer().getLocation())), DISTANCE)));
+            player.setContentGuideText(hint());
         }
+    }
+
+    private Component hint() {
+        Location from = player.getPlayer().getLocation();
+        char marker = getDirectionalMarker(from, target.location());
+        double blocks = target.location().distance(from);
+        long shown = shownDistance(blocks);
+        if (hint == null || hintTarget != target || hintMarker != marker || hintDistance != shown) {
+            hint = Component.text(marker + " ", target.kind() == Kind.DISCOVERY ? DISCOVERY : ARROW)
+                    .append(target.name().colorIfAbsent(NAME))
+                    .append(Component.text(" " + distance(blocks), DISTANCE));
+            hintTarget = target;
+            hintMarker = marker;
+            hintDistance = shown;
+        }
+        return hint;
+    }
+
+    /** Equal for all distances that {@link #distance} shows as the same text. */
+    static long shownDistance(double blocks) {
+        long meters = Math.round(blocks);
+        return meters < 1000 ? meters : 1000 + (long) Math.floor(blocks / 100);
     }
 
     static String distance(double blocks) {
@@ -414,14 +432,20 @@ public class ContentGuide {
     }
 
     public static char getDirectionalMarker(Player player, Location toLoc) {
-        Location fromLoc = player.getLocation().clone();
+        return getDirectionalMarker(player.getLocation(), toLoc);
+    }
+
+    private static char getDirectionalMarker(Location fromLoc, Location toLoc) {
         if (toLoc.getWorld() != fromLoc.getWorld()) {
             return UNKNOWN;
         }
-        Vector toVector = toLoc.clone().subtract(fromLoc).toVector().normalize();
+        // The length of the vectors does not change the angle
+        double x1 = toLoc.getX() - fromLoc.getX();
+        double z1 = toLoc.getZ() - fromLoc.getZ();
+        if (x1 == 0 && z1 == 0 && toLoc.getY() == fromLoc.getY()) {
+            return UNKNOWN;
+        }
         Vector fromVector = fromLoc.getDirection();
-        double x1 = toVector.getX();
-        double z1 = toVector.getZ();
         double x2 = fromVector.getX();
         double z2 = fromVector.getZ();
         double angle = Math.atan2(x1*z2-z1*x2, x1*x2+z1*z2) * 180 / Math.PI;

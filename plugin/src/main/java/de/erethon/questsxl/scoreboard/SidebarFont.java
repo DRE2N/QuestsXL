@@ -15,7 +15,17 @@ public final class SidebarFont {
     private static final Component[] QUEST_BARS = bars(0xE420);
     private static final Component[] EVENT_BARS = bars(0xE450);
     private static final Component SEPARATOR = glyph(0xE480);
+    private static final Component TEXT_SEPARATOR = Component.text("────────────", NamedTextColor.DARK_GRAY);
+    private static final Component[] SYMBOLS = {glyph(0xE400), glyph(0xE401), glyph(0xE402), glyph(0xE403), glyph(0xE404)};
+    private static final Component[] TEXT_SYMBOLS = {
+            Component.text("◆", TextColor.color(0x55D387)),
+            Component.text("⚔", TextColor.color(0xF2A05D)),
+            Component.text("✦", TextColor.color(0xE6C86E)),
+            Component.text("✓", TextColor.color(0x80D9A9)),
+            Component.text("•", TextColor.color(0x9BC6BB))
+    };
 
+    /** In the order of the glyphs and of the texts above. */
     public enum Symbol { QUEST, EVENT, GUIDE, DONE, BULLET }
 
     private SidebarFont() { }
@@ -26,14 +36,7 @@ public final class SidebarFont {
     }
 
     public static Component symbol(Symbol symbol, boolean available) {
-        if (available) return glyph(0xE400 + symbol.ordinal());
-        return switch (symbol) {
-            case QUEST -> Component.text("◆", TextColor.color(0x55D387));
-            case EVENT -> Component.text("⚔", TextColor.color(0xF2A05D));
-            case GUIDE -> Component.text("✦", TextColor.color(0xE6C86E));
-            case DONE -> Component.text("✓", TextColor.color(0x80D9A9));
-            case BULLET -> Component.text("•", TextColor.color(0x9BC6BB));
-        };
+        return (available ? SYMBOLS : TEXT_SYMBOLS)[symbol.ordinal()];
     }
 
     public static Component progress(boolean quest, int progress, int goal, boolean available) {
@@ -44,7 +47,7 @@ public final class SidebarFont {
     }
 
     public static Component separator(boolean available) {
-        return available ? SEPARATOR : Component.text("────────────", NamedTextColor.DARK_GRAY);
+        return available ? SEPARATOR : TEXT_SEPARATOR;
     }
 
     /**

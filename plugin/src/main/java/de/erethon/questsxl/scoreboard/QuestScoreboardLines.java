@@ -19,18 +19,52 @@ import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.format.TextColor;
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer;
 import net.kyori.adventure.translation.GlobalTranslator;
+import org.bukkit.Bukkit;
+import org.bukkit.entity.Player;
 import org.jetbrains.annotations.NotNull;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 
 /**
  * @author Fyreum
  */
 public class QuestScoreboardLines implements ScoreboardLines {
 
+    /** Translations can be published at any time, so a text is translated again after a second. */
+    private static final int TRANSLATION_TICKS = 20;
+
     final QuestsXL plugin = QuestsXL.get();
 
+    // The sidebar is built on every update, up to once per tick, and mostly shows the same. Main thread only.
+    private final Map<Source, Component> translations = new HashMap<>();
+    private final Map<Source, String> plainTexts = new HashMap<>();
+    private int translatedAt;
+
+    private record Source(Component text, Locale locale) { }
+
+    private Component translate(Component text, Player player) {
+        forgetOldTranslations();
+        return translations.computeIfAbsent(new Source(text, player.locale()),
+                source -> GlobalTranslator.render(source.text(), source.locale()));
+    }
+
+    private String plainText(Component text, Player player) {
+        forgetOldTranslations();
+        return plainTexts.computeIfAbsent(new Source(text, player.locale()), source -> PlainTextComponentSerializer.plainText()
+                .serialize(GlobalTranslator.render(source.text(), source.locale())));
+    }
+
+    private void forgetOldTranslations() {
+        int tick = Bukkit.getCurrentTick();
+        if (tick - translatedAt < TRANSLATION_TICKS) return;
+        translatedAt = tick;
+        translations.clear();
+        plainTexts.clear();
+    }
 
     @NotNull
     @Override
@@ -70,7 +104,7 @@ public class QuestScoreboardLines implements ScoreboardLines {
             lines.add(ScoreboardComponent.of(new DynamicComponent() { // Is there a better way to do this?
                 @Override
                 public @NotNull Component get(EPlayer ePlayer) {
-                    Component translatedContentGuide = GlobalTranslator.render(player.getContentGuideText(), ePlayer.getPlayer().locale());
+                    Component translatedContentGuide = translate(player.getContentGuideText(), ePlayer.getPlayer());
                     translatedContentGuide = translatedContentGuide.colorIfAbsent(TextColor.fromCSSHexString("#edcc4b"));
                     return SidebarFont.symbol(SidebarFont.Symbol.GUIDE, SidebarFont.available(ePlayer.getPlayer()))
                             .append(Component.space()).append(translatedContentGuide);
@@ -82,7 +116,7 @@ public class QuestScoreboardLines implements ScoreboardLines {
         if (player.getTrackedEvent() != null) {
             QTranslatable translatable = player.getTrackedEvent().displayName();
             Component displayName = translatable != null ? translatable.get() : Component.text(player.getTrackedEvent().id());
-            Component eventName = GlobalTranslator.render(displayName, ePlayer.getPlayer().locale());
+            Component eventName = translate(displayName, ePlayer.getPlayer());
             var translatedEventName = SidebarFont.heading(eventName, TextColor.color(0xF2A05D));
             Component prefix = SidebarFont.symbol(SidebarFont.Symbol.EVENT, SidebarFont.available(ePlayer.getPlayer()))
                     .append(Component.space());
@@ -121,7 +155,7 @@ public class QuestScoreboardLines implements ScoreboardLines {
         List<ScoreboardComponent> lines = new ArrayList<>();
         QTranslatable translatable = quest.getQuest().displayName();
         Component displayName = translatable != null ? translatable.get() : Component.text(quest.getQuest().id());
-        Component questName = GlobalTranslator.render(displayName, player.getPlayer().locale());
+        Component questName = translate(displayName, player.getPlayer());
         var translatedQuestName = SidebarFont.heading(questName, TextColor.color(0x7FD99A));
         Component prefix = SidebarFont.symbol(SidebarFont.Symbol.QUEST, SidebarFont.available(player.getPlayer()))
                 .append(Component.space());
@@ -136,7 +170,7 @@ public class QuestScoreboardLines implements ScoreboardLines {
 
     static String clock(long millis) {
         long seconds = (millis + 999) / 1000;
-        return String.format(java.util.Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
+        return String.format(Locale.ROOT, "%d:%02d", seconds / 60, seconds % 60);
     }
 
     /**
@@ -146,8 +180,7 @@ public class QuestScoreboardLines implements ScoreboardLines {
     private List<Component> getObjectiveDisplayComponents(QPlayer player, ActiveQuest activeQuest) {
         if (activeQuest.getObjectiveDisplayText() != null) {
             QTranslatable translatable = QTranslatable.fromString(activeQuest.getObjectiveDisplayText());
-            Component translated = GlobalTranslator.render(translatable.get(), player.getPlayer().locale());
-            String translatedText = PlainTextComponentSerializer.plainText().serialize(translated);
+            String translatedText = plainText(translatable.get(), player.getPlayer());
             return SidebarText.rows(Component.empty(), translatedText, TextColor.color(0xD8E0DA));
         }
 
@@ -163,8 +196,7 @@ public class QuestScoreboardLines implements ScoreboardLines {
     private List<Component> getEventObjectiveDisplayComponents(QPlayer player, QEvent event) {
         if (event.getObjectiveDisplayText() != null) {
             QTranslatable translatable = QTranslatable.fromString(event.getObjectiveDisplayText());
-            Component translated = GlobalTranslator.render(translatable.get(), player.getPlayer().locale());
-            String translatedText = PlainTextComponentSerializer.plainText().serialize(translated);
+            String translatedText = plainText(translatable.get(), player.getPlayer());
             return SidebarText.rows(Component.empty(), translatedText, TextColor.color(0xD8E0DA));
         }
         return generateObjectiveDisplayComponents(player, event.getCurrentObjectives(), false);
@@ -191,8 +223,7 @@ public class QuestScoreboardLines implements ScoreboardLines {
             }
 
             var displayText = activeObjective.getObjective().getDisplayText(player.getPlayer());
-            Component translatedComponent = GlobalTranslator.render(displayText.get(), player.getPlayer().locale());
-            String translatedText = PlainTextComponentSerializer.plainText().serialize(translatedComponent);
+            String translatedText = plainText(displayText.get(), player.getPlayer());
 
             if (activeObjective.isCompleted()) {
                 objectiveComponents.addAll(SidebarText.rows(SidebarFont.symbol(SidebarFont.Symbol.DONE,
