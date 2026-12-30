@@ -488,6 +488,9 @@ public class HermesContentService {
         for (String problem : de.erethon.aether.combat.GildedSettings.validate(configuration)) {
             errors.add(error("Invalid settings of the Gilded", problem, itemPath));
         }
+        for (String problem : de.erethon.aether.combat.StrixSettings.validate(configuration)) {
+            errors.add(error("Invalid settings of Strix", problem, itemPath));
+        }
         for (String problem : de.erethon.aether.combat.CryptSettings.validate(configuration)) {
             errors.add(error("Invalid settings of a boss of Rotterswall", problem, itemPath));
         }

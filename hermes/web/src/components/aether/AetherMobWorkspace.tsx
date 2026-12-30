@@ -14,6 +14,7 @@ import { ValueField } from '../fields/ValueField';
 import { craftingItems } from '../hephaestus/HephaestusWorkspace';
 import { QxlSlotEditor } from '../qxl/QxlSlotEditor';
 import type { WorkspaceProps } from '../workspaces';
+import { nested, numberProblems, STRIX, STRIX_GROUPS, strixProblems, type BossField } from './bossFields';
 
 type MobData = Record<string, any>;
 type GoalRow = { priority: number; type: string; args: string[]; raw: string };
@@ -186,9 +187,10 @@ const ALGATUS_FIELDS = [
   { path: 'bond.mostPerSecondPercent', label: 'Most the bond takes in a second (%)', fallback: 15, min: 1, max: 100, step: 1, whole: false, description: 'Share of the health of the bound player.' }
 ];
 
-function nested(record: Record<string, unknown>, path: string) {
-  const [section, key] = path.split('.');
-  return asRecord(record[section])[key];
+function BossNumbers({ fields, boss, disabled, update }: { fields: BossField[]; boss: Record<string, unknown> } & Pick<SectionProps, 'disabled' | 'update'>) {
+  return fields.map((field) => (
+    <NumberInput key={field.path} label={field.label} description={field.description} value={Number(nested(boss, field.path) ?? field.fallback)} min={field.min} max={field.max} step={field.step} allowDecimal={!field.whole} disabled={disabled} onChange={(value) => update(`boss.${field.path}`, typeof value === 'number' ? value : field.fallback)} />
+  ));
 }
 
 function BossSection({ data, disabled, update }: SectionProps) {
@@ -198,7 +200,7 @@ function BossSection({ data, disabled, update }: SectionProps) {
   return (
     <Stack gap="sm">
       <Paper p="md" withBorder className="slotBox">
-        <Select label="Marks its blows on the ground" description="Shows players where a blow lands before it does. Only for bosses that fight with moves, such as the Gilded and the Broodmother. Charged blows are those that hurt most." allowDeselect={false} data={BLOW_WARNINGS} value={String(asRecord(data.boss).blowWarnings ?? 'none').toLowerCase()} disabled={disabled} onChange={(value) => update('boss.blowWarnings', value || 'none')} />
+        <Select label="Marks its blows on the ground" description="Shows players where a blow lands before it does. Only for bosses that fight with moves, such as the Gilded, the Broodmother and Strix. Charged blows are those that hurt most." allowDeselect={false} data={BLOW_WARNINGS} value={String(asRecord(data.boss).blowWarnings ?? 'none').toLowerCase()} disabled={disabled} onChange={(value) => update('boss.blowWarnings', value || 'none')} />
       </Paper>
       <Paper p="md" withBorder className="slotBox">
         <Stack gap="sm">
@@ -215,9 +217,7 @@ function BossSection({ data, disabled, update }: SectionProps) {
         <Paper p="md" withBorder className="slotBox">
           <Stack gap="sm">
             <Text fw={600}>Eggs, poison and webs</Text>
-            {BROOD_FIELDS.map((field) => (
-              <NumberInput key={field.path} label={field.label} description={field.description} value={Number(nested(boss, field.path) ?? field.fallback)} min={field.min} max={field.max} step={field.step} allowDecimal={!field.whole} disabled={disabled} onChange={(value) => update(`boss.${field.path}`, typeof value === 'number' ? value : field.fallback)} />
-            ))}
+            <BossNumbers fields={BROOD_FIELDS} boss={boss} disabled={disabled} update={update} />
             <Select label="How much a web in the face hides" description="It always stays thinner in the middle, so that players can still see marks on the ground." allowDeselect={false} data={WEB_OPACITIES} value={String(asRecord(boss.web).opacity ?? 'normal').toLowerCase()} disabled={disabled} onChange={(value) => update('boss.web.opacity', value || 'normal')} />
           </Stack>
         </Paper>
@@ -226,12 +226,19 @@ function BossSection({ data, disabled, update }: SectionProps) {
         <Paper p="md" withBorder className="slotBox">
           <Stack gap="sm">
             <Text fw={600}>{spells.title}</Text>
-            {spells.fields.map((field) => (
-              <NumberInput key={field.path} label={field.label} description={field.description} value={Number(nested(boss, field.path) ?? field.fallback)} min={field.min} max={field.max} step={field.step} allowDecimal={!field.whole} disabled={disabled} onChange={(value) => update(`boss.${field.path}`, typeof value === 'number' ? value : field.fallback)} />
-            ))}
+            <BossNumbers fields={spells.fields} boss={boss} disabled={disabled} update={update} />
           </Stack>
         </Paper>
       )}
+      {data.class === STRIX && STRIX_GROUPS.map(({ title, fields = [], switches = [] }) => (
+        <Paper key={title} p="md" withBorder className="slotBox">
+          <Stack gap="sm">
+            <Text fw={600}>{title}</Text>
+            <BossNumbers fields={fields} boss={boss} disabled={disabled} update={update} />
+            {switches.map(({ path, label, description }) => <ValueField key={path} label={label} description={description} value={nested(boss, path) ?? true} kind="boolean" disabled={disabled} onChange={(value) => update(`boss.${path}`, value)} />)}
+          </Stack>
+        </Paper>
+      ))}
     </Stack>
   );
 }
@@ -850,13 +857,7 @@ function validateMob(data: MobData, assets: AssetCatalog) {
   if (!String(data.displayType || '').trim()) errors.displayType = 'Choose what the mob looks like.';
   const warnings = asRecord(data.boss).blowWarnings;
   if (warnings != null && !BLOW_WARNINGS.some(({ value }) => value === String(warnings).toLowerCase())) errors['boss.blowWarnings'] = 'Choose never, charged blows or every blow.';
-  for (const field of [...BROOD_FIELDS, ...GILDED_FIELDS, ...ZAMUEL_FIELDS, ...ALGATUS_FIELDS]) {
-    const set = nested(asRecord(data.boss), field.path);
-    if (set == null) continue;
-    const value = Number(set);
-    if (!Number.isFinite(value) || (field.whole && !Number.isInteger(value))) errors[`boss.${field.path}`] = `${field.label} must be ${field.whole ? 'a whole number' : 'a number'}.`;
-    else if (value < field.min || value > field.max) errors[`boss.${field.path}`] = `${field.label} must be between ${field.min} and ${field.max}.`;
-  }
+  Object.assign(errors, numberProblems(asRecord(data.boss), [...BROOD_FIELDS, ...GILDED_FIELDS, ...ZAMUEL_FIELDS, ...ALGATUS_FIELDS]), strixProblems(asRecord(data.boss)));
   const opacity = asRecord(asRecord(data.boss).web).opacity;
   if (opacity != null && !WEB_OPACITIES.some(({ value }) => value === String(opacity).toLowerCase())) errors['boss.web.opacity'] = 'Choose light, normal or dense.';
   if (data.fightingStyle != null && !STYLES[String(data.fightingStyle).toLowerCase()]) errors.fightingStyle = `The fighting style ${data.fightingStyle} does not exist.`;
