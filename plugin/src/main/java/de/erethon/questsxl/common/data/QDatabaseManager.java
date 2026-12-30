@@ -1,5 +1,6 @@
 package de.erethon.questsxl.common.data;
 
+import com.zaxxer.hikari.HikariDataSource;
 import de.erethon.bedrock.database.BedrockDBConnection;
 import de.erethon.bedrock.database.EDatabaseManager;
 import de.erethon.hecate.Hecate;
@@ -112,7 +113,8 @@ public class QDatabaseManager extends EDatabaseManager {
             return;
         }
         ((ExecutorService) asyncExecutor).shutdown();
-        close();
+        // The inherited close() logs through the plugin instance that all plugins share. It is gone once one of them is disabled, like Tyche.
+        if (dataSource instanceof HikariDataSource pool) pool.close();
     }
 
     @Override
