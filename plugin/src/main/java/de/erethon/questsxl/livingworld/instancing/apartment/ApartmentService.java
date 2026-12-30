@@ -129,7 +129,11 @@ public class ApartmentService implements Listener {
     @EventHandler(ignoreCancelled = true)
     private void onMove(PlayerMoveEvent event) {
         if (!event.hasChangedBlock()) return;
-        if (event.getFrom().getChunk().equals(event.getTo().getChunk())) return;
+        Location from = event.getFrom();
+        Location to = event.getTo();
+        // Not getChunk(), it creates two objects per step and may load the chunk
+        if (from.getWorld() == to.getWorld() && from.getBlockX() >> 4 == to.getBlockX() >> 4
+                && from.getBlockZ() >> 4 == to.getBlockZ() >> 4) return;
         reconcilePlayer(event.getPlayer());
     }
 

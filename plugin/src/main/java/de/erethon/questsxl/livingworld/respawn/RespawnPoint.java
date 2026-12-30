@@ -334,6 +334,11 @@ public class RespawnPoint implements Explorable {
         return location;
     }
 
+    public boolean isInRange(Location player, double range) {
+        return location != null && location.getWorld() != null && location.getWorld() == player.getWorld()
+                && location.distanceSquared(player) <= range * range;
+    }
+
     public QTranslatable getDisplayName() {
         return displayName;
     }

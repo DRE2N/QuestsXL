@@ -61,10 +61,7 @@ public class PointOfInterest implements QComponent, Explorable {
      * @return true if the player discovered the POI
      */
     public boolean attemptDiscovery(QPlayer player) {
-        if (player.getLocation().getWorld() != location.getWorld()) {
-            return false;
-        }
-        if (player.getLocation().distance(location) > radius) { // Just in case its forgotten elsewhere
+        if (!isInRange(player.getLocation())) { // Just in case its forgotten elsewhere
             return false;
         }
         try (var frame = ExecutionContext.frame(player, this)) {
@@ -84,6 +81,10 @@ public class PointOfInterest implements QComponent, Explorable {
             }
         }
         return true;
+    }
+
+    public boolean isInRange(Location player) {
+        return player.getWorld() == location.getWorld() && player.distance(location) <= radius;
     }
 
     @Override

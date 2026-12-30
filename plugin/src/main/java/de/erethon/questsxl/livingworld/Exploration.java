@@ -14,6 +14,7 @@ import org.bukkit.scheduler.BukkitTask;
 
 import java.util.*;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 public class Exploration {
 
@@ -245,6 +246,18 @@ public class Exploration {
         allExplorables.addAll(standaloneExplorables);
 
         return allExplorables;
+    }
+
+    /** Everything that belongs to a set, without copying. The action must not add or remove places. */
+    void forEachInSets(Consumer<Explorable> action) {
+        for (ExplorationSet set : sets) {
+            set.entries().forEach(action);
+        }
+    }
+
+    /** Everything outside of the sets, without copying. The action must not add or remove places. */
+    void forEachStandalone(Consumer<Explorable> action) {
+        standaloneExplorables.forEach(action);
     }
 
     public ExplorationSet getSetContaining(Explorable explorable) {

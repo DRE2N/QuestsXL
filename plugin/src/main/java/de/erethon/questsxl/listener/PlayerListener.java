@@ -164,6 +164,9 @@ public class PlayerListener extends AbstractListener {
                 plugin.getInstanceManager().updateOccupancy(qp, destination);
             }
         }
+        if (!event.hasChangedPosition()) {
+            return; // Everything below depends on the position, looking around changes none
+        }
         QRegion regionFrom = regionManager.getByLocation(event.getFrom());
         QRegion regionTo = regionManager.getByLocation(event.getTo());
         if (regionFrom != null && regionTo == null) {

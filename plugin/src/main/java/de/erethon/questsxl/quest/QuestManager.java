@@ -6,8 +6,11 @@ import de.erethon.questsxl.error.FriendlyError;
 
 import java.io.File;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 
 public class QuestManager {
@@ -15,18 +18,16 @@ public class QuestManager {
     QuestsXL plugin = QuestsXL.get();
 
     Set<QQuest> quests = new LinkedHashSet<>();
+    /** Names in lower case. If two files share a name, the one loaded first counts. */
+    private final Map<String, QQuest> questsByName = new HashMap<>();
 
     public QQuest getByName(String name) {
-        for (QQuest quest : quests) {
-            if (quest.getName().equalsIgnoreCase(name)) {
-                return quest;
-            }
-        }
-        return null;
+        return name == null ? null : questsByName.get(name.toLowerCase(Locale.ROOT));
     }
 
     public void load() {
         quests.clear();
+        questsByName.clear();
         File[] files = QuestsXL.QUESTS.listFiles();
         QuestsXL.log("Loading quests (" + (files == null ? 0 : files.length) + ") files in quests folder)");
         if (files == null) return;
@@ -60,7 +61,9 @@ public class QuestManager {
 
     private void loadQuest(File file) {
         try {
-            quests.add(new QQuest(file));
+            QQuest quest = new QQuest(file);
+            quests.add(quest);
+            questsByName.putIfAbsent(quest.getName().toLowerCase(Locale.ROOT), quest);
         } catch (Throwable exception) {
             if (exception instanceof Error fatal
                     && !(fatal instanceof LinkageError)

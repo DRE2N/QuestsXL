@@ -5,7 +5,6 @@ import de.erethon.bedrock.command.ECommand;
 import de.erethon.hecate.Hecate;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.listener.TutorialListener;
-import de.erethon.questsxl.livingworld.CompletedExplorable;
 import de.erethon.questsxl.livingworld.Explorable;
 import de.erethon.questsxl.livingworld.ExplorationSet;
 import de.erethon.questsxl.livingworld.respawn.RespawnPoint;
@@ -17,8 +16,6 @@ import org.bukkit.Bukkit;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
-import java.util.Iterator;
-import java.util.Set;
 import java.util.List;
 import java.util.stream.Collectors;
 
@@ -209,7 +206,7 @@ public class AdminCommand extends ECommand {
                     return;
                 }
 
-                boolean success = removeExplorableFromPlayer(qPlayer, explorationSet, explorable);
+                boolean success = qPlayer.getExplorer().forget(explorationSet, explorable);
                 if (success) {
                     qPlayer.saveToDatabase();
                     MessageUtil.sendMessage(player, "&7Spieler &6" + targetPlayer.getName() + " &7hat &6" + explorable.displayName().getAsString() + " &7als unerkundet markiert.");
@@ -218,7 +215,7 @@ public class AdminCommand extends ECommand {
                     MessageUtil.sendMessage(player, QuestsXL.ERROR + "Spieler hatte &6" + explorable.displayName().getAsString() + " &7noch nicht erkundet.");
                 }
             } else {
-                int removed = removeAllExplorablesFromSet(qPlayer, explorationSet);
+                int removed = qPlayer.getExplorer().forgetAll(explorationSet);
                 // Save to database immediately to ensure persistence
                 if (removed > 0) {
                     qPlayer.saveToDatabase();
@@ -304,10 +301,10 @@ public class AdminCommand extends ECommand {
 
             if (set != null) {
                 // Part of an exploration set - remove through the exploration system
-                success = removeExplorableFromPlayer(qPlayer, set, respawnPoint);
+                success = qPlayer.getExplorer().forget(set, respawnPoint);
             } else {
                 // Standalone explorable - remove directly
-                success = removeStandaloneExplorableFromPlayer(qPlayer, respawnPoint);
+                success = qPlayer.getExplorer().forgetStandalone(respawnPoint.id());
             }
 
             if (success) {
@@ -365,60 +362,6 @@ public class AdminCommand extends ECommand {
             return;
         }
         MessageUtil.sendMessage(player, QuestsXL.ERROR + "Unbekannter Befehl. Probiere z.B: /q admin info, /q admin objectives, /q admin list, /q admin give, /q admin reset, /q admin explore, /q admin unexplore, /q admin unlock oder /q admin lock");
-    }
-
-    /**
-     * Removes a specific explorable from a player's completed explorables
-     */
-    private boolean removeExplorableFromPlayer(QPlayer qPlayer, ExplorationSet set, Explorable explorable) {
-        Set<CompletedExplorable> completed = qPlayer.getExplorer().getCompletedExplorables().get(set);
-        if (completed == null) {
-            return false;
-        }
-
-        Iterator<CompletedExplorable> iterator = completed.iterator();
-        while (iterator.hasNext()) {
-            CompletedExplorable completedExplorable = iterator.next();
-            if (completedExplorable.explorable().equals(explorable)) {
-                iterator.remove();
-                return true;
-            }
-        }
-        return false;
-    }
-
-    /**
-     * Removes all explorables from a specific set for a player
-     */
-    private int removeAllExplorablesFromSet(QPlayer qPlayer, ExplorationSet set) {
-        Set<CompletedExplorable> completed = qPlayer.getExplorer().getCompletedExplorables().get(set);
-        if (completed == null) {
-            return 0;
-        }
-
-        int removed = completed.size();
-        completed.clear();
-        return removed;
-    }
-
-    /**
-     * Removes a standalone explorable from a player's completed standalone explorables
-     */
-    private boolean removeStandaloneExplorableFromPlayer(QPlayer qPlayer, Explorable explorable) {
-        Set<CompletedExplorable> completed = qPlayer.getExplorer().getCompletedStandaloneExplorables();
-        if (completed == null) {
-            return false;
-        }
-
-        Iterator<CompletedExplorable> iterator = completed.iterator();
-        while (iterator.hasNext()) {
-            CompletedExplorable completedExplorable = iterator.next();
-            if (completedExplorable.explorable().id().equals(explorable.id())) {
-                iterator.remove();
-                return true;
-            }
-        }
-        return false;
     }
 
     @Override

@@ -4,7 +4,6 @@ package de.erethon.questsxl.livingworld.region;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.quest.QQuest;
 import de.erethon.questsxl.quest.QuestManager;
-import de.erethon.questsxl.tool.IntRange;
 import org.bukkit.Location;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.MemoryConfiguration;
@@ -49,7 +48,9 @@ public class QRegion {
         double x2 = pos2.getX();
         double y2 = pos2.getY();
         double z2 = pos2.getZ();
-        return new IntRange(x1, x2).containsDouble(xp) && new IntRange(y1, y2).containsDouble(yp) && new IntRange(z1, z2).containsDouble(zp);
+        return xp >= Math.min(x1, x2) && xp <= Math.max(x1, x2)
+                && yp >= Math.min(y1, y2) && yp <= Math.max(y1, y2)
+                && zp >= Math.min(z1, z2) && zp <= Math.max(z1, z2);
     }
     public Location getPos1() {
         return pos1;
