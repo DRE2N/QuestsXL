@@ -558,8 +558,10 @@ export function dungeonPages(root, kit) {
     target.replaceChildren()
     const width = target.clientWidth, left = 76, right = 8, [from, until] = range, length = until - from, inner = width - left - right, x = at => left + (at - from) / length * inner
     const shown = run.players.filter(player => seat === null || player.seat === seat), charts = [['damage', 'Damage per second', 84], ['taken', 'Damage taken per second', 64], ['healing', 'Healing per second', 64]].map(([kind, name, height]) => ({name, height, ...perSecond(run, kind, range)}))
-    const bosses = run.bosses.filter(boss => boss.points.some(([at]) => at >= from && at <= until)), lane = 34, tracks = []
-    const height = 30 + sum(charts, chart => chart.height + 26) + (bosses.length ? 86 : 0) + 22 + shown.length * lane + 24, svg = element('svg', null, target, {viewBox:`0 0 ${width} ${height}`, height, role:'img', 'aria-label':'Course of the run'})
+    const bosses = run.bosses.filter(boss => boss.lives.some(life => life[0][0] <= until && life.at(-1)[0] >= from)), lane = 34, tracks = []
+    // Everything a boss calls in gets a small row of its own below it.
+    const strongest = highest(bosses, boss => boss.most), bossHeight = boss => boss.most >= strongest / 2 ? 60 : 24
+    const height = 30 + sum(charts, chart => chart.height + 26) + (bosses.length ? 18 + sum(bosses, boss => bossHeight(boss) + 8) : 0) + 22 + shown.length * lane + 24, svg = element('svg', null, target, {viewBox:`0 0 ${width} ${height}`, height, role:'img', 'aria-label':'Course of the run'})
     const clip = element('clipPath', null, element('defs', null, svg), {id:'run-clip'})
     element('rect', null, clip, {x:left, y:0, width:inner, height})
     const chambers = element('g', null, svg), drawn = element('g', null, svg, {'clip-path':'url(#run-clip)'}), labels = element('g', null, svg)
@@ -584,21 +586,30 @@ export function dungeonPages(root, kit) {
       tracks.push({top, bottom:base + 10, text:at => [chart.name, ...shown.map(player => `${player.name} ${rough(chart.values[player.seat][Math.min(chart.values[player.seat].length - 1, Math.floor((at - from) / chart.step))])}`)]})
       top = base + 10
     }
-    const latest = (points, at) => points.findLast(point => (point.at ?? point[0]) <= at)
+    const latest = (points, at) => points.findLast(point => (Array.isArray(point) ? point[0] : point.at) <= at)
     if (bosses.length) {
-      const base = top + 16 + 60, y = value => base - value * 60
+      const first = top
       element('text', 'Boss health', labels, {class:'name', x:left, y:top + 10})
-      for (const value of [0, 1]) {
-        element('line', null, drawn, {class:'grid', x1:left, x2:width, y1:y(value), y2:y(value)})
-        element('text', percent(value), labels, {x:left - 8, y:y(value) + 4, 'text-anchor':'end'})
-      }
+      top += 16
       for (const boss of bosses) {
-        const start = Math.max(from, boss.points[0][0]), points = [[boss.points[0][0], boss.most], ...boss.points]
-        element('path', null, drawn, {class:'line boss', d:path(points, ([at, health]) => [x(at), y(health / boss.most)])})
-        element('text', readable(boss.name), labels, {x:Math.min(width - 110, x(start) + 6), y:base - 6})
+        const tall = bossHeight(boss), base = top + tall, y = value => base - value * tall, starts = Math.max(left, x(boss.lives[0][0][0])), name = readable(boss.name)
+        for (const value of [0, 1]) {
+          element('line', null, drawn, {class:'grid', x1:left, x2:width, y1:y(value), y2:y(value)})
+          if (tall === 60) element('text', percent(value), labels, {x:left - 8, y:y(value) + 4, 'text-anchor':'end'})
+        }
+        for (const life of boss.lives) element('path', null, drawn, {class:'line boss', d:path([[life[0][0], boss.most], ...life], ([at, health]) => [x(at), y(health / boss.most)])})
+        // Next to the start of its line, where nothing is drawn yet.
+        const before = starts - left > name.length * 7 + 12
+        element('text', name, labels, {x:before ? starts - 6 : starts + 6, y:base - 6, 'text-anchor':before ? 'end' : 'start'})
+        top = base + 8
       }
-      tracks.push({top, bottom:base + 10, text:at => ['Boss health', ...bosses.filter(boss => at >= boss.points[0][0] && at <= boss.points.at(-1)[0] + 1000).map(boss => { const health = latest(boss.points, at)[1]; return `${readable(boss.name)} ${percent(health / boss.most)} (${rough(health)})` })]})
-      top = base + 10
+      tracks.push({top:first, bottom:top + 2, text:at => ['Boss health', ...bosses.flatMap(boss => {
+        const life = boss.lives.find(life => at >= life[0][0] && at <= life.at(-1)[0] + 1000)
+        if (!life) return []
+        const health = latest(life, at)[1]
+        return `${readable(boss.name)} ${percent(health / boss.most)} (${rough(health)})`
+      })]})
+      top += 2
     }
     element('text', 'Health', labels, {class:'name', x:left, y:top + 10})
     const first = top + 18

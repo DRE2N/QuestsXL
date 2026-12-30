@@ -11,8 +11,10 @@ export type Player = { seat: number; name: string; discipline: string | null; le
 export type Chamber = { number: number; from: number; until: number; kind: string; built: string | null; trial: string | null; twist: string | null; expected: number | null; seconds: number | null; enemies: string | null; x?: number; z?: number; width?: number; depth?: number };
 export type Run = {
   about: Row; length: number; named: boolean; players: Player[]; chambers: Chamber[]; moments: Moment[];
-  hits: Hit[]; heals: Heal[]; casts: Row[]; effects: Row[]; deaths: Row[]; stays: Row[]; bosses: Array<{ name: string; most: number; points: Array<[number, number]> }>; health: HealthPoint[][];
+  hits: Hit[]; heals: Heal[]; casts: Row[]; effects: Row[]; deaths: Row[]; stays: Row[]; bosses: Boss[]; health: HealthPoint[][];
 };
+/** Something with the same name can come back after its death, every life has its own points. */
+export type Boss = { name: string; most: number; lives: Array<Array<[at: number, health: number]>> };
 /** The health of a player after something happened to them. */
 export type HealthPoint = { at: number; health: number; change: number; hit?: Hit; heal?: Heal; fell?: boolean };
 
@@ -64,7 +66,7 @@ function chambersOf(moments: Moment[], length: number): Chamber[] {
 }
 
 /** Enemies that exist only once lose health all the time, a horde of the same kind goes up and down. */
-function bossesOf(hits: Hit[]) {
+function bossesOf(hits: Hit[]): Boss[] {
   const enemies = new Map<string, Array<[number, number]>>(), before = new Map<string, number>();
   for (const hit of hits) {
     if (!hit.victim || !landed(hit) || hit.health === null) continue;
@@ -73,7 +75,18 @@ function bossesOf(hits: Hit[]) {
     before.set(hit.victim, Math.max(before.get(hit.victim) ?? 0, hit.health + (hit.applied ?? 0)));
   }
   return [...enemies].filter(([, points]) => points.length >= 30 && points.filter(([, health], index) => index && health > points[index - 1][1]).length < points.length * .1)
-    .map(([name, points]) => ({ name, most: before.get(name)!, points }));
+    .map(([name, points]) => ({ name, most: before.get(name)!, lives: livesOf(points, before.get(name)!) }));
+}
+
+/** A new life starts after a death, or when most of the health is back at once because the fight started again. */
+function livesOf(points: Array<[number, number]>, most: number) {
+  const lives: Boss['lives'] = [];
+  points.forEach((point, index) => {
+    const last = points[index - 1]?.[1];
+    if (last === undefined || (point[1] > last && (last <= 0 || point[1] - last > most * .5))) lives.push([]);
+    lives[lives.length - 1].push(point);
+  });
+  return lives;
 }
 
 /** Hits say how much health is left. In between, the health is what the heals add to that. */
