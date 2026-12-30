@@ -16,7 +16,6 @@ import org.bukkit.event.block.BlockFromToEvent;
 import org.bukkit.event.block.BlockFormEvent;
 import org.bukkit.event.block.BlockGrowEvent;
 import org.bukkit.event.block.BlockIgniteEvent;
-import org.bukkit.event.block.BlockPhysicsEvent;
 import org.bukkit.event.block.BlockPistonExtendEvent;
 import org.bukkit.event.block.BlockPistonRetractEvent;
 import org.bukkit.event.block.BlockPlaceEvent;
@@ -29,6 +28,9 @@ import org.bukkit.event.player.PlayerBucketEmptyEvent;
 /**
  * Keeps registered template regions physically empty. Instance participants only
  * interact with the virtual block state supplied by the packet/interaction layer.
+ *
+ * <p>There is deliberately no handler for {@code BlockPhysicsEvent}: the regions are air, which ignores neighbour
+ * updates, and a registered handler makes the server create that event for every update in every world.
  */
 public final class InstanceWorldProtectionListener implements Listener {
 
@@ -127,14 +129,6 @@ public final class InstanceWorldProtectionListener implements Listener {
     }
 
     @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
-    public void onPhysics(BlockPhysicsEvent event) {
-        BlockPos pos = blockPosition(event.getBlock());
-        if (isTemplatePosition(event.getBlock(), pos)) {
-            event.setCancelled(true);
-        }
-    }
-
-    @EventHandler(priority = EventPriority.HIGHEST, ignoreCancelled = true)
     public void onPistonExtend(BlockPistonExtendEvent event) {
         if (movesIntoTemplate(event.getBlocks(), event.getDirection())) {
             event.setCancelled(true);
@@ -168,8 +162,10 @@ public final class InstanceWorldProtectionListener implements Listener {
     }
 
     private boolean isTemplatePosition(Block block, BlockPos pos) {
-        return manager.getTemplates().stream()
-                .anyMatch(template -> InstancePhysicalWorld.contains(template, block.getWorld(), pos));
+        for (InstanceTemplate template : manager.getTemplates()) {
+            if (InstancePhysicalWorld.contains(template, block.getWorld(), pos)) return true;
+        }
+        return false;
     }
 
     private boolean movesIntoTemplate(
