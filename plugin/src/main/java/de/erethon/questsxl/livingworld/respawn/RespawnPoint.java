@@ -19,7 +19,9 @@ import org.joml.AxisAngle4f;
 import org.joml.Vector3f;
 
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 
 enum UseMode {
@@ -66,19 +68,23 @@ public class RespawnPoint implements Explorable {
         Location loc = location();
         if (loc == null || loc.getWorld() == null) return;
 
+        Set<UUID> viewers = new HashSet<>();
         // Check for players within visual range (32 blocks)
         for (Player player : loc.getWorld().getPlayers()) {
             if (player.getLocation().distanceSquared(loc) <= 32 * 32) {
                 QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(player);
                 if (qPlayer != null && qPlayer.isDataLoaded() && isVisibleTo(qPlayer)) {
                     showDisplayToPlayer(player, qPlayer);
-                } else {
-                    hideDisplayFromPlayer(player);
+                    viewers.add(player.getUniqueId());
                 }
-            } else {
-                hideDisplayFromPlayer(player);
             }
         }
+        // Whoever walked away, changed worlds or left the server needs no display anymore
+        playerDisplays.entrySet().removeIf(entry -> {
+            if (viewers.contains(entry.getKey())) return false;
+            if (entry.getValue().isValid()) entry.getValue().remove();
+            return true;
+        });
 
         // Update animations for active displays
         updateDisplayAnimations();
@@ -129,31 +135,6 @@ public class RespawnPoint implements Explorable {
         }
 
         player.showEntity(plugin, display);
-    }
-
-    /**
-     * Hides the display from a specific player
-     */
-    private void hideDisplayFromPlayer(Player player) {
-        BlockDisplay display = playerDisplays.get(player.getUniqueId());
-        if (display != null && display.isValid()) {
-            player.hideEntity(plugin, display);
-        }
-    }
-
-    /**
-     * Hides all displays from all players (used when chunk unloads)
-     */
-    public void hideAllDisplays() {
-        for (Map.Entry<UUID, BlockDisplay> entry : playerDisplays.entrySet()) {
-            BlockDisplay display = entry.getValue();
-            if (display != null && display.isValid()) {
-                // Hide from all online players
-                for (Player onlinePlayer : plugin.getServer().getOnlinePlayers()) {
-                    onlinePlayer.hideEntity(plugin, display);
-                }
-            }
-        }
     }
 
     /**

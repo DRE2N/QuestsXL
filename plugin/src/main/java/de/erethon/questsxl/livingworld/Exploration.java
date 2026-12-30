@@ -298,7 +298,7 @@ public class Exploration {
 
         for (RespawnPoint respawnPoint : previouslyActive) {
             if (!activeRespawnPoints.contains(respawnPoint)) {
-                respawnPoint.hideAllDisplays();
+                respawnPoint.cleanupAllDisplays();
             }
         }
     }
@@ -332,7 +332,7 @@ public class Exploration {
 
         if (worldPlayers.isEmpty()) {
             for (RespawnPoint respawnPoint : worldRespawnPoints) {
-                respawnPoint.hideAllDisplays();
+                respawnPoint.cleanupAllDisplays();
             }
             return;
         }
@@ -348,7 +348,7 @@ public class Exploration {
             int chunkX = loc.getBlockX() >> 4;
             int chunkZ = loc.getBlockZ() >> 4;
             if (!world.isChunkLoaded(chunkX, chunkZ)) {
-                respawnPoint.hideAllDisplays();
+                respawnPoint.cleanupAllDisplays();
                 continue;
             }
 
@@ -381,7 +381,7 @@ public class Exploration {
                 activeRespawnPoints.add(respawnPoint);
                 respawnPoint.updateVFX();
             } else {
-                respawnPoint.hideAllDisplays();
+                respawnPoint.cleanupAllDisplays();
             }
         }
     }
