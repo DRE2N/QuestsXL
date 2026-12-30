@@ -13,6 +13,7 @@ import de.erethon.questsxl.dialogue.ActiveDialogue;
 import de.erethon.questsxl.global.GlobalObjectives;
 import de.erethon.questsxl.livingworld.PlayerExplorer;
 import de.erethon.questsxl.livingworld.QEvent;
+import de.erethon.questsxl.common.data.SavedPlayerData;
 import de.erethon.questsxl.component.objective.ActiveObjective;
 import de.erethon.questsxl.component.objective.QObjective;
 import de.erethon.questsxl.event.QQuestProgressEvent;
@@ -72,6 +73,8 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     // Ids of what the character can do only once. Complete as soon as the data is loaded.
     private final Set<String> lootedChests = ConcurrentHashMap.newKeySet();
     private final Set<String> completedInteractions = ConcurrentHashMap.newKeySet();
+
+    private final SavedPlayerData savedData = new SavedPlayerData();
 
     private ActiveDialogue activeDialogue = null;
     private ActiveQuest displayed = null;
@@ -240,6 +243,11 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
 
     public @NotNull Map<String, Integer> getScores() {
         return scores;
+    }
+
+    /** Only for {@link de.erethon.questsxl.common.data.QDatabaseManager}. */
+    public SavedPlayerData getSavedData() {
+        return savedData;
     }
 
     /** To add one, see {@link de.erethon.questsxl.livingworld.LootChestManager#openLootChest}. */

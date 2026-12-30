@@ -726,10 +726,17 @@ public class QDatabaseManager extends EDatabaseManager {
         UUID characterId = qPlayer.getCharacterId();
         Map<String, Integer> scores = Map.copyOf(qPlayer.getScores());
         String exploration = qPlayer.getExplorer() == null ? null : qPlayer.getExplorer().toJson().toString();
+        SavedPlayerData saved = qPlayer.getSavedData();
         return enqueueWrite(characterKey(characterId), () -> {
-            scores.forEach((score, value) -> playerDao.setScore(characterId, score, value));
-            if (exploration != null) playerDao.saveExplorationData(characterId, exploration);
-        });
+            SavedPlayerData.Changes changes = saved.changes(scores, exploration);
+            if (changes.isEmpty()) return;
+            jdbi.useTransaction(handle -> {
+                QPlayerDao dao = handle.attach(QPlayerDao.class);
+                changes.scores().forEach((score, value) -> dao.setScore(characterId, score, value));
+                if (changes.exploration() != null) dao.saveExplorationData(characterId, changes.exploration());
+            });
+            saved.set(scores, exploration);
+        }).whenComplete((ignored, error) -> logCharacterWriteError(characterId, "scores and discoveries", error));
     }
 
     public CompletableFuture<Void> loadPlayerData(QPlayer qPlayer) {
@@ -741,6 +748,8 @@ public class QDatabaseManager extends EDatabaseManager {
             var completedQuests = playerDao.getCompletedQuests(characterId);
             var scores = playerDao.getScores(characterId);
             var explorationData = playerDao.getExplorationData(characterId);
+            qPlayer.getSavedData().set(scores.stream().collect(java.util.stream.Collectors.toMap(
+                    score -> score.scoreName, score -> score.scoreValue)), explorationData.orElse(null));
             var lootedChests = playerDao.getLootedChests(characterId);
             var completedInteractions = playerDao.getCompletedInteractions(characterId);
 
