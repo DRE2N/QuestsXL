@@ -47,8 +47,12 @@ describe('dungeons', () => {
 
   test('a raid has its own chambers instead of floors', () => {
     const raid = asRaid({ ...dungeon(), floors: 3 }, true);
-    expect([raid.maxPlayers, floorsOf(raid), dungeonProblems(raid).chambers.length]).toEqual([8, 1, 1]);
+    expect([raid.maxPlayers, floorsOf(raid), dungeonProblems(raid).chambers.length]).toEqual([10, 1, 1]);
     expect(Object.values(dungeonProblems({ ...raid, floors: undefined, chambersPerFloor: undefined, raid: { chambers: ['gate', 'hall'] } })).flat()).toEqual([]);
+    // A guardian can be all there is.
+    const alone = (maxPlayers: number) => dungeonProblems({ ...raid, maxPlayers, raid: { chambers: ['hall'] } });
+    expect(Object.values(alone(10)).flat()).toEqual([]);
+    expect(alone(11).about).toHaveLength(1);
     const back = asRaid(raid, false);
     expect([back.raid, back.maxPlayers, back.floors]).toEqual([undefined, 4, 3]);
   });

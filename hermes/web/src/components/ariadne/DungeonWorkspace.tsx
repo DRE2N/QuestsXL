@@ -75,7 +75,7 @@ function About({ data, disabled, update, patch }: SectionProps & { patch: (next:
     <Card title="Length">
       <SegmentedControl size="xs" w="fit-content" aria-label="Kind" disabled={disabled} value={raid ? 'raid' : 'dungeon'} onChange={(value) => patch(asRaid(data, value === 'raid'))}
         data={[{ value: 'dungeon', label: 'Dungeon' }, { value: 'raid', label: 'Raid' }]} />
-      {raid ? <EmptyNote>{`The same ${raid.length} chambers every time, for up to ${MAX_RAID_PLAYERS} players. Choose them under Chambers.`}</EmptyNote> : <>
+      {raid ? <EmptyNote>{`The same ${raid.length === 1 ? 'chamber' : `${raid.length} chambers`} every time, for up to ${MAX_RAID_PLAYERS} players. Choose them under Chambers.`}</EmptyNote> : <>
       <div className="fieldRow">
         <Whole label="Floors" hint="Each floor ends with a guardian." min={1} max={10} value={data.floors} disabled={disabled} onChange={(value) => update('floors', value)} />
         <Whole label="Chambers on each floor" hint="The last ones are always a horde, a place to rest and the guardian." min={3} max={12} value={data.chambersPerFloor} disabled={disabled} onChange={(value) => update('chambersPerFloor', value)} />

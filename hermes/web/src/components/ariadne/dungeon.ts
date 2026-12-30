@@ -83,7 +83,7 @@ export const TRIALS = [
   { value: 'embers', label: 'The embers', hint: 'Carry embers from the edges to the middle' }, { value: 'shelter', label: 'The shelter', hint: 'Stay in a circle that gets smaller' }
 ];
 
-export const MAX_RAID_PLAYERS = 8;
+export const MAX_RAID_PLAYERS = 10;
 
 export type BuiltChamber = { name: string; kind: string; problems: string[] };
 
@@ -124,7 +124,7 @@ export function dungeonProblems(data: Record<string, any>): Problems {
   const raid = raidOf(data);
   if (!between(data.maxPlayers, 1, raid ? MAX_RAID_PLAYERS : 4)) problems.about.push(`Groups have 1 to ${raid ? MAX_RAID_PLAYERS : 4} players.`);
   if (raid) {
-    if (!between(raid.length, 2, 20) || raid.some((name) => !name)) problems.chambers.push('A raid has 2 to 20 chambers, and each has to be chosen.');
+    if (!between(raid.length, 1, 20) || raid.some((name) => !name)) problems.chambers.push('A raid has 1 to 20 chambers, and each has to be chosen.');
   } else {
     if (!between(data.floors, 1, 10)) problems.about.push('A dungeon has 1 to 10 floors.');
     if (!between(data.chambersPerFloor, 3, 12)) problems.about.push('A floor has 3 to 12 chambers.');
