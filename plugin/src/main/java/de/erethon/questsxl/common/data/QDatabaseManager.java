@@ -412,6 +412,20 @@ public class QDatabaseManager extends EDatabaseManager {
             handle.execute("INSERT INTO q_schema_version (version) VALUES (10)");
         }
 
+        if (currentVersion < 11) {
+            QuestsXL.log("Applying migration 11: Room for the rerolls of periodic quests");
+            handle.useTransaction(transaction -> {
+                transaction.execute("ALTER TABLE q_character_periodic_progress ALTER COLUMN quest_type TYPE VARCHAR(32)");
+                transaction.execute("ALTER TABLE q_character_periodic_progress DROP CONSTRAINT IF EXISTS q_character_periodic_progress_quest_type_check");
+                transaction.execute("""
+                    ALTER TABLE q_character_periodic_progress ADD CONSTRAINT q_character_periodic_progress_quest_type_check
+                    CHECK (quest_type IN ('DAILY', 'WEEKLY', 'DAILY_REROLL', 'WEEKLY_REROLL'))
+                """);
+                transaction.execute("INSERT INTO q_schema_version (version) VALUES (11)");
+            });
+            QuestsXL.log("Applied migration 11: Room for the rerolls of periodic quests");
+        }
+
         QuestsXL.log("Database schema is up to date");
     }
 

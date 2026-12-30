@@ -190,8 +190,16 @@ public class PeriodicQuestManager {
                 }
             }
         }
+        // A reset that was due while the server was down has to drop the old rerolls as well
+        if (dailyEnabled && shouldResetDaily()) clearRerolls(true);
+        if (weeklyEnabled && shouldResetWeekly()) clearRerolls(false);
         selectQuests();
         syncOnlinePlayers();
+    }
+
+    private void clearRerolls(boolean daily) {
+        progressCache.replaceAll((ignored, progress) -> daily ? progress.withDailySwaps(Map.of()) : progress.withWeeklySwaps(Map.of()));
+        clearProgressAsync(daily ? DAILY_REROLL : WEEKLY_REROLL);
     }
 
     public void save() {
