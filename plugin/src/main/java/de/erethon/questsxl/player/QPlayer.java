@@ -46,7 +46,6 @@ import java.util.UUID;
 import java.util.Optional;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -64,7 +63,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     private final ConcurrentHashMap<ActiveQuest, Long> activeQuests = new ConcurrentHashMap<>();
     private final ConcurrentHashMap<QQuest, Long> completedQuests = new ConcurrentHashMap<>();
     private final Set<ActiveObjective> currentObjectives = new HashSet<>();
-    private final List<Component> chatQueue = new CopyOnWriteArrayList<>();
+    private final ChatBacklog chatQueue = new ChatBacklog();
     private final List<String> dialogueRecollection = new ArrayList<>();
     private final Set<String> readDialogueLines = new HashSet<>();
 
@@ -455,7 +454,8 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     }
 
     public void sendMessagesInQueue(boolean darkmode) {
-        if (chatQueue.isEmpty()) {
+        List<Component> messages = chatQueue.messages();
+        if (messages.isEmpty()) {
             return;
         }
         if (darkmode) {
@@ -463,7 +463,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
                 sendMarkedMessage(Component.empty());
             }
         }
-        for (Component chatComponent : chatQueue) {
+        for (Component chatComponent : messages) {
             String original = PaperAdventure.asJsonString(chatComponent, Locale.ENGLISH).replaceAll("\"color\":\"blue\"", "\"color\":\"dark_gray\"");
             Matcher matcher = pattern.matcher(original);
             String output = matcher.replaceAll("\"color\": \"dark_gray\"");
@@ -540,10 +540,6 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
                 return;
             }
         }
-    }
-
-    public @NotNull List<Component> getChatQueue() {
-        return chatQueue;
     }
 
     public @NotNull Player getPlayer() {

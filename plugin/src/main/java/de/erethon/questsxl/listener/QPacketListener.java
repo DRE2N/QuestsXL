@@ -26,7 +26,8 @@ public class QPacketListener extends ChannelDuplexHandler {
 
     @Override
     public void write(ChannelHandlerContext ctx, Object msg, ChannelPromise promise) throws Exception {
-        if (msg instanceof ClientboundSystemChatPacket chatPacket) {
+        // Texts above the hotbar are sent the same way, but are no chat messages
+        if (msg instanceof ClientboundSystemChatPacket chatPacket && !chatPacket.overlay()) {
             QPlayer qPlayer = databaseManager.getCachedCurrentPlayer(player.getBukkitEntity());
             if (qPlayer == null) {
                 super.write(ctx, msg, promise);
