@@ -26,8 +26,11 @@ import java.util.Set;
 import java.util.TreeMap;
 import java.util.TreeSet;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.logging.Level;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -48,6 +51,8 @@ final class MapUpdates {
     private static final int LOAD_MINUTES = 15;
     /** The server writes chunks in the background after a save. */
     private static final long SAVE_MILLIS = 3000;
+    private static final int SAVE_TIMEOUT_MINUTES = 10;
+    private static final int STOP_TIMEOUT_SECONDS = 60;
 
     private final Hermes plugin;
     private final MapUpdateStore store;
@@ -275,11 +280,21 @@ final class MapUpdates {
             MapUpdateStore.delete(out);
             CompletableFuture<Void> saved = new CompletableFuture<>();
             Bukkit.getScheduler().runTask(plugin, () -> {
-                World loaded = Bukkit.getWorld(world);
-                if (loaded != null) loaded.save();
-                saved.complete(null);
+                try {
+                    World loaded = Bukkit.getWorld(world);
+                    if (loaded != null) loaded.save();
+                    saved.complete(null);
+                } catch (Throwable e) {
+                    saved.completeExceptionally(e);
+                }
             });
-            saved.join();
+            try {
+                saved.get(SAVE_TIMEOUT_MINUTES, TimeUnit.MINUTES);
+            } catch (ExecutionException e) {
+                throw new IOException("The world could not be saved: " + e.getCause(), e.getCause());
+            } catch (TimeoutException e) {
+                throw new IOException("The server did not save the world within " + SAVE_TIMEOUT_MINUTES + " minutes.", e);
+            }
             Thread.sleep(SAVE_MILLIS);
             for (int attempt = 1; ; attempt++) {
                 copyWorld(regions, copy);
@@ -429,7 +444,14 @@ final class MapUpdates {
         if (update.state == State.RUNNING) {
             penelope.stop();
             // The preview cleans up after itself first
-            CompletableFuture.runAsync(() -> { }, worker).join();
+            try {
+                CompletableFuture.runAsync(() -> { }, worker).get(STOP_TIMEOUT_SECONDS, TimeUnit.SECONDS);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw new IOException("Interrupted while the preview was stopping.", e);
+            } catch (ExecutionException | TimeoutException e) {
+                throw new IllegalArgumentException("The preview is still stopping. Try again in a moment.");
+            }
         }
         store.deleteUpdate(id);
         // They are large, and no other update may need them
