@@ -47,12 +47,15 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.Executors;
 import java.util.logging.Level;
 
 public class HermesWebServer {
 
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
+    private static final long STATUS_NANOS = TimeUnit.SECONDS.toNanos(2);
+    private static final int STATUS_TIMEOUT_SECONDS = 10;
 
     private final Hermes plugin;
     private final HermesContentService contentService;
@@ -70,6 +73,8 @@ public class HermesWebServer {
     private final HermesReviewService reviewService;
     private final HermesDebugLogin debugLogin;
     private HttpServer server;
+    private CompletableFuture<Map<String, Object>> serverStatus;
+    private long serverStatusAt;
 
     public HermesWebServer(Hermes plugin, ConfigurationSection config) {
         this.plugin = plugin;
@@ -332,7 +337,7 @@ public class HermesWebServer {
                         future.completeExceptionally(exception);
                     }
                 });
-                var snapshot = future.orTimeout(3, java.util.concurrent.TimeUnit.SECONDS).join();
+                var snapshot = future.orTimeout(3, TimeUnit.SECONDS).join();
                 if (snapshot == null) sendJson(exchange, 404, Map.of("error", "This event is not loaded on the server."));
                 else sendJson(exchange, 200, snapshot);
             }));
@@ -845,6 +850,14 @@ public class HermesWebServer {
         if (Bukkit.isPrimaryThread()) {
             return collectServerStatus();
         }
+        return requestServerStatus().copy().orTimeout(STATUS_TIMEOUT_SECONDS, TimeUnit.SECONDS).join();
+    }
+
+    /** Every open dashboard asks again and again, so they share one answer from the main thread. */
+    private synchronized CompletableFuture<Map<String, Object>> requestServerStatus() {
+        if (serverStatus != null && (!serverStatus.isDone() || System.nanoTime() - serverStatusAt < STATUS_NANOS)) {
+            return serverStatus;
+        }
         CompletableFuture<Map<String, Object>> future = new CompletableFuture<>();
         Bukkit.getScheduler().runTask(plugin, () -> {
             try {
@@ -853,7 +866,9 @@ public class HermesWebServer {
                 future.completeExceptionally(throwable);
             }
         });
-        return future.join();
+        serverStatus = future;
+        serverStatusAt = System.nanoTime();
+        return future;
     }
 
     private Map<String, Object> collectServerStatus() {
@@ -869,8 +884,8 @@ public class HermesWebServer {
         status.put("worlds", Bukkit.getWorlds().stream().map(world -> Map.of(
                 "name", world.getName(),
                 "players", world.getPlayers().size(),
-                "loadedChunks", world.getLoadedChunks().length,
-                "entities", world.getEntities().size()
+                "loadedChunks", world.getChunkCount(),
+                "entities", world.getEntityCount()
         )).toList());
         status.put("tps", doubleArrayInvoke(Bukkit.getServer(), "getTPS"));
         status.put("mspt", doubleInvoke(Bukkit.getServer(), "getAverageTickTime"));

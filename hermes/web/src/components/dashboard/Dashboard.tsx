@@ -25,6 +25,8 @@ type ServerStatus = {
 
 const GROUP_LABELS: Record<string, string> = { QXL: 'QuestsXL' };
 
+const STATUS_INTERVAL_MS = 5000;
+
 type MetricSample = { at: number; tps: number; mspt: number };
 
 export function Dashboard({ types, drafts, index, onOpenFile, onOpenType, onOpenServer }: { types: ContentType[]; drafts: DraftSummary[]; index: IndexEntry[]; onOpenFile: (type: string, path: string) => void; onOpenType: (type: string) => void | Promise<void>; onOpenServer: () => void }) {
@@ -34,6 +36,7 @@ export function Dashboard({ types, drafts, index, onOpenFile, onOpenType, onOpen
   useEffect(() => {
     let cancelled = false;
     const load = async () => {
+      if (document.hidden) return;
       try {
         const next = await api<ServerStatus>('/api/server/status');
         if (cancelled) return;
@@ -44,10 +47,12 @@ export function Dashboard({ types, drafts, index, onOpenFile, onOpenType, onOpen
       }
     };
     load();
-    const handle = window.setInterval(load, 1000);
+    const handle = window.setInterval(load, STATUS_INTERVAL_MS);
+    document.addEventListener('visibilitychange', load);
     return () => {
       cancelled = true;
       window.clearInterval(handle);
+      document.removeEventListener('visibilitychange', load);
     };
   }, []);
 
