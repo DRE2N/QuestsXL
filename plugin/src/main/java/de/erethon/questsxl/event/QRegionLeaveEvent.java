@@ -15,7 +15,7 @@ public class QRegionLeaveEvent extends Event {
     public QRegionLeaveEvent(Player player, QRegion region) {
         this.region = region;
         this.player = player;
-        QuestsXL.log(player.getName() + " left region " + region.getId());
+        QuestsXL.debug(() -> player.getName() + " left region " + region.getId());
     }
 
     public QRegion getRegion() {

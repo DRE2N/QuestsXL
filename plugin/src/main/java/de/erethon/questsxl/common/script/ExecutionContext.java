@@ -236,13 +236,17 @@ public class ExecutionContext {
             if (var != null) {
                 matcher.appendReplacement(sb, Matcher.quoteReplacement(var.asString()));
             } else {
-                // Warn and leave the token as-is
-                QuestsXL.get().getErrors().add(new FriendlyError(
-                        "VariableResolver",
-                        "Unresolved variable: %" + name + "%",
-                        "No VariableProvider in the component tree exposes this variable.",
-                        "Component: " + (originComponent != null ? originComponent.getClass().getSimpleName() : "unknown")
-                ));
+                // Leave the token as it is. Sidebar texts come through here again and again, so report it only once.
+                String component = originComponent != null
+                        ? originComponent.getClass().getSimpleName() + " " + originComponent.componentPath() : "unknown";
+                if (QuestsXL.get().isFirstReport("variable " + name + " in " + component)) {
+                    QuestsXL.get().getErrors().add(new FriendlyError(
+                            "VariableResolver",
+                            "Unresolved variable: %" + name + "%",
+                            "No VariableProvider in the component tree exposes this variable.",
+                            "Component: " + component
+                    ));
+                }
                 matcher.appendReplacement(sb, Matcher.quoteReplacement("%" + name + "%"));
             }
         }

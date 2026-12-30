@@ -125,7 +125,7 @@ public class WorldInteraction implements ObjectiveHolder, QComponent {
             plugin.getObjectiveEventManager().register(active);
         }
 
-        QuestsXL.log("Activated interaction: " + id);
+        QuestsXL.debug(() -> "Activated interaction: " + id);
     }
 
     /**
@@ -145,7 +145,7 @@ public class WorldInteraction implements ObjectiveHolder, QComponent {
         }
         activeObjectives.clear();
 
-        QuestsXL.log("Deactivated interaction: " + id);
+        QuestsXL.debug(() -> "Deactivated interaction: " + id);
     }
 
     /**
@@ -355,7 +355,7 @@ public class WorldInteraction implements ObjectiveHolder, QComponent {
                 playersInRange.remove(player);
                 progressByCharacter.remove(characterId);
                 completedObjectivesByCharacter.remove(characterId);
-                QuestsXL.log("Marked non-repeatable interaction " + id + " as completed for player " + player.getName());
+                QuestsXL.debug(() -> "Marked non-repeatable interaction " + id + " as completed for player " + player.getName());
             }
             if (playersInRange.isEmpty()) {
                 deactivate();

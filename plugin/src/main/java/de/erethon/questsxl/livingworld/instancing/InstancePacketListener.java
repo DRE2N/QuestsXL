@@ -295,10 +295,10 @@ public class InstancePacketListener extends ChannelDuplexHandler {
     }
 
     private void handleContainerOpen(BlockPos pos, InstancedArea instance, QPlayer qPlayer) {
-        QuestsXL.log("[Instance] handleContainerOpen called for pos " + pos);
+        QuestsXL.debug(() -> "[Instance] handleContainerOpen called for pos " + pos);
 
         VirtualBlockEntity virtualEntity = instance.getOrCreateBlockEntity(pos);
-        QuestsXL.log("[Instance] VirtualBlockEntity: " + (virtualEntity != null ? virtualEntity.getType() : "null"));
+        QuestsXL.debug(() -> "[Instance] VirtualBlockEntity: " + (virtualEntity != null ? virtualEntity.getType() : "null"));
 
         if (virtualEntity == null) {
             QuestsXL.log("[Instance] Failed to create virtual block entity!");
@@ -306,11 +306,11 @@ public class InstancePacketListener extends ChannelDuplexHandler {
         }
 
         Inventory inventory = virtualEntity.getOrCreateInventory();
-        QuestsXL.log("[Instance] Inventory: " + (inventory != null ? inventory.getType() + " size=" + inventory.getSize() : "null"));
+        QuestsXL.debug(() -> "[Instance] Inventory: " + (inventory != null ? inventory.getType() + " size=" + inventory.getSize() : "null"));
 
         if (inventory != null) {
             qPlayer.getPlayer().openInventory(inventory);
-            QuestsXL.log("[Instance] Opened inventory for player " + qPlayer.getPlayer().getName());
+            QuestsXL.debug(() -> "[Instance] Opened inventory for player " + qPlayer.getPlayer().getName());
         }
     }
 

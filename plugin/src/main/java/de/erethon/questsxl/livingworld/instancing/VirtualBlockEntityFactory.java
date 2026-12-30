@@ -49,10 +49,10 @@ public class VirtualBlockEntityFactory {
      * @return A new VirtualBlockEntity, or null if the type is not supported
      */
     public static VirtualBlockEntity fromNbt(BlockPos pos, CompoundTag nbt) {
-        de.erethon.questsxl.QuestsXL.log("[VirtualBlockEntityFactory] fromNbt called, nbt keys: " + nbt.keySet());
+        de.erethon.questsxl.QuestsXL.debug(() -> "[VirtualBlockEntityFactory] fromNbt called, nbt keys: " + nbt.keySet());
 
         String typeId = nbt.getString("id").orElse("");
-        de.erethon.questsxl.QuestsXL.log("[VirtualBlockEntityFactory] typeId from nbt: '" + typeId + "'");
+        de.erethon.questsxl.QuestsXL.debug(() -> "[VirtualBlockEntityFactory] typeId from nbt: '" + typeId + "'");
 
         BlockEntityType<?> type = null;
 
@@ -66,11 +66,10 @@ public class VirtualBlockEntityFactory {
         // Fallback: try to determine type from NBT contents
         if (type == null) {
             type = guessTypeFromNbt(nbt);
-            de.erethon.questsxl.QuestsXL.log("[VirtualBlockEntityFactory] Guessed type from NBT: " + type);
         }
 
-        de.erethon.questsxl.QuestsXL.log("[VirtualBlockEntityFactory] BlockEntityType: " + type);
-        de.erethon.questsxl.QuestsXL.log("[VirtualBlockEntityFactory] Is container type: " + (type != null && CONTAINER_TYPES.contains(type)));
+        BlockEntityType<?> usedType = type;
+        de.erethon.questsxl.QuestsXL.debug(() -> "[VirtualBlockEntityFactory] BlockEntityType: " + usedType + ", container: " + (usedType != null && CONTAINER_TYPES.contains(usedType)));
 
         if (type == null || !CONTAINER_TYPES.contains(type)) {
             return null; // Only virtualize containers
@@ -112,10 +111,10 @@ public class VirtualBlockEntityFactory {
      */
     public static VirtualBlockEntity createForBlockState(BlockPos pos, BlockState state) {
         Block block = state.getBlock();
-        de.erethon.questsxl.QuestsXL.log("[VirtualBlockEntityFactory] createForBlockState: block=" + block.getClass().getSimpleName());
+        de.erethon.questsxl.QuestsXL.debug(() -> "[VirtualBlockEntityFactory] createForBlockState: block=" + block.getClass().getSimpleName());
 
         BlockEntityType<?> type = getBlockEntityTypeForBlock(block);
-        de.erethon.questsxl.QuestsXL.log("[VirtualBlockEntityFactory] BlockEntityType=" + (type != null ? type : "null"));
+        de.erethon.questsxl.QuestsXL.debug(() -> "[VirtualBlockEntityFactory] BlockEntityType=" + (type != null ? type : "null"));
 
         if (type == null) {
             return null;

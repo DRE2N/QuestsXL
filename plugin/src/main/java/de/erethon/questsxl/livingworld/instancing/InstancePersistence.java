@@ -189,7 +189,7 @@ public class InstancePersistence {
                 dao.upsertInstanceState(snapshot.characterId(), snapshot.templateId(),
                         snapshot.modifiedBlocks(), snapshot.blockEntities(), snapshot.droppedItems());
 
-                QuestsXL.log("Saved instance state for character " + snapshot.characterId() +
+                QuestsXL.debug(() -> "Saved instance state for character " + snapshot.characterId() +
                         " template " + snapshot.templateId());
                 return snapshot.revision();
         }, executor);

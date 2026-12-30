@@ -199,7 +199,7 @@ public class RegionInstanceService implements Listener {
             }
         }
 
-        QuestsXL.log("[RegionInstanceService] Player " + qPlayer.getPlayer().getName() +
+        QuestsXL.debug(() -> "[RegionInstanceService] Player " + qPlayer.getPlayer().getName() +
                     " entering instance for region " + region.getId());
         instanceManager.enterInstance(qPlayer, templateId).whenComplete((instance, error) -> {
             if (error != null) {
@@ -227,7 +227,7 @@ public class RegionInstanceService implements Listener {
         }
 
         try {
-            QuestsXL.log("[RegionInstanceService] Player " + qPlayer.getPlayer().getName() +
+            QuestsXL.debug(() -> "[RegionInstanceService] Player " + qPlayer.getPlayer().getName() +
                         " leaving instance for region " + region.getId());
             instanceManager.leaveInstance(qPlayer);
             currentRegionInstance.remove(qPlayer.getPlayer().getUniqueId());

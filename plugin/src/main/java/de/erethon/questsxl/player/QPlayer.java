@@ -135,7 +135,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
         }
         addActive(quest);
         setTrackedQuest(quest, 99); // Default priority for newly started quests
-        QuestsXL.log("Active: " + activeQuests.keySet().size());
+        QuestsXL.debug(() -> "Active: " + activeQuests.keySet().size());
         saveToDatabase(); // Save to database when quest starts
         Hints.show(getPlayer(), Hint.QUEST);
     }
@@ -311,7 +311,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     @Override
     public void addObjective(@NotNull ActiveObjective objective) {
         currentObjectives.add(objective);
-        QuestsXL.log(player.getName() + " now has " + currentObjectives.size() + " objectives.");
+        QuestsXL.debug(() -> player.getName() + " now has " + currentObjectives.size() + " objectives.");
     }
 
     public void send(@NotNull String msg) {

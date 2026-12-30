@@ -64,7 +64,7 @@ public class InstanceInventoryListener implements Listener {
         if (holder instanceof VirtualInventoryHolder virtualHolder) {
             VirtualBlockEntity entity = virtualHolder.getEntity();
 
-            QuestsXL.log("[InstanceInventory] Player closed virtual inventory at " + entity.getPosition());
+            QuestsXL.debug(() -> "[InstanceInventory] Player closed virtual inventory at " + entity.getPosition());
 
             // Sync the inventory contents to NBT
             entity.syncInventoryToData();
@@ -73,7 +73,7 @@ public class InstanceInventoryListener implements Listener {
                 markOwningInstanceDirty(player, entity);
             }
 
-            QuestsXL.log("[InstanceInventory] Synced inventory to NBT");
+            QuestsXL.debug(() -> "[InstanceInventory] Synced inventory to NBT");
         }
     }
 

@@ -33,7 +33,7 @@ public class ActiveQuest {
                 .orElseGet(() -> stage >= 0 && stage < quest.getStages().size()
                         ? quest.getStages().get(stage) : quest.getStages().getFirst());
         if (stageCompleted && currentStage.getId() == stage) completedStage = currentStage;
-        QuestsXL.log("Loaded already started activeQuest for " + player.getPlayer().getName() + " with " + quest.getStages().size() + " stages.");
+        QuestsXL.debug(() -> "Loaded already started activeQuest for " + player.getPlayer().getName() + " with " + quest.getStages().size() + " stages.");
     }
 
     public void start() {

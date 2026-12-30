@@ -1068,7 +1068,7 @@ public class QDatabaseManager extends EDatabaseManager {
                     activeObjective.resume(state);
                     QuestsXL.get().getObjectiveEventManager().register(activeObjective);
                 }
-                QuestsXL.log("Restored objective: " + objectiveType + " (ID: " + objectiveId + ") with progress " + progress + "/" + (completed ? "completed" : "active"));
+                QuestsXL.debug(() -> "Restored objective: " + objectiveType + " (ID: " + objectiveId + ") with progress " + progress + "/" + (completed ? "completed" : "active"));
             });
         } catch (Exception e) {
             QuestsXL.log("Failed to restore objective: " + e.getMessage());

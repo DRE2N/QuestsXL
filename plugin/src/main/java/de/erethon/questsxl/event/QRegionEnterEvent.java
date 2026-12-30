@@ -15,7 +15,7 @@ public class QRegionEnterEvent extends Event {
     public QRegionEnterEvent(Player player, QRegion region) {
         this.region = region;
         this.player = player;
-        QuestsXL.log(player.getName() + " entered region " + region.getId());
+        QuestsXL.debug(() -> player.getName() + " entered region " + region.getId());
     }
 
     public QRegion getRegion() {

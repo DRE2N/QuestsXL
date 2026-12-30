@@ -50,7 +50,7 @@ public class DialogueOption implements QComponent {
             return;
         }
 
-        QuestsXL.log("Player " + player.getName() + " selected dialogue option: " + displayText.getAsString() + " Actions: " + actions.size() + " Next stage: " + (nextStage != null ? nextStageIndex : "none"));
+        QuestsXL.debug(() -> "Player " + player.getName() + " selected dialogue option: " + displayText.getAsString() + " Actions: " + actions.size() + " Next stage: " + (nextStage != null ? nextStageIndex : "none"));
 
         // A terminal option may start another dialogue from one of its actions (for example,
         // start_quest -> stage onStart -> play_dialogue). Finish this dialogue first so its

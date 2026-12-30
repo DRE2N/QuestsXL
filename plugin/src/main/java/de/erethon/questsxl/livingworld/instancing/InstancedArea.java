@@ -236,7 +236,7 @@ public class InstancedArea {
     private VirtualBlockEntity createBlockEntity(BlockPos pos) {
             // Check template for existing block entity data
             CompoundTag templateData = template.getBaseBlockEntities().get(pos);
-            de.erethon.questsxl.QuestsXL.log("[InstancedArea] getOrCreateBlockEntity: templateData=" + (templateData != null ? "exists" : "null"));
+            de.erethon.questsxl.QuestsXL.debug(() -> "[InstancedArea] getOrCreateBlockEntity: templateData=" + (templateData != null ? "exists" : "null"));
 
             if (templateData != null) {
                 return VirtualBlockEntityFactory.fromNbt(pos, templateData);
@@ -245,7 +245,7 @@ public class InstancedArea {
             // No template data - check if the block at this position is a container
             // and create an empty virtual block entity for it
             BlockState state = getEffectiveBlockState(pos);
-            de.erethon.questsxl.QuestsXL.log("[InstancedArea] getOrCreateBlockEntity: effectiveBlockState=" + (state != null ? state : "null"));
+            de.erethon.questsxl.QuestsXL.debug(() -> "[InstancedArea] getOrCreateBlockEntity: effectiveBlockState=" + (state != null ? state : "null"));
 
             if (state != null) {
                 return VirtualBlockEntityFactory.createForBlockState(pos, state);

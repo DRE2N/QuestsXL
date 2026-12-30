@@ -55,10 +55,10 @@ public class VirtualBlockEntity {
      */
     public void syncInventoryToData() {
         if (virtualInventory != null) {
-            de.erethon.questsxl.QuestsXL.log("[VirtualBlockEntity] Syncing inventory to NBT at " + position +
+            de.erethon.questsxl.QuestsXL.debug(() -> "[VirtualBlockEntity] Syncing inventory to NBT at " + position +
                         ", items in inventory: " + countItems(virtualInventory));
             InstanceInventoryFactory.syncToNbt(virtualInventory, this);
-            de.erethon.questsxl.QuestsXL.log("[VirtualBlockEntity] After sync, NBT keys: " + data.keySet());
+            de.erethon.questsxl.QuestsXL.debug(() -> "[VirtualBlockEntity] After sync, NBT keys: " + data.keySet());
             dirty = true;
         }
     }

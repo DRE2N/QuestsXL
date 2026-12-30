@@ -68,7 +68,9 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
 public final class QuestsXL extends EPlugin {
@@ -78,6 +80,7 @@ public final class QuestsXL extends EPlugin {
     public static String EXPLORATION = "<dark_gray>[<yellow>\uD83E\uDDED<dark_gray>]<gray> ";
 
     private static final Duration SHUTDOWN_SAVE_TIMEOUT = Duration.ofSeconds(15);
+    private static final int MAX_ERRORS = 1000;
 
     public static File ANIMATIONS;
     public static File QUESTS;
@@ -133,8 +136,16 @@ public final class QuestsXL extends EPlugin {
     private de.erethon.questsxl.listener.TutorialListener tutorialListener;
 
     private final Map<String, Integer> scores = new HashMap<>();
-    private final List<FriendlyError> errors = new ArrayList<>();
+    /** The first errors since the last load, the cause of the others is usually among them. */
+    private final List<FriendlyError> errors = new ArrayList<>() {
+        @Override
+        public boolean add(FriendlyError error) {
+            return size() < MAX_ERRORS && super.add(error);
+        }
+    };
+    private final Set<String> reportedProblems = ConcurrentHashMap.newKeySet();
     private boolean showStacktraces = true;
+    private static volatile boolean debug;
 
     private boolean internalReload = false;
     private volatile boolean coreLoaded = false;
@@ -248,9 +259,11 @@ public final class QuestsXL extends EPlugin {
         config.addDefault("apartments.rentDurationMinutes", 1440L);
         config.addDefault("instances.shutdownSaveTimeoutMillis", 5000L);
         config.addDefault("dialogues.backgroundBlur", true);
+        config.addDefault("debug", false);
         config.options().copyDefaults(true);
         saveConfig();
         reloadConfig();
+        debug = getConfig().getBoolean("debug", false);
     }
 
     public void initFolder(File folder) {
@@ -641,6 +654,7 @@ public final class QuestsXL extends EPlugin {
         de.erethon.questsxl.content.ContentSnapshot previousSnapshot = activeContentSnapshot;
         de.erethon.questsxl.content.ContentSnapshot nextSnapshot;
         errors.clear();
+        reportedProblems.clear();
         try {
             var compilation = new de.erethon.questsxl.content.ContentCompiler().compileDirectory(getDataFolder().toPath());
             if (!compilation.valid()) {
@@ -772,6 +786,11 @@ public final class QuestsXL extends EPlugin {
         errors.add(error);
     }
 
+    /** For problems that come up again and again. An error writes to the log as soon as it is created, so ask before. */
+    public boolean isFirstReport(String problem) {
+        return reportedProblems.add(problem);
+    }
+
     public void setShowStacktraces(boolean showStacktraces) {
         this.showStacktraces = showStacktraces;
     }
@@ -781,10 +800,14 @@ public final class QuestsXL extends EPlugin {
     }
 
     public void debug(String msg) {
-         // check for debug mode here
-        log(msg);
+        debug(() -> msg);
     }
-    
+
+    /** For what happens all the time while people play. Only written with "debug: true" in the config, and only then built. */
+    public static void debug(Supplier<String> msg) {
+        if (debug) log(msg.get());
+    }
+
     public static void log(String msg) {
         plugin.getLogger().info(msg);
     }

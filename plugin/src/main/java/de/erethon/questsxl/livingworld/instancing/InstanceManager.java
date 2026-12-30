@@ -440,7 +440,7 @@ public class InstanceManager {
             instance.addParticipant(player);
             playerInstances.put(player, instance);
             if (!instance.getTemplate().isInArea(player.getPlayer().getLocation())) outsideArea.add(player);
-            QuestsXL.log("[InstanceManager] Added player " + player.getPlayer().getName() +
+            QuestsXL.debug(() -> "[InstanceManager] Added player " + player.getPlayer().getName() +
                         " to playerInstances map. Total tracked: " + playerInstances.size());
         }
 
@@ -448,8 +448,8 @@ public class InstanceManager {
         if (persistenceKey != null) persistentInstances.put(persistenceKey, instance);
         dropService.restoreAndShowDrops(instance);
 
-        QuestsXL.log("[InstanceManager] Instance bounds: " + instance.getTemplate().getBounds());
-        QuestsXL.log("[InstanceManager] Instance has " + instance.getModifiedBlocks().size() + " modified blocks");
+        QuestsXL.debug(() -> "[InstanceManager] Instance bounds: " + instance.getTemplate().getBounds());
+        QuestsXL.debug(() -> "[InstanceManager] Instance has " + instance.getModifiedBlocks().size() + " modified blocks");
 
         // Update player visibility for all players entering this instance
         for (QPlayer player : players) {
@@ -922,12 +922,10 @@ public class InstanceManager {
      */
     private void startAutoSaveTask() {
         autoSaveTaskId = plugin.getServer().getScheduler().runTaskTimer(plugin, () -> {
-            int dirtyCount = 0;
             int savedCount = 0;
 
             for (InstancedArea instance : activeInstances.values()) {
                 if (instance.isDirty() || !instance.getDrops().isEmpty() || instance.isEmpty()) {
-                    dirtyCount++;
                     saveInstance(instance).exceptionally(e -> {
                         QuestsXL.log("[InstanceManager] Auto-save failed for instance '" + instance.getId() + "': " + e.getMessage());
                         return null;
@@ -937,7 +935,8 @@ public class InstanceManager {
             }
 
             if (savedCount > 0) {
-                QuestsXL.log("[InstanceManager] Auto-save: saving " + savedCount + " dirty instance(s)");
+                int saved = savedCount;
+                QuestsXL.debug(() -> "[InstanceManager] Auto-save: saving " + saved + " dirty instance(s)");
             }
         }, 600L, 600L).getTaskId();
 
