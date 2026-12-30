@@ -76,12 +76,16 @@ public class LocationObjective extends QBaseObjective<PlayerMoveEvent> {
 
     @Override
     public void check(ActiveObjective active, PlayerMoveEvent e) {
-        if (!conditions(e.getPlayer())) return;
+        // Runs for every step of every player with this objective, so the distance comes before the conditions. Only
+        // actions for failed conditions make a difference, they are meant to run anywhere.
+        boolean reactsToConditions = !getConditionFailActions().isEmpty();
+        if (reactsToConditions && !conditions(e.getPlayer())) return;
         if (loc == null || !loc.sameWorld(e.getTo())) {
             return;
         }
         Location targetLocation = loc.get(e.getTo());
         double distance = e.getTo().distance(targetLocation);
+        if (!reactsToConditions && (distance > range || !conditions(e.getPlayer()))) return;
         setRuntimeVariables(active, Map.of(
                 "distance", new QVariable(distance),
                 "target_x", new QVariable(targetLocation.getBlockX()),

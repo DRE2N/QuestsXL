@@ -17,7 +17,7 @@ public class DeathObjective extends QBaseObjective<PlayerDeathEvent> {
 
     @Override
     public void check(ActiveObjective active, PlayerDeathEvent e) {
-        if (conditions(e.getEntity())) {
+        if (getRelevantPlayer(active, e.getEntity()) != null && conditions(e.getEntity())) {
             if (shouldCancelEvent) e.setCancelled(true);
             checkCompletion(active, this, plugin.getDatabaseManager().getCurrentPlayer(e.getEntity()));
         }

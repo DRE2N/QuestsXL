@@ -56,6 +56,8 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
 
     UUID uuid;
     private final UUID characterId;
+    /** The character id as text. It is part of every comparison of objectives. */
+    private final String uniqueId;
     Player player;
     ServerPlayer serverPlayer;
 
@@ -94,6 +96,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
         // Note: Do not, ever, send any messages here. This will cause a recursion loop on player join.
         this.uuid = player.getUniqueId();
         this.characterId = characterId;
+        this.uniqueId = characterId.toString();
         this.player = player;
         CraftPlayer craftPlayer = (CraftPlayer) player;
         serverPlayer = craftPlayer.getHandle();
@@ -153,7 +156,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
 
     @Override
     public String getUniqueId() {
-        return characterId.toString();
+        return uniqueId;
     }
 
     public void progressQuest(@NotNull QQuest quest) {
