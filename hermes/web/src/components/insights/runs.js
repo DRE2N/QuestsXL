@@ -300,6 +300,17 @@ export function dungeonPages(root, kit) {
     if (!data.dungeonrun) return void ($('run-name').textContent = 'Unknown run')
     const run = readRun(data.dungeonrun, discipline), about = run.about, all = [0, run.length]
     let range = all, seat = null, width = 0
+    /** The chambers from above, as far as the server can still draw them. */
+    const pictures = new Map()
+    const pictureOf = chamber => {
+      const number = run.chambers.indexOf(chamber)
+      if (!pictures.has(number)) {
+        const picture = new Image()
+        picture.src = `/api/insights/chamber?${new URLSearchParams({name:id, number})}`
+        pictures.set(number, picture.decode().then(() => picture, () => null))
+      }
+      return pictures.get(number)
+    }
     const similar = data.dungeonruns.filter(other => other.id !== id && other.dungeon === about.dungeon && other.size === about.size && other.level === about.level), won = similar.filter(other => other.won)
     const compared = (rows, value, text) => rows.length >= 3 ? `Median ${text(middle(rows.map(value)))}` : ''
     $('run-name').replaceChildren(dungeonLink(about.dungeon))
@@ -503,15 +514,30 @@ export function dungeonPages(root, kit) {
         small.width = width
         small.height = depth
         small.getContext('2d').putImageData(pixels, 0, 0)
-        paint.imageSmoothingEnabled = true
-        paint.drawImage(small, 0, 0, canvas.width, canvas.height)
         const dead = inside(run.deaths, [Math.max(range[0], chamber.from), Math.min(range[1], chamber.until)]).filter(death => mine(death.player)).map(death => ({...death, left:(death.x - chamber.x) * scale, top:(death.z - chamber.z) * scale}))
-        for (const [color, thick] of [['#151413', 7], ['#fff', 3]]) for (const {left, top} of dead) {
-          Object.assign(paint, {strokeStyle:color, lineWidth:thick, lineCap:'round'})
-          paint.beginPath()
-          for (const [dx, dy] of [[1, 1], [1, -1]]) { paint.moveTo(left - dx * 6, top - dy * 6); paint.lineTo(left + dx * 6, top + dy * 6) }
-          paint.stroke()
+        const show = picture => {
+          paint.clearRect(0, 0, canvas.width, canvas.height)
+          if (picture) {
+            paint.imageSmoothingEnabled = false
+            // Many floors have the colors of the heat themselves.
+            paint.filter = 'grayscale(.65) brightness(.6)'
+            paint.drawImage(picture, 0, 0, canvas.width, canvas.height)
+            paint.filter = 'none'
+          }
+          paint.imageSmoothingEnabled = true
+          // The ground has to stay visible below the colors.
+          paint.globalAlpha = picture ? .8 : 1
+          paint.drawImage(small, 0, 0, canvas.width, canvas.height)
+          paint.globalAlpha = 1
+          for (const [color, thick] of [['#151413', 7], ['#fff', 3]]) for (const {left, top} of dead) {
+            Object.assign(paint, {strokeStyle:color, lineWidth:thick, lineCap:'round'})
+            paint.beginPath()
+            for (const [dx, dy] of [[1, 1], [1, -1]]) { paint.moveTo(left - dx * 6, top - dy * 6); paint.lineTo(left + dx * 6, top + dy * 6) }
+            paint.stroke()
+          }
         }
+        show(null)
+        pictureOf(chamber).then(picture => picture && show(picture))
         canvas.onpointermove = event => {
           const place = canvas.getBoundingClientRect(), x = Math.floor((event.clientX - place.left) / place.width * width), z = Math.floor((event.clientY - place.top) / place.height * depth), near = dead.filter(death => Math.hypot(death.x - chamber.x - x, death.z - chamber.z - z) < 2)
           showTip(event, [amount(cells[z * width + x] || 0), `${x}, ${z}`, ...near.map(death => `${run.players[death.player].name} fell at ${clock(death.at)}`)].join('\n'))

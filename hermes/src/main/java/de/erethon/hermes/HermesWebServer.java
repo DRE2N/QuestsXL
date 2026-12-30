@@ -487,6 +487,23 @@ public class HermesWebServer {
             }));
             return;
         }
+        if (name.equals("chamber")) {
+            requireMethod(exchange, "GET", () -> requireUser(exchange, HermesWebRole.VIEWER, user -> {
+                int number = wholeNumber(query(exchange), "number");
+                plugin.getInsights().read(Insights.RUN, Insights.Filter.read(Map.of("name", query(exchange).getOrDefault("name", ""))))
+                        .thenApply(json -> json.equals("null") ? null : HermesDungeons.picture(JsonParser.parseString(json).getAsJsonObject(), number, plugin.getWorldMap()))
+                        .whenComplete((image, exception) -> answer(exchange, () -> {
+                            if (exception != null) plugin.getLogger().log(Level.WARNING, "Could not draw a chamber", exception);
+                            if (image == null) {
+                                sendJson(exchange, 404, Map.of("error", "There is no picture of this chamber."));
+                                return;
+                            }
+                            exchange.getResponseHeaders().set("Cache-Control", "private, max-age=3600");
+                            sendBytes(exchange, 200, "image/png", image);
+                        }));
+            }));
+            return;
+        }
         if (!Insights.knows(name)) {
             sendJson(exchange, 404, Map.of("error", "Not found"));
             return;

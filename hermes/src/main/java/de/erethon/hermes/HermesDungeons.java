@@ -16,6 +16,7 @@ import de.erethon.ariadne.dungeon.SoloTrial;
 import de.erethon.ariadne.generate.BuiltChamber;
 import de.erethon.ariadne.power.PowerBook;
 import de.erethon.hephaestus.Hephaestus;
+import com.google.gson.JsonObject;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
@@ -188,6 +189,11 @@ final class HermesDungeons {
             String problem = ariadne.runs().start(dungeon, List.of(player), seed, level, built, begin);
             if (problem != null) throw new IllegalArgumentException(problem);
         };
+    }
+
+    /** @return a PNG of a chamber of a recorded run from above, or null if it is not known any more */
+    static byte[] picture(JsonObject recording, int number, WorldMap colors) {
+        return ChamberPictures.draw(ariadne(), recording, number, colors);
     }
 
     /** The chambers that were built in the game. */

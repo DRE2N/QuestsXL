@@ -35,7 +35,7 @@ final class WorldMap {
     private static final int MOST_TILES = 800;
     private static final long KEPT_MILLIS = TimeUnit.MINUTES.toMillis(10);
     private static final int WATER = 0x264A78;
-    private static final int WALL = 0x23211F;
+    static final int WALL = 0x23211F;
 
     private record Key(String world, int x, int z, int top) {}
     private record Tile(CompletableFuture<byte[]> image, long drawnAt) {}
@@ -164,6 +164,10 @@ final class WorldMap {
                 previous = y;
             }
         }
+        return png(image);
+    }
+
+    static byte[] png(BufferedImage image) {
         ByteArrayOutputStream output = new ByteArrayOutputStream();
         try {
             ImageIO.write(image, "png", output);
@@ -189,6 +193,15 @@ final class WorldMap {
         if (depth > 0) type = chunk.getBlockType(x, y - depth, z);
         int color = muted(color(type));
         if (depth > 0) color = mix(color, WATER, Math.min(.85, .45 + depth * .06));
+        return shade(color, y, north);
+    }
+
+    /** @param north the height of the block to the north, or the lowest number if there is none */
+    int shaded(Material type, int y, int north) {
+        return shade(muted(color(type)), y, north);
+    }
+
+    private static int shade(int color, int y, int north) {
         return north == Integer.MIN_VALUE ? color : shade(color, Math.clamp(1 + (y - north) * .09, .72, 1.22));
     }
 
