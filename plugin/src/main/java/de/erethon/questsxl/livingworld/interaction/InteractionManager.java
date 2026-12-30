@@ -195,6 +195,8 @@ public class InteractionManager {
             Set<WorldInteraction> nearbyInteractions = getInteractionsNear(playerLoc);
 
             for (WorldInteraction interaction : nearbyInteractions) {
+                // Not known yet whether the player has completed it
+                if (!interaction.isRepeatable() && !player.isDataLoaded()) continue;
                 if (interaction.isPlayerInRange(player)) {
                     current.add(interaction);
                     if (!previous.contains(interaction)) interaction.onPlayerEnter(player);

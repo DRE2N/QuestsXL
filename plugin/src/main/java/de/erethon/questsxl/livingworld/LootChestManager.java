@@ -30,8 +30,6 @@ public class LootChestManager {
         this.plugin = plugin;
         this.lootChestKey = new NamespacedKey(plugin, "loot_chest_id");
 
-        plugin.getDatabaseManager().getPlayerDao().createLootChestTable();
-
         loadLootChests();
     }
 
@@ -97,10 +95,13 @@ public class LootChestManager {
     }
 
     public boolean hasPlayerLootedChest(QPlayer player, String chestId) {
-        return plugin.getDatabaseManager().getPlayerDao().hasLootedChest(player.getCharacterId(), chestId);
+        return player.getLootedChests().contains(chestId);
     }
 
     public void openLootChest(QPlayer qPlayer, LootChest lootChest) {
+        if (!qPlayer.isDataLoaded()) {
+            return; // Not known yet whether it was looted before
+        }
         if (hasPlayerLootedChest(qPlayer, lootChest.id())) {
             plugin.debug("Player " + qPlayer.getPlayer().getName() + " tried to loot already looted chest " + lootChest.id());
             return;
@@ -108,11 +109,8 @@ public class LootChestManager {
 
         dropLootNicely(lootChest, qPlayer.getPlayer());
 
-        QuestsXL.get().getDatabaseManager().getPlayerDao().markChestLooted(
-                qPlayer.getCharacterId(),
-                lootChest.id(),
-                System.currentTimeMillis()
-        );
+        qPlayer.getLootedChests().add(lootChest.id());
+        plugin.getDatabaseManager().markChestLooted(qPlayer.getCharacterId(), lootChest.id());
         qPlayer.getExplorer().completeExplorable(lootChest.set(), lootChest, System.currentTimeMillis());
         qPlayer.getPlayer().playSound(lootChest.location(), Sound.ENTITY_PLAYER_LEVELUP, 0.66f, 2);
 

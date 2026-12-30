@@ -135,6 +135,7 @@ public class QDatabaseManager extends EDatabaseManager {
                 QuestsXL.log("Current database schema version: " + currentVersion);
                 applyMigrations(handle, currentVersion);
                 ensureInstanceColumns(handle);
+                handle.execute("CREATE TABLE IF NOT EXISTS q_character_looted_chests (character_id UUID, chest_id VARCHAR(255), looted_at BIGINT, PRIMARY KEY (character_id, chest_id))");
 
             } catch (Exception e) {
                 QuestsXL.log("Failed to initialize schema: " + e.getMessage());
@@ -740,8 +741,10 @@ public class QDatabaseManager extends EDatabaseManager {
             var completedQuests = playerDao.getCompletedQuests(characterId);
             var scores = playerDao.getScores(characterId);
             var explorationData = playerDao.getExplorationData(characterId);
+            var lootedChests = playerDao.getLootedChests(characterId);
+            var completedInteractions = playerDao.getCompletedInteractions(characterId);
 
-            return new Object[] { characterId, activeQuests, completedQuests, scores, explorationData };
+            return new Object[] { characterId, activeQuests, completedQuests, scores, explorationData, lootedChests, completedInteractions };
         }).thenCompose(data -> {
             if (data == null) {
                 return CompletableFuture.completedFuture(null);
@@ -752,10 +755,14 @@ public class QDatabaseManager extends EDatabaseManager {
             var completedQuests = (java.util.List<CompletedQuestData>) data[2];
             var scores = (java.util.List<ScoreData>) data[3];
             var explorationData = (java.util.Optional<String>) data[4];
+            var lootedChests = (java.util.List<String>) data[5];
+            var completedInteractions = (java.util.List<String>) data[6];
 
             List<CompletableFuture<Void>> questLoadFutures = new ArrayList<>();
             return de.erethon.questsxl.runtime.MainThreadExecutor.submit(() -> {
                 if (qPlayer.isClosed()) return;
+                qPlayer.getLootedChests().addAll(lootedChests);
+                qPlayer.getCompletedInteractions().addAll(completedInteractions);
                 for (var questData : completedQuests) {
                     var quest = QuestsXL.get().getQuestManager().getByName(questData.questId);
                     if (quest != null) {
@@ -1256,35 +1263,24 @@ public class QDatabaseManager extends EDatabaseManager {
     // World Interaction Completion Methods
 
     /**
-     * Checks if a character has completed a non-repeatable world interaction
-     * @param characterId The character UUID
-     * @param interactionId The interaction ID
-     * @return true if the character has completed this interaction
-     */
-    public boolean hasCompletedInteraction(UUID characterId, String interactionId) {
-        try {
-            return playerDao.hasCompletedInteraction(characterId, interactionId);
-        } catch (Exception e) {
-            QuestsXL.log("Failed to check interaction completion: " + e.getMessage());
-            e.printStackTrace();
-            return false;
-        }
-    }
-
-    /**
      * Marks a world interaction as completed for a character
      * @param characterId The character UUID
      * @param interactionId The interaction ID
      */
     public void markInteractionCompleted(UUID characterId, String interactionId) {
-        CompletableFuture.runAsync(() -> {
-            try {
-                playerDao.markInteractionCompleted(characterId, interactionId, System.currentTimeMillis());
-                QuestsXL.log("Marked interaction " + interactionId + " as completed for character " + characterId);
-            } catch (Exception e) {
-                QuestsXL.log("Failed to mark interaction as completed: " + e.getMessage());
-                e.printStackTrace();
-            }
-        }, asyncExecutor);
+        long completedAt = System.currentTimeMillis();
+        enqueueWrite(characterKey(characterId), () -> playerDao.markInteractionCompleted(characterId, interactionId, completedAt))
+                .whenComplete((ignored, error) -> logCharacterWriteError(characterId, "interaction " + interactionId, error));
+    }
+
+    public void markChestLooted(UUID characterId, String chestId) {
+        long lootedAt = System.currentTimeMillis();
+        enqueueWrite(characterKey(characterId), () -> playerDao.markChestLooted(characterId, chestId, lootedAt))
+                .whenComplete((ignored, error) -> logCharacterWriteError(characterId, "loot chest " + chestId, error));
+    }
+
+    private void logCharacterWriteError(UUID characterId, String what, Throwable error) {
+        if (error == null) return;
+        QuestsXL.get().getLogger().log(java.util.logging.Level.WARNING, "Failed to save " + what + " for character " + characterId, error);
     }
 }

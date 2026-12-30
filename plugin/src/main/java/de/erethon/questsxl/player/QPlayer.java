@@ -70,6 +70,9 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
 
     private final Set<QRegion> currentRegions = new HashSet<>();
     private final ConcurrentHashMap<String, Integer> scores = new ConcurrentHashMap<>();
+    // Ids of what the character can do only once. Complete as soon as the data is loaded.
+    private final Set<String> lootedChests = ConcurrentHashMap.newKeySet();
+    private final Set<String> completedInteractions = ConcurrentHashMap.newKeySet();
 
     private ActiveDialogue activeDialogue = null;
     private ActiveQuest displayed = null;
@@ -238,6 +241,16 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
 
     public @NotNull Map<String, Integer> getScores() {
         return scores;
+    }
+
+    /** To add one, see {@link de.erethon.questsxl.livingworld.LootChestManager#openLootChest}. */
+    public Set<String> getLootedChests() {
+        return lootedChests;
+    }
+
+    /** World interactions that can not be repeated. */
+    public Set<String> getCompletedInteractions() {
+        return completedInteractions;
     }
 
     public void setExplorer(PlayerExplorer explorer) {

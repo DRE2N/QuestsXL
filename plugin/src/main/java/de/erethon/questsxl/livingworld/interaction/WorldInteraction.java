@@ -49,7 +49,6 @@ public class WorldInteraction implements ObjectiveHolder, QComponent {
     private final Set<QObjective> objectives = new LinkedHashSet<>();
     private final Set<ActiveObjective> activeObjectives = ConcurrentHashMap.newKeySet();
     private final Set<QPlayer> playersInRange = ConcurrentHashMap.newKeySet();
-    private final Set<UUID> completedCharacters = ConcurrentHashMap.newKeySet();
     private final Map<UUID, Map<ActiveObjective, Integer>> progressByCharacter = new ConcurrentHashMap<>();
     private final Map<UUID, Set<ActiveObjective>> completedObjectivesByCharacter = new ConcurrentHashMap<>();
 
@@ -158,12 +157,8 @@ public class WorldInteraction implements ObjectiveHolder, QComponent {
             return;
         }
         // Check if the interaction is non-repeatable and already completed by this player
-        if (!repeatable) {
-            if (completedCharacters.contains(characterId)
-                    || plugin.getDatabaseManager().hasCompletedInteraction(characterId, id)) {
-                QuestsXL.log("Player " + player.getName() + " has already completed non-repeatable interaction: " + id);
-                return;
-            }
+        if (!canComplete(player)) {
+            return;
         }
 
         boolean wasEmpty = playersInRange.isEmpty();
@@ -232,9 +227,7 @@ public class WorldInteraction implements ObjectiveHolder, QComponent {
         if (repeatable) {
             return true;
         }
-        UUID characterId = plugin.getDatabaseManager().getCurrentCharacterId(player.getPlayer());
-        return characterId != null && (!completedCharacters.contains(characterId)
-                && !plugin.getDatabaseManager().hasCompletedInteraction(characterId, id));
+        return player.isDataLoaded() && !player.getCompletedInteractions().contains(id);
     }
 
     public void addProgress(QPlayer player, ActiveObjective objective, int amount) {
@@ -342,10 +335,10 @@ public class WorldInteraction implements ObjectiveHolder, QComponent {
      * character as completed.
      */
     private void checkAndMarkCompletion(QPlayer player) {
-        UUID characterId = plugin.getDatabaseManager().getCurrentCharacterId(player.getPlayer());
-        if (characterId == null || completedCharacters.contains(characterId)) {
+        if (!canComplete(player)) {
             return;
         }
+        UUID characterId = player.getCharacterId();
 
         Set<ActiveObjective> completedObjectives = completedObjectivesByCharacter.getOrDefault(characterId, Set.of());
         boolean allCompleted = true;
@@ -357,7 +350,7 @@ public class WorldInteraction implements ObjectiveHolder, QComponent {
         }
 
         if (allCompleted) {
-            if (completedCharacters.add(characterId)) {
+            if (player.getCompletedInteractions().add(id)) {
                 plugin.getDatabaseManager().markInteractionCompleted(characterId, id);
                 playersInRange.remove(player);
                 progressByCharacter.remove(characterId);

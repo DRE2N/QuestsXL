@@ -64,17 +64,11 @@ public interface QPlayerDao {
     void removeAllCharacterObjectivesForCompletable(UUID characterId, String completableType, String completableId);
 
     // Loot Chest Operations
-    @SqlUpdate("CREATE TABLE IF NOT EXISTS q_character_looted_chests (character_id UUID, chest_id VARCHAR(255), looted_at BIGINT, PRIMARY KEY (character_id, chest_id))")
-    void createLootChestTable();
-
     @SqlQuery("SELECT chest_id FROM q_character_looted_chests WHERE character_id = ?")
     List<String> getLootedChests(UUID characterId);
 
     @SqlUpdate("INSERT INTO q_character_looted_chests (character_id, chest_id, looted_at) VALUES (?, ?, ?) ON CONFLICT (character_id, chest_id) DO NOTHING")
     void markChestLooted(UUID characterId, String chestId, long lootedAt);
-
-    @SqlQuery("SELECT COUNT(*) > 0 FROM q_character_looted_chests WHERE character_id = ? AND chest_id = ?")
-    boolean hasLootedChest(UUID characterId, String chestId);
 
     // Periodic Quest Operations
     @SqlQuery("SELECT quest_id, completed_at, bonus_claimed FROM q_character_periodic_progress WHERE character_id = ? AND quest_type = ?")
@@ -115,9 +109,6 @@ public interface QPlayerDao {
     void clearAllPlayersPeriodicProgress(String questType);
 
     // World Interaction Completion Operations
-    @SqlQuery("SELECT COUNT(*) > 0 FROM q_character_completed_interactions WHERE character_id = ? AND interaction_id = ?")
-    boolean hasCompletedInteraction(UUID characterId, String interactionId);
-
     @SqlUpdate("INSERT INTO q_character_completed_interactions (character_id, interaction_id, completed_at) VALUES (?, ?, ?) ON CONFLICT (character_id, interaction_id) DO NOTHING")
     void markInteractionCompleted(UUID characterId, String interactionId, long completedAt);
 
