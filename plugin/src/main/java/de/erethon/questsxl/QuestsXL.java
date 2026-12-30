@@ -146,6 +146,7 @@ public final class QuestsXL extends EPlugin {
     private final Set<String> reportedProblems = ConcurrentHashMap.newKeySet();
     private boolean showStacktraces = true;
     private static volatile boolean debug;
+    private int documentedComponents = -1;
 
     private boolean internalReload = false;
     private volatile boolean coreLoaded = false;
@@ -424,7 +425,16 @@ public final class QuestsXL extends EPlugin {
 
         exploration.initializeVFX(); // Initialize exploration VFX after exploration manager is loaded
 
-        // Generate docs
+        generateDocs();
+        activeContentSnapshot = snapshot;
+        coreLoaded = true;
+    }
+
+    /** The docs describe the registered components, so a reload of the content only writes them again if a plugin has added some. */
+    private void generateDocs() {
+        int components = QRegistries.ACTIONS.getEntries().size() + QRegistries.OBJECTIVES.getEntries().size() + QRegistries.CONDITIONS.getEntries().size();
+        if (components == documentedComponents) return;
+        documentedComponents = components;
         QuestsXL.log("Generating documentation...");
         Path docPath = getDataFolder().toPath().resolve("docs");
         if (!docPath.toFile().exists()) {
@@ -436,8 +446,6 @@ public final class QuestsXL extends EPlugin {
         } catch (Exception e) {
             errors.add(new FriendlyError("Docs", "Failed to generate runtime documentation", e.getMessage(), "Schaue im Stacktrace nach dem Fehler.").addStacktrace(e.getStackTrace()));
         }
-        activeContentSnapshot = snapshot;
-        coreLoaded = true;
     }
 
     @Override
