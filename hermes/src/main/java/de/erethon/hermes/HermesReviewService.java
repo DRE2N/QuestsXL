@@ -31,6 +31,8 @@ public final class HermesReviewService {
     private boolean enabled;
     private final Set<HermesContentType> allowedTypes = new HashSet<>();
     private final Set<String> forbiddenActions = new HashSet<>();
+    /** Submissions that are approved right now, guarded by this. */
+    private final Set<String> publishing = new HashSet<>();
     private int maxCurrencyAmount;
     private int maxItemAmount;
     private int maxPendingPerAuthor;
@@ -114,13 +116,19 @@ public final class HermesReviewService {
         Submission submission;
         synchronized (this) {
             submission = find(id);
+            if (submission == null || submission.status() != Status.PENDING || !publishing.add(id)) {
+                return CompletableFuture.completedFuture(failure("Submission is not pending."));
+            }
         }
-        if (submission == null || submission.status() != Status.PENDING) {
-            return CompletableFuture.completedFuture(failure("Submission is not pending."));
+        CompletableFuture<Map<String, Object>> published;
+        try {
+            HermesContentType type = HermesContentType.byId(submission.type());
+            String credited = withAuthor(submission.yaml(), submission.authorName());
+            published = contentService.publish(type, submission.path(), credited);
+        } catch (RuntimeException e) {
+            published = CompletableFuture.failedFuture(e);
         }
-        HermesContentType type = HermesContentType.byId(submission.type());
-        String credited = withAuthor(submission.yaml(), submission.authorName());
-        return contentService.publish(type, submission.path(), credited).thenApply(result -> {
+        return published.thenApply(result -> {
             if (Boolean.TRUE.equals(result.get("success"))) {
                 synchronized (this) {
                     save(submission.withStatus(Status.APPROVED, reviewerName(reviewer), ""));
@@ -129,12 +137,16 @@ public final class HermesReviewService {
                         + " approved by " + reviewerName(reviewer) + ": " + submission.type() + "/" + submission.path());
             }
             return result;
+        }).whenComplete((result, error) -> {
+            synchronized (this) {
+                publishing.remove(id);
+            }
         });
     }
 
     public synchronized Map<String, Object> reject(HermesWebUser reviewer, String id, String note) {
         Submission submission = find(id);
-        if (submission == null || submission.status() != Status.PENDING) return failure("Submission is not pending.");
+        if (submission == null || submission.status() != Status.PENDING || publishing.contains(id)) return failure("Submission is not pending.");
         save(submission.withStatus(Status.REJECTED, reviewerName(reviewer), note == null ? "" : note));
         return Map.of("success", true);
     }
