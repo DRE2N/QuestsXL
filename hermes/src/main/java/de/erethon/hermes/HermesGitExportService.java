@@ -16,12 +16,14 @@ import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
+import java.util.function.Consumer;
 import java.util.logging.Level;
 
 public class HermesGitExportService {
@@ -35,6 +37,11 @@ public class HermesGitExportService {
     private final List<ContentSync.Target> syncTargets;
     /** Fetching takes a while, and publishing on the main thread must not wait for it. */
     private final Object fetchLock = new Object();
+    /**
+     * Guards git-dirty.yml and is only held to read or write it. Publishing runs on the main thread and only needs this one,
+     * while a push or pull holds the lock of the service for as long as the network and the files take.
+     */
+    private final Object queueLock = new Object();
     private long lastFetch;
     private ContentSync contentSync;
     private String contentSyncEmail;
@@ -57,25 +64,24 @@ public class HermesGitExportService {
                 .toList();
     }
 
-    public synchronized List<Map<String, Object>> markDirty(HermesContentType type, String itemPath, Path livePath, boolean deleted) {
+    public List<Map<String, Object>> markDirty(HermesContentType type, String itemPath, Path livePath, boolean deleted) {
         return markDirtyPath(type.gitPath(itemPath), livePath, deleted);
     }
 
-    public synchronized List<Map<String, Object>> markDirtyPath(String gitPath, Path livePath, boolean deleted) {
+    public List<Map<String, Object>> markDirtyPath(String gitPath, Path livePath, boolean deleted) {
         if (!enabled()) {
             return List.of();
         }
         try {
-            DirtyQueue queue = readQueue();
-            queue.entries.put(gitPath, new DirtyEntry(gitPath, livePath == null ? "" : livePath.toAbsolutePath().toString(), deleted, Instant.now().toString()));
-            writeQueue(queue);
+            DirtyEntry entry = new DirtyEntry(gitPath, livePath == null ? "" : livePath.toAbsolutePath().toString(), deleted, Instant.now().toString());
+            updateQueue(queue -> queue.entries.put(gitPath, entry));
             return List.of();
         } catch (Throwable e) {
             return List.of(exceptionError("Git queue failed", e, gitPath));
         }
     }
 
-    public synchronized Map<String, Object> status() {
+    public Map<String, Object> status() {
         DirtyQueue queue = readQueueSafely();
         List<Map<String, Object>> errors = new ArrayList<>();
         boolean configured = configured();
@@ -159,12 +165,11 @@ public class HermesGitExportService {
         return contentSync.compare(git, queue.lastPullCommit, targets, queued);
     }
 
-    public synchronized Map<String, Object> clearQueue() {
-        DirtyQueue queue = readQueueSafely();
-        queue.entries.clear();
-        queue.lastError = "";
-        writeQueue(queue);
-        return statusDto(queue, List.of());
+    public Map<String, Object> clearQueue() {
+        return statusDto(updateQueue(queue -> {
+            queue.entries.clear();
+            queue.lastError = "";
+        }), List.of());
     }
 
     public CompletableFuture<Map<String, Object>> push(String commitMessage, String authorName) {
@@ -206,10 +211,10 @@ public class HermesGitExportService {
                     git.add().addFilepattern(".").setUpdate(true).call();
                     Status status = git.status().call();
                     if (status.isClean()) {
-                        queue.entries.clear();
-                        queue.lastError = "";
-                        writeQueue(queue);
-                        return statusDto(queue, List.of());
+                        return statusDto(updateQueue(current -> {
+                            removeDone(current.entries, queue.entries.values());
+                            current.lastError = "";
+                        }), List.of());
                     }
                     Instant now = Instant.now();
                     String message = commitMessage(commitMessage, now);
@@ -224,16 +229,14 @@ public class HermesGitExportService {
                     git.push()
                             .setCredentialsProvider(credentials())
                             .call();
-                    queue.entries.clear();
-                    queue.lastCommit = commit.name();
-                    queue.lastPushAt = now.toString();
-                    queue.lastError = "";
-                    writeQueue(queue);
-                    return statusDto(queue, List.of());
+                    return statusDto(updateQueue(current -> {
+                        removeDone(current.entries, queue.entries.values());
+                        current.lastCommit = commit.name();
+                        current.lastPushAt = now.toString();
+                        current.lastError = "";
+                    }), List.of());
                 } catch (Throwable e) {
-                    queue.lastError = e.getMessage() == null ? e.toString() : e.getMessage();
-                    writeQueueUnchecked(queue);
-                    return statusDto(queue, List.of(exceptionError("Git push failed", e, "Hermes git")));
+                    return statusDto(saveError(queue, e), List.of(exceptionError("Git push failed", e, "Hermes git")));
                 }
             }
         });
@@ -265,14 +268,15 @@ public class HermesGitExportService {
             ContentSync.takeOver(files, backup);
             Files.writeString(backup.resolve("previous-commit.txt"), queue.lastPullCommit);
             deleteOldPullBackups();
-            if (replaceUnsaved) queue.entries.clear();
-            queue.lastPullAt = now.toString();
             ObjectId head = git.getRepository().resolve("HEAD");
-            queue.lastPullCommit = head == null ? "" : head.name();
-            queue.lastError = "";
-            writeQueue(queue);
-            Map<String, Object> result = statusDto(queue, List.of());
-            addFoundFiles(result, queue);
+            DirtyQueue updated = updateQueue(current -> {
+                if (replaceUnsaved) removeDone(current.entries, queue.entries.values());
+                current.lastPullAt = now.toString();
+                current.lastPullCommit = head == null ? "" : head.name();
+                current.lastError = "";
+            });
+            Map<String, Object> result = statusDto(updated, List.of());
+            addFoundFiles(result, updated);
             return result;
         });
     }
@@ -286,11 +290,11 @@ public class HermesGitExportService {
                     if (backup == null) return statusDto(queue, List.of(error("Nothing to undo", "There is no pull that could be undone.", "Hermes git")));
                     List<String> skipped = ContentSync.undo(backup, queue.entries.keySet());
                     Path previous = backup.resolve("previous-commit.txt");
-                    if (Files.exists(previous)) queue.lastPullCommit = Files.readString(previous);
-                    writeQueue(queue);
-                    Map<String, Object> result = statusDto(queue, List.of());
+                    String previousCommit = Files.exists(previous) ? Files.readString(previous) : queue.lastPullCommit;
+                    DirtyQueue updated = updateQueue(current -> current.lastPullCommit = previousCommit);
+                    Map<String, Object> result = statusDto(updated, List.of());
                     result.put("skipped", skipped);
-                    addFoundFiles(result, queue);
+                    addFoundFiles(result, updated);
                     return result;
                 } catch (Throwable e) {
                     return statusDto(queue, List.of(exceptionError("Undo failed", e, "Hermes git")));
@@ -342,9 +346,7 @@ public class HermesGitExportService {
                     resetToRemote(git);
                     return action.run(git, queue);
                 } catch (Throwable e) {
-                    queue.lastError = e.getMessage() == null ? e.toString() : e.getMessage();
-                    writeQueueUnchecked(queue);
-                    return statusDto(queue, List.of(exceptionError(failure, e, "Hermes git")));
+                    return statusDto(saveError(queue, e), List.of(exceptionError(failure, e, "Hermes git")));
                 }
             }
         });
@@ -470,9 +472,37 @@ public class HermesGitExportService {
         return dto;
     }
 
+    /** Changes what is in the file now, which may be more than a push or pull knew when it started. */
+    private DirtyQueue updateQueue(Consumer<DirtyQueue> change) {
+        synchronized (queueLock) {
+            DirtyQueue queue = readQueue();
+            change.accept(queue);
+            writeQueue(queue);
+            return queue;
+        }
+    }
+
+    /** Takes out what was pushed or replaced. A file that was published again in the meantime stays. */
+    static void removeDone(Map<String, DirtyEntry> entries, Collection<DirtyEntry> done) {
+        for (DirtyEntry entry : done) entries.remove(entry.gitPath(), entry);
+    }
+
+    private DirtyQueue saveError(DirtyQueue known, Throwable error) {
+        String message = error.getMessage() == null ? error.toString() : error.getMessage();
+        try {
+            return updateQueue(queue -> queue.lastError = message);
+        } catch (Throwable e) {
+            plugin.getLogger().warning("Failed to write Hermes git queue: " + e.getMessage());
+            known.lastError = message;
+            return known;
+        }
+    }
+
     private DirtyQueue readQueueSafely() {
         try {
-            return readQueue();
+            synchronized (queueLock) {
+                return readQueue();
+            }
         } catch (Throwable e) {
             DirtyQueue queue = new DirtyQueue();
             queue.lastError = e.getMessage() == null ? e.toString() : e.getMessage();
@@ -504,14 +534,6 @@ public class HermesGitExportService {
             }
         }
         return queue;
-    }
-
-    private void writeQueueUnchecked(DirtyQueue queue) {
-        try {
-            writeQueue(queue);
-        } catch (Throwable e) {
-            plugin.getLogger().warning("Failed to write Hermes git queue: " + e.getMessage());
-        }
     }
 
     private void writeQueue(DirtyQueue queue) {
@@ -613,7 +635,7 @@ public class HermesGitExportService {
         private String lastError = "";
     }
 
-    private record DirtyEntry(String gitPath, String livePath, boolean deleted, String updatedAt) {
+    record DirtyEntry(String gitPath, String livePath, boolean deleted, String updatedAt) {
     }
 
 }
