@@ -209,6 +209,6 @@ public class QQuest implements Completable, QComponent {
         if (stages.isEmpty()) {
             throw new IllegalArgumentException("Quest " + name + " must contain at least one stage");
         }
-        QuestsXL.log("Loaded quest " + name + " with " + stages.size() + " stages.");
+        QuestsXL.debug(() -> "Loaded quest " + name + " with " + stages.size() + " stages.");
     }
 }

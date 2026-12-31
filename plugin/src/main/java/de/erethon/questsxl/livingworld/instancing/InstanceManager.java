@@ -461,7 +461,7 @@ public class InstanceManager {
             sendInstanceView(player, instance);
         }
 
-        QuestsXL.log("Players entered instance '" + instance.getId() + "' (template: "
+        QuestsXL.debug(() -> "Players entered instance '" + instance.getId() + "' (template: "
                 + instance.getTemplate().getId() + ")");
 
         return instance;
@@ -669,7 +669,7 @@ public class InstanceManager {
         // Always sync and save block entities when unloading
         // (player may have modified chest contents)
         if (instance.getOwnerCharacterId() != null) {
-            QuestsXL.log("[InstanceManager] Saving instance '" + instance.getId() + "' before unload");
+            QuestsXL.debug(() -> "[InstanceManager] Saving instance '" + instance.getId() + "' before unload");
             saveInstance(instance).whenComplete((ignored, error) -> Bukkit.getScheduler().runTask(plugin, () -> {
                 if (error != null) {
                     QuestsXL.log("[InstanceManager] Save failed; retaining empty instance '"
@@ -691,7 +691,7 @@ public class InstanceManager {
         if (key != null) persistentInstances.remove(key, instance);
         dropService.removePhysicalDrops(instance);
 
-        QuestsXL.log("Unloaded empty instance '" + instance.getId() + "'");
+        QuestsXL.debug(() -> "Unloaded empty instance '" + instance.getId() + "'");
     }
 
     private void detachTemplateInstances(String templateId) {

@@ -99,7 +99,7 @@ public class MacroProcessor {
                 // Args are the string value of the key; null or blank means no args
                 String argsRaw = section.getString(key, null);
                 List<String> args = parseArgs(argsRaw);
-                QuestsXL.log("[MacroProcessor] Expanding macro: call_" + macroName + " with " + args.size() + " args in section: " + section.getCurrentPath());
+                QuestsXL.debug(() -> "[MacroProcessor] Expanding macro: call_" + macroName + " with " + args.size() + " args in section: " + section.getCurrentPath());
 
                 ConfigurationSection template = macros.get(macroName);
                 if (template == null) {

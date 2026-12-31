@@ -21,7 +21,7 @@ public class ActiveQuest {
         this.quest = quest;
         QStage start = quest.getStages().get(0);
         this.currentStage = start;
-        QuestsXL.log("Created new activeQuest for " + player.getPlayer().getName() + " with " + quest.getStages().size() + " stages.");
+        QuestsXL.debug(() -> "Created new activeQuest for " + player.getPlayer().getName() + " with " + quest.getStages().size() + " stages.");
     }
 
     public ActiveQuest(QPlayer player, QQuest quest, int stage, boolean stageCompleted) {

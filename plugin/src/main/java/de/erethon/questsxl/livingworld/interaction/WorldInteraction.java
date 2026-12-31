@@ -104,7 +104,7 @@ public class WorldInteraction implements ObjectiveHolder, QComponent {
             }
         }
 
-        QuestsXL.log("Loaded interaction '" + id + "' at " + location + " with " + objectives.size() + " objectives");
+        QuestsXL.debug(() -> "Loaded interaction '" + id + "' at " + location + " with " + objectives.size() + " objectives");
     }
 
     /**

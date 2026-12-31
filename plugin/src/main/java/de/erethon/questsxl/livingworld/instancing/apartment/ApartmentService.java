@@ -186,7 +186,7 @@ public class ApartmentService implements Listener {
         if (currentTemplate != null && instanceManager.isInInstance(qPlayer)) {
             boolean stillNearby = isNearApartment(currentTemplate, worldName, cx, cz);
             if (!stillNearby) {
-                QuestsXL.log("[ApartmentService] Player " + player.getName() + " moved away from apartment " + currentTemplate + ", unloading");
+                QuestsXL.debug(() -> "[ApartmentService] Player " + player.getName() + " moved away from apartment " + currentTemplate + ", unloading");
                 instanceManager.leaveInstance(qPlayer);
                 currentApartment.remove(player.getUniqueId());
                 return; // Don't try to enter another apartment immediately

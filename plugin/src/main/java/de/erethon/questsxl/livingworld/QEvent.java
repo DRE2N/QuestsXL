@@ -815,7 +815,7 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         isValid = true;
         if (isIncident()) return;
         Location resolvedCenter = getCenterLocation();
-        QuestsXL.log("Loaded event " + id + " with " + stages.size() + " stages at " + resolvedCenter.getWorld().getName() + " / " + resolvedCenter.getX() + " / " + resolvedCenter.getY() + " / " + resolvedCenter.getZ());
+        QuestsXL.debug(() -> "Loaded event " + id + " with " + stages.size() + " stages at " + resolvedCenter.getWorld().getName() + " / " + resolvedCenter.getX() + " / " + resolvedCenter.getY() + " / " + resolvedCenter.getZ());
 
 
     }
