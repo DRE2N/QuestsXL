@@ -1,7 +1,7 @@
 import { useMemo, useState } from 'react';
 import { ActionIcon, Box, Button, Checkbox, Group, NumberInput, Paper, Select, Stack, Table, TagsInput, Text, TextInput } from '@mantine/core';
 import { IconArrowDown, IconArrowUp, IconCopy, IconPlus, IconTrash } from '@tabler/icons-react';
-import type { AssetCatalog, AssetOption, Catalog, QxlEntry } from '../../api/types';
+import type { AssetCatalog, AssetOption, Catalog, MobSetting, QxlEntry } from '../../api/types';
 import { asRecord, isPlainObject, omit } from '../../lib/values';
 import { plainText } from '../../model/describe';
 import { humanize, slotLabel } from '../../model/labels';
@@ -14,7 +14,7 @@ import { ValueField } from '../fields/ValueField';
 import { craftingItems } from '../hephaestus/HephaestusWorkspace';
 import { QxlSlotEditor } from '../qxl/QxlSlotEditor';
 import type { WorkspaceProps } from '../workspaces';
-import { nested, numberProblems, STRIX, STRIX_GROUPS, strixProblems, type BossField } from './bossFields';
+import { settingProblems, settingsOf, valueAt } from './mobSettings';
 
 type MobData = Record<string, any>;
 type GoalRow = { priority: number; type: string; args: string[]; raw: string };
@@ -34,6 +34,7 @@ const TRIGGER_LABELS: Record<SpellTrigger, string> = { onAttack: 'When it attack
 export function AetherMobWorkspace({ selectedPath, yaml, catalog, assets, disabled, onYamlChange }: WorkspaceProps) {
   const { data, error, update, patch } = useYamlForm(yaml, onYamlChange);
   const errors = useMemo(() => validateMob(data, assets), [data, assets]);
+  const own = settingsOf(data, assets);
   const problems = (...prefixes: string[]) => Object.entries(errors).filter(([field]) => prefixes.some((prefix) => field.startsWith(prefix))).map(([, message]) => message);
   const props = { data, assets, disabled, update, replace: (field: string, value: unknown) => patch({ [field]: value }), patch };
   return (
@@ -45,6 +46,7 @@ export function AetherMobWorkspace({ selectedPath, yaml, catalog, assets, disabl
       { id: 'skills', label: 'Skills', render: () => <Card title="Skills" hint="What the mob casts, and how likely it is each time."><SpellTriggersEditor spells={asRecord(data.spells)} assets={assets} disabled={disabled} onChange={(value) => update('spells', value)} /></Card> },
       { id: 'talk', label: 'NPC', wide: true, render: () => <QxlSection data={data} catalog={catalog} assets={assets} disabled={disabled} update={update} /> },
       { id: 'boss', label: 'Boss', problems: problems('boss'), render: () => <BossSection {...props} /> },
+      ...(own.length > 0 ? [{ id: 'own', label: 'Special', problems: Object.values(settingProblems(data, own)), render: () => <OwnSettings {...props} /> }] : []),
       { id: 'ai', label: 'Behavior', wide: true, problems: problems('ai', 'fightingStyle', 'chaseDistance'), render: () => <><AiSection {...props} /><Advanced label="Behavior states"><BehaviorSection {...props} /></Advanced></> },
       { id: 'advanced', label: 'Advanced', render: () => <AdvancedSection {...props} /> }
     ]} />
@@ -116,7 +118,7 @@ function AdvancedSection({ data, assets, disabled, update, replace }: SectionPro
         <NumberInput label="Version" w={160} value={Number(data.version ?? 1)} disabled={disabled} onChange={(value) => update('version', Number(value || 1))} />
         {data.homeLocation && <ValueField label="Home" value={data.homeLocation} kind="raw" disabled={disabled} onChange={(value) => update('homeLocation', value)} />}
       </Card>
-      <OtherFields data={data} known={KNOWN} disabled={disabled} onChange={(fields) => Object.keys(fields).length > 0 && update('$patch', fields)} />
+      <OtherFields data={data} known={[...KNOWN, ...settingsOf(data, assets).flatMap(({ fields }) => fields.map(({ path }) => path.split('.')[0]))]} disabled={disabled} onChange={(fields) => Object.keys(fields).length > 0 && update('$patch', fields)} />
     </>
   );
 }
@@ -141,61 +143,7 @@ const BLOW_WARNINGS = [
   { value: 'all', label: 'Every blow' }
 ];
 
-const BROODMOTHER = 'de.erethon.aether.creature.boss.BroodmotherBoss';
-
-// The same numbers as in BroodSettings of Aether
-const BROOD_FIELDS = [
-  { path: 'jump.everySeconds', label: 'Jumps on a player every (seconds)', fallback: 20, min: 5, max: 300, step: 1, whole: false, description: 'On average. The real time is up to 40 % shorter or longer. Her jumps at certain shares of her health come on top.' },
-  { path: 'brood.clutchSeconds', label: 'New egg every (seconds)', fallback: 7, min: 2, max: 300, step: 1, whole: false, description: 'Two at once from half of her health on. Up to twelve eggs lie in the nest.' },
-  { path: 'brood.ripenSeconds', label: 'Eggs hatch after (seconds)', fallback: 14, min: 3, max: 120, step: 1, whole: false, description: 'Players hear knocking for the last four seconds.' },
-  { path: 'brood.eggHealthPercent', label: 'Health of an egg (%)', fallback: 1, min: 0.01, max: 20, step: 0.1, whole: false, description: 'Share of the health of the Broodmother.' },
-  { path: 'brood.hatchlings', label: 'Spiderlings in an egg', fallback: 3, min: 1, max: 6, step: 1, whole: true, description: 'How many come out of each egg.' },
-  { path: 'brood.hatchlingHealthPercent', label: 'Health of a spiderling (%)', fallback: 0.4, min: 0.01, max: 20, step: 0.05, whole: false, description: 'Share of the health of the Broodmother.' },
-  { path: 'brood.atMost', label: 'Spiderlings at once', fallback: 9, min: 1, max: 20, step: 1, whole: true, description: 'Eggs that would exceed it wait.' },
-  { path: 'poison.seconds', label: 'Poison lasts (seconds)', fallback: 6, min: 1, max: 30, step: 1, whole: false, description: 'Each stack takes 1 % of the full health per second. There are at most five.' },
-  { path: 'web.seconds', label: 'Web in the face lasts (seconds)', fallback: 5, min: 1, max: 20, step: 1, whole: false, description: 'It slows down as well. A dodge tears it off.' }
-];
-
-const WEB_OPACITIES = [
-  { value: 'light', label: 'Light' },
-  { value: 'normal', label: 'Normal' },
-  { value: 'dense', label: 'Dense' }
-];
-
-const ZAMUEL = 'de.erethon.aether.creature.boss.ZamuelBoss';
-const ALGATUS = 'de.erethon.aether.creature.boss.AlgatusBoss';
-
-const GILDED = 'de.erethon.aether.creature.boss.GildedBoss';
-
-// The same numbers as in GildedSettings of Aether
-const GILDED_FIELDS = [
-  { path: 'skulls.seconds', label: 'Skulls kill after (seconds)', fallback: 4, min: 1, max: 20, step: 0.1, whole: false, description: 'How long players have to leave the skulls on the ground.' }
-];
-
-// The same numbers as in CryptSettings of Aether
-const ZAMUEL_FIELDS = [
-  { path: 'dome.seconds', label: 'Dome stands for (seconds)', fallback: 8, min: 1, max: 60, step: 1, whole: false, description: 'It throws back what is shot into it from outside.' },
-  { path: 'dome.reflectMostPercent', label: 'Most a thrown back shot takes (%)', fallback: 25, min: 1, max: 100, step: 1, whole: false, description: 'Share of the health of the player it hits.' }
-];
-
-const ALGATUS_FIELDS = [
-  { path: 'knights.count', label: 'Knights that rise', fallback: 8, min: 1, max: 12, step: 1, whole: true, description: 'No more than these stand at once.' },
-  { path: 'knights.healthPercent', label: 'Health of a knight (%)', fallback: 0.7, min: 0.01, max: 20, step: 0.1, whole: false, description: 'Share of the health of Algatus.' },
-  { path: 'chains.seconds', label: 'Chains last (seconds)', fallback: 10, min: 1, max: 60, step: 1, whole: false, description: 'They tie every player to him.' },
-  { path: 'chains.sharePercent', label: 'Damage passed on by chains (%)', fallback: 50, min: 0, max: 100, step: 5, whole: false, description: 'What the other chained players take of the damage to one.' },
-  { path: 'bond.seconds', label: 'Soul bond lasts (seconds)', fallback: 12, min: 1, max: 60, step: 1, whole: false, description: 'It ties one player to Skarul.' },
-  { path: 'bond.sharePercent', label: 'Damage passed on by the bond (%)', fallback: 100, min: 0, max: 100, step: 5, whole: false, description: 'What the bound player takes of the damage to Skarul.' },
-  { path: 'bond.mostPerSecondPercent', label: 'Most the bond takes in a second (%)', fallback: 15, min: 1, max: 100, step: 1, whole: false, description: 'Share of the health of the bound player.' }
-];
-
-function BossNumbers({ fields, boss, disabled, update }: { fields: BossField[]; boss: Record<string, unknown> } & Pick<SectionProps, 'disabled' | 'update'>) {
-  return fields.map((field) => (
-    <NumberInput key={field.path} label={field.label} description={field.description} value={Number(nested(boss, field.path) ?? field.fallback)} min={field.min} max={field.max} step={field.step} allowDecimal={!field.whole} disabled={disabled} onChange={(value) => update(`boss.${field.path}`, typeof value === 'number' ? value : field.fallback)} />
-  ));
-}
-
 function BossSection({ data, disabled, update }: SectionProps) {
-  const spells = data.class === GILDED ? { title: 'Skulls on the ground', fields: GILDED_FIELDS } : data.class === ZAMUEL ? { title: 'Reflecting dome', fields: ZAMUEL_FIELDS } : data.class === ALGATUS ? { title: 'Knights, chains and soul bond', fields: ALGATUS_FIELDS } : null;
   const boss = asRecord(data.boss);
   const breakbar = asRecord(boss.breakbar);
   return (
@@ -214,34 +162,31 @@ function BossSection({ data, disabled, update }: SectionProps) {
           ))}
         </Stack>
       </Paper>
-      {data.class === BROODMOTHER && (
-        <Paper p="md" withBorder className="slotBox">
-          <Stack gap="sm">
-            <Text fw={600}>Jumps, eggs, poison and webs</Text>
-            <BossNumbers fields={BROOD_FIELDS} boss={boss} disabled={disabled} update={update} />
-            <Select label="How much a web in the face hides" description="It always stays thinner in the middle, so that players can still see marks on the ground." allowDeselect={false} data={WEB_OPACITIES} value={String(asRecord(boss.web).opacity ?? 'normal').toLowerCase()} disabled={disabled} onChange={(value) => update('boss.web.opacity', value || 'normal')} />
-          </Stack>
-        </Paper>
-      )}
-      {spells && (
-        <Paper p="md" withBorder className="slotBox">
-          <Stack gap="sm">
-            <Text fw={600}>{spells.title}</Text>
-            <BossNumbers fields={spells.fields} boss={boss} disabled={disabled} update={update} />
-          </Stack>
-        </Paper>
-      )}
-      {data.class === STRIX && STRIX_GROUPS.map(({ title, fields = [], switches = [] }) => (
+    </Stack>
+  );
+}
+
+/** What the class of this mob has registered in Aether. */
+function OwnSettings({ data, assets, disabled, update }: SectionProps) {
+  return (
+    <Stack gap="sm">
+      {settingsOf(data, assets).map(({ title, fields }) => (
         <Paper key={title} p="md" withBorder className="slotBox">
           <Stack gap="sm">
             <Text fw={600}>{title}</Text>
-            <BossNumbers fields={fields} boss={boss} disabled={disabled} update={update} />
-            {switches.map(({ path, label, description }) => <ValueField key={path} label={label} description={description} value={nested(boss, path) ?? true} kind="boolean" disabled={disabled} onChange={(value) => update(`boss.${path}`, value)} />)}
+            {fields.map((field) => <OwnSetting key={field.path} field={field} value={valueAt(data, field.path) ?? field.fallback} disabled={disabled} onChange={(value) => update(field.path, value)} />)}
           </Stack>
         </Paper>
       ))}
     </Stack>
   );
+}
+
+function OwnSetting({ field, value, disabled, onChange }: { field: MobSetting; value: unknown; disabled: boolean; onChange: (value: unknown) => void }) {
+  const { label, description, fallback } = field;
+  if (field.type === 'switch') return <ValueField label={label} description={description} value={value} kind="boolean" disabled={disabled} onChange={onChange} />;
+  if (field.type === 'choice') return <Select label={label} description={description} allowDeselect={false} data={field.choices} value={String(value).toLowerCase()} disabled={disabled} onChange={(next) => onChange(next || fallback)} />;
+  return <NumberInput label={label} description={description} value={Number(value)} min={field.min} max={field.max} step={field.step} allowDecimal={!field.whole} disabled={disabled} onChange={(next) => onChange(typeof next === 'number' ? next : fallback)} />;
 }
 
 function QxlSection({ data, catalog, assets, disabled, update }: { data: MobData; catalog: Catalog; assets: AssetCatalog; disabled: boolean; update: (path: string, value: unknown) => void }) {
@@ -858,9 +803,6 @@ function validateMob(data: MobData, assets: AssetCatalog) {
   if (!String(data.displayType || '').trim()) errors.displayType = 'Choose what the mob looks like.';
   const warnings = asRecord(data.boss).blowWarnings;
   if (warnings != null && !BLOW_WARNINGS.some(({ value }) => value === String(warnings).toLowerCase())) errors['boss.blowWarnings'] = 'Choose never, charged blows or every blow.';
-  Object.assign(errors, numberProblems(asRecord(data.boss), [...BROOD_FIELDS, ...GILDED_FIELDS, ...ZAMUEL_FIELDS, ...ALGATUS_FIELDS]), strixProblems(asRecord(data.boss)));
-  const opacity = asRecord(asRecord(data.boss).web).opacity;
-  if (opacity != null && !WEB_OPACITIES.some(({ value }) => value === String(opacity).toLowerCase())) errors['boss.web.opacity'] = 'Choose light, normal or dense.';
   if (data.fightingStyle != null && !STYLES[String(data.fightingStyle).toLowerCase()]) errors.fightingStyle = `The fighting style ${data.fightingStyle} does not exist.`;
   if (data.chaseDistance != null && !(Number.isInteger(data.chaseDistance) && data.chaseDistance >= 8 && data.chaseDistance <= 64)) errors.chaseDistance = 'Mobs can follow players for 8 to 64 blocks.';
   const breakbar = asRecord(asRecord(data.boss).breakbar);

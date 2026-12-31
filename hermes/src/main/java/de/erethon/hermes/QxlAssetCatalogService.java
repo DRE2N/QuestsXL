@@ -3,6 +3,8 @@ package de.erethon.hermes;
 import com.destroystokyo.paper.MaterialSetTag;
 import com.destroystokyo.paper.MaterialTags;
 import de.erethon.aether.Aether;
+import de.erethon.aether.combat.MobSettings;
+import de.erethon.aether.combat.MobSettingsRegistry;
 import de.erethon.aether.creature.NPCData;
 import de.erethon.factions.economy.population.PopulationLevel;
 import de.erethon.factions.economy.resource.Resource;
@@ -59,6 +61,7 @@ public class QxlAssetCatalogService {
         result.put("hephaestusRarities", safeAssets("hephaestus.rarities", this::hephaestusRarities, catalogWarnings));
         result.put("hephaestusUpgradeTypes", safeAssets("hephaestus.upgradeTypes", this::hephaestusUpgradeTypes, catalogWarnings));
         result.put("mobs", safeAssets("aether.mobs", this::mobs, catalogWarnings));
+        result.put("mobSettings", safeAssets("aether.mobSettings", this::mobSettings, catalogWarnings));
         result.put("dialogues", safeAssets("dialogues", this::dialogues, catalogWarnings));
         result.put("hecateClasses", safeAssets("hecate.classes", () -> fileAssets("Hecate", "classes"), catalogWarnings));
         result.put("hecateTraitlines", safeAssets("hecate.traitlines", () -> fileAssets("Hecate", "traitlines"), catalogWarnings));
@@ -289,6 +292,50 @@ public class QxlAssetCatalogService {
     private Path hephaestusRoot() {
         Plugin plugin = Bukkit.getPluginManager().getPlugin("Hephaestus");
         return (plugin == null ? new java.io.File("plugins", "Hephaestus") : plugin.getDataFolder()).toPath();
+    }
+
+    /** The fields that single classes of mobs have registered in Aether, by the name of the class. */
+    private List<Map<String, Object>> mobSettings() {
+        Plugin aether = Bukkit.getPluginManager().getPlugin("Aether");
+        if (aether == null || !aether.isEnabled()) {
+            return List.of();
+        }
+        return MobSettingsRegistry.all().entrySet().stream().sorted(Map.Entry.comparingByKey())
+                .map(entry -> Map.of("id", entry.getKey(), "groups", mobSettingGroups(entry.getValue()))).toList();
+    }
+
+    private static List<Map<String, Object>> mobSettingGroups(MobSettings settings) {
+        return settings.groups().stream().map(group -> Map.of("title", group.title(), "fields",
+                group.fields().stream().map(QxlAssetCatalogService::mobSettingField).toList())).toList();
+    }
+
+    private static Map<String, Object> mobSettingField(MobSettings.Field field) {
+        Map<String, Object> dto = new LinkedHashMap<>();
+        dto.put("path", field.path());
+        dto.put("label", field.label());
+        dto.put("description", field.description());
+        switch (field) {
+            case MobSettings.NumberField number -> {
+                dto.put("type", "number");
+                dto.put("fallback", number.usual());
+                dto.put("min", number.min());
+                dto.put("max", number.max());
+                dto.put("step", number.step());
+                dto.put("whole", number.whole());
+            }
+            case MobSettings.SwitchField toggle -> {
+                dto.put("type", "switch");
+                dto.put("fallback", toggle.usual());
+            }
+            case MobSettings.ChoiceField choice -> {
+                dto.put("type", "choice");
+                dto.put("fallback", choice.usual());
+                dto.put("choices", choice.choices().stream().map(option -> Map.of("value", option.id(), "label", option.label())).toList());
+            }
+            // The workspace compiles against signatures that do not say which types there are.
+            default -> throw new IllegalStateException("Hermes does not know fields like " + field.path() + ".");
+        }
+        return dto;
     }
 
     public List<Map<String, Object>> mobs() {
