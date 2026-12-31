@@ -14,6 +14,7 @@ import { ValueField } from '../fields/ValueField';
 import { craftingItems } from '../hephaestus/HephaestusWorkspace';
 import { QxlSlotEditor } from '../qxl/QxlSlotEditor';
 import type { WorkspaceProps } from '../workspaces';
+import { INTERRUPTS, moveProblems, NEEDS_STATE } from './mobMoves';
 import { settingProblems, settingsOf, valueAt } from './mobSettings';
 
 type MobData = Record<string, any>;
@@ -289,7 +290,80 @@ function AiSection(props: SectionProps) {
       <TeamworkCard {...props} />
       <GoalTable title="What it does" value={listValue(ai.goals)} assets={assets} disabled={disabled} onChange={(value) => update('ai.goals', value)} />
       <GoalTable title="Whom it attacks" value={listValue(ai.targets)} assets={assets} disabled={disabled} onChange={(value) => update('ai.targets', value)} />
+      <MovesCard {...props} />
     </Stack>
+  );
+}
+
+/** Special attacks. What one of them does to others is in its skill. */
+function MovesCard({ data, assets, disabled, update }: SectionProps) {
+  const ai = asRecord(data.ai);
+  const moves = asRecord(ai.moves);
+  const ids = Object.keys(moves);
+  const commit = (next: Record<string, unknown>) => update('ai.moves', Object.keys(next).length > 0 ? next : undefined);
+  const change = (id: string, field: string, value: unknown) => {
+    const move = { ...asRecord(moves[id]), [field]: value };
+    if (value === undefined) delete move[field];
+    commit({ ...moves, [id]: move });
+  };
+  const ticks = (id: string, field: string, label: string, description: string, placeholder?: string) => (
+    <NumberInput label={label} description={description} placeholder={placeholder} min={field === 'ticks' ? 1 : 0} max={12000} allowDecimal={false} disabled={disabled}
+      value={asRecord(moves[id])[field] ?? ''} onChange={(value) => change(id, field, value === '' ? undefined : Number(value))} />
+  );
+  return (
+    <Card title="Special attacks" hint="From time to time it does one of them instead of an ordinary blow. 20 ticks are one second.">
+      {ids.length > 0 && <div className="fieldRow">
+        <NumberInput label="Between two attacks (ticks)" description="At least that long, and up to twice as long." placeholder="50" min={1} max={12000} allowDecimal={false} disabled={disabled}
+          value={ai.movePause ?? ''} onChange={(value) => update('ai.movePause', value === '' ? undefined : Number(value))} />
+        <NumberInput label="Staggers for (ticks)" description="After somebody has stopped one of them." placeholder="20" min={1} max={12000} allowDecimal={false} disabled={disabled}
+          value={ai.staggerTicks ?? ''} onChange={(value) => update('ai.staggerTicks', value === '' ? undefined : Number(value))} />
+      </div>}
+      {ids.map((id) => {
+        const move = asRecord(moves[id]);
+        return (
+          <Paper key={id} p="sm" withBorder>
+            <Stack gap="sm">
+              <Group justify="space-between">
+                <Text fw={600}>{humanize(id)}</Text>
+                <ActionIcon color="red" variant="subtle" aria-label={`Delete ${id}`} disabled={disabled} onClick={() => commit(omit(moves, [id]))}><IconTrash size={16} /></ActionIcon>
+              </Group>
+              <div className="fieldRow">
+                <PickerField label="Skill" description="Decides whom it hits, and shows the area before." value={move.spell} options={assets.spellbookSpells || []} disabled={disabled} fallback="None" onChange={(value) => change(id, 'spell', value || undefined)} />
+                <TextInput label="Animation" description="Of its model." placeholder="None" value={String(move.animation ?? '')} disabled={disabled} onChange={(event) => change(id, 'animation', event.currentTarget.value || undefined)} />
+              </div>
+              <div className="fieldRow">
+                {ticks(id, 'ticks', 'Length (ticks)', 'Of the animation.')}
+                {ticks(id, 'rest', 'Rest (ticks)', 'Until it does the same again.', '0')}
+                {ticks(id, 'actsAt', 'Acts at (tick)', 'When the actions below happen.', move.spell ? 'As the skill' : undefined)}
+              </div>
+              <div className="fieldRow">
+                <Select label="What stops it" data={INTERRUPTS} allowDeselect={false} value={String(move.interrupt ?? 'heavy').toLowerCase()} disabled={disabled} onChange={(value) => change(id, 'interrupt', value === 'heavy' ? undefined : value || undefined)} />
+                {ticks(id, 'interruptibleUntil', 'Can be stopped until (tick)', 'Afterwards it goes through with it.', 'As the skill')}
+              </div>
+              <Checkbox label="Comes before the others" description="For attacks that keep somebody away. They do not wait for the time between two attacks." checked={move.urgent === true} disabled={disabled} onChange={(event) => change(id, 'urgent', event.currentTarget.checked || undefined)} />
+              <BehaviorLineList title="Only if" kind="condition" without={NEEDS_STATE} value={listValue(move.conditions)} assets={assets} disabled={disabled} onChange={(value) => change(id, 'conditions', value.length > 0 ? value : undefined)} />
+              <BehaviorLineList title="Also does" kind="action" without={NEEDS_STATE} value={listValue(move.actions)} assets={assets} disabled={disabled} onChange={(value) => change(id, 'actions', value.length > 0 ? value : undefined)} />
+            </Stack>
+          </Paper>
+        );
+      })}
+      {ids.length === 0 && <EmptyNote>None.</EmptyNote>}
+      <NewMove ids={ids} disabled={disabled} onAdd={(id) => commit({ ...moves, [id]: { ticks: 30, rest: 100, conditions: ['target_distance_lt;4'] } })} />
+    </Card>
+  );
+}
+
+function NewMove({ ids, disabled, onAdd }: { ids: string[]; disabled: boolean; onAdd: (id: string) => void }) {
+  const [name, setName] = useState('');
+  const add = () => {
+    onAdd(nextKey(ids, name.trim() || 'attack'));
+    setName('');
+  };
+  return (
+    <Group align="end">
+      <TextInput label="New attack" placeholder="Name" value={name} disabled={disabled} onChange={(event) => setName(event.currentTarget.value)} />
+      <Button variant="light" leftSection={<IconPlus size={14} />} disabled={disabled} onClick={add}>Add</Button>
+    </Group>
   );
 }
 
@@ -638,8 +712,8 @@ function normalizeLevelKey(value: string) {
   return String(Number(trimmed));
 }
 
-function BehaviorLineList({ title, kind, value, assets, disabled, onChange }: { title: string; kind: 'action' | 'condition'; value: string[]; assets: AssetCatalog; disabled: boolean; onChange: (value: string[]) => void }) {
-  const specs = kind === 'action' ? BEHAVIOR_ACTIONS : BEHAVIOR_CONDITIONS;
+function BehaviorLineList({ title, kind, without = [], value, assets, disabled, onChange }: { title: string; kind: 'action' | 'condition'; without?: string[]; value: string[]; assets: AssetCatalog; disabled: boolean; onChange: (value: string[]) => void }) {
+  const specs = (kind === 'action' ? BEHAVIOR_ACTIONS : BEHAVIOR_CONDITIONS).filter((spec) => !without.includes(spec.id));
   const rows = value.map(parseBehaviorLine);
   const commit = (next: BehaviorLine[]) => onChange(next.map((row) => serializeBehaviorLine(row)));
   const update = (index: number, row: BehaviorLine) => commit(rows.map((item, itemIndex) => itemIndex === index ? row : item));
@@ -834,7 +908,7 @@ function validateMob(data: MobData, assets: AssetCatalog) {
       if (transition.to && !states[String(transition.to)]) errors[`ai.behavior.${stateId}.${transitionId}.to`] = `Target state ${transition.to} does not exist.`;
     }
   }
-  return errors;
+  return Object.assign(errors, moveProblems(data, (assets.spellbookSpells || []).map((spell) => spell.id)));
 }
 
 function normalizeAttributes(value: unknown): AttributeRow[] {
@@ -1030,6 +1104,7 @@ const MOB_CATEGORIES = ['MONSTER', 'CREATURE', 'AMBIENT', 'AXOLOTLS', 'UNDERGROU
 const GOAL_TYPES: GoalSpec[] = [
   { id: 'float', args: [] },
   { id: 'melee_attack', args: [{ name: 'speed', kind: 'number', default: 1 }, { name: 'followTargetIfNotSeen', kind: 'boolean', default: false }] },
+  { id: 'keep_away', args: [{ name: 'closest', kind: 'number', default: 5.5 }, { name: 'farthest', kind: 'number', default: 12 }] },
   { id: 'look_at_players', args: [{ name: 'lookDistance', kind: 'number', default: 20 }, { name: 'probability', kind: 'number', default: 0.02 }] },
   { id: 'random_stroll', args: [{ name: 'speed', kind: 'number', default: 1 }, { name: 'interval', kind: 'number', default: 20 }, { name: 'checkNoActionTime', kind: 'boolean', default: false }] },
   { id: 'random_look_around', args: [] },
@@ -1064,6 +1139,8 @@ const BEHAVIOR_ACTIONS: BehaviorSpec[] = [
       { name: 'range', kind: 'number', default: 16 }
     ]
   },
+  { id: 'enrage', hint: 'ticks;range', args: [{ name: 'ticks', kind: 'number', default: 140 }, { name: 'range', kind: 'number', default: 0, description: 'Also others of its group. 0 for only itself.' }] },
+  { id: 'play_sound', hint: 'sound;volume;pitch', args: [{ name: 'sound', kind: 'string', default: 'minecraft:entity.ravager.roar' }, { name: 'volume', kind: 'number', default: 1 }, { name: 'pitch', kind: 'number', default: 1 }] },
   { id: 'open_breakbar', hint: '', args: [] },
   { id: 'set_cooldown', hint: 'key;ticks', args: [{ name: 'key', kind: 'string', default: 'default' }, { name: 'ticks', kind: 'number', default: 100 }] },
   { id: 'clear_goals', hint: '', args: [] },
@@ -1076,6 +1153,11 @@ const BEHAVIOR_CONDITIONS: BehaviorSpec[] = [
   { id: 'random_chance', hint: 'chancePercent', args: [{ name: 'chance %', kind: 'number', default: 50 }] },
   { id: 'target_distance_lt', hint: 'distance', args: [{ name: 'distance', kind: 'number', default: 8 }] },
   { id: 'target_distance_gt', hint: 'distance', args: [{ name: 'distance', kind: 'number', default: 8 }] },
+  { id: 'target_height_lt', hint: 'height', args: [{ name: 'height', kind: 'number', default: 2, description: 'How far above or below it.' }] },
+  { id: 'target_reachable', hint: '', args: [] },
+  { id: 'target_has_no_effect', hint: 'effect', args: [{ name: 'effect', kind: 'string', default: 'Rooted' }] },
+  { id: 'ally_below_pct', hint: 'percent;range', args: [{ name: 'health %', kind: 'number', default: 65 }, { name: 'range', kind: 'number', default: 14 }] },
+  { id: 'squad_calm', hint: 'fighting;range', args: [{ name: 'fighting', kind: 'number', default: 2, description: 'So many have to fight.' }, { name: 'range', kind: 'number', default: 16 }] },
   { id: 'attacker_distance_lt', hint: 'distance', args: [{ name: 'distance', kind: 'number', default: 8 }] },
   { id: 'attacker_distance_gt', hint: 'distance', args: [{ name: 'distance', kind: 'number', default: 8 }] },
   { id: 'health_below_pct', hint: 'percent', args: [{ name: 'health %', kind: 'number', default: 50 }] },

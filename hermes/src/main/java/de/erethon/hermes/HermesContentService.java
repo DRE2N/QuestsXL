@@ -485,6 +485,9 @@ public class HermesContentService {
         for (String problem : de.erethon.aether.combat.MobSettingsRegistry.validate(configuration)) {
             errors.add(error("Invalid settings of this mob", problem, itemPath));
         }
+        for (String problem : de.erethon.aether.creature.moves.Move.validate(configuration)) {
+            errors.add(error("Invalid special attack", problem, itemPath));
+        }
         double modelScale = configuration.getDouble("modelScale", 1);
         if (modelScale < 0.1 || modelScale > 10) {
             errors.add(error("Invalid model size", "The size of the model must be from 10 % to 1000 %.", itemPath));
