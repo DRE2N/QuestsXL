@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Button, NumberInput, Select } from '@mantine/core';
+import { Button, Checkbox, NumberInput, Select } from '@mantine/core';
 import { asRecord, omit } from '../../lib/values';
 import { Card, EditorFrame, EmptyNote, RemoveButton, useYamlForm } from '../editor/EditorFrame';
 import { AssetSelect, assetChoices, withCurrent } from '../fields/AssetSelect';
@@ -57,6 +57,7 @@ function Places({ kind, places, assets, disabled, onChange }: { kind: PlaceKind;
       <Card title="Camps">
         <NumberInput label="Camp places in use" description={region ? 'At 100 %, the value of the biome counts.' : 'Regions with a value of their own ignore this.'} suffix=" %" min={0} max={100} decimalScale={2} maw={260} disabled={disabled}
           value={Math.round(Number(place.spawnChance ?? 1) * 10000) / 100} onChange={(next) => next !== '' && change({ spawnChance: Number(next) === 100 ? undefined : Math.round(Number(next) * 100) / 10000 })} />
+        {!region && <Checkbox label="In caves" description="For biomes below the surface. The monsters keep their own level, whatever region is above." checked={place.underground === true} disabled={disabled} onChange={(event) => change({ underground: event.currentTarget.checked || undefined })} />}
       </Card>
       {used.includes(chosen) && <Button size="compact-sm" variant="subtle" color="red" w="fit-content" disabled={disabled} onClick={() => onChange(omit(places, [chosen]))}>{`Clear ${placeLabel(kind, chosen)}`}</Button>}
     </>}

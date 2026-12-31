@@ -17,7 +17,17 @@ class MobSpawnValidatorTest {
                 regions:
                   Dorf: {spawnChance: 0.05, mobs: {Bandit: 1}}
                 biomes:
-                  erethon:coast: {mobs: {Ghost: 4}}
+                  erethon:coast: {underground: true, mobs: {Ghost: 4}}
+                """));
+    }
+
+    @Test
+    void onlyBiomesAreUnderground() throws Exception {
+        assertEquals(List.of("Region 'Dorf': Only biomes can be underground.", "Biome 'erethon:coast': underground must be true or false."), validate("""
+                regions:
+                  Dorf: {underground: true}
+                biomes:
+                  erethon:coast: {underground: deep}
                 """));
     }
 

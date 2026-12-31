@@ -54,6 +54,10 @@ final class MobSpawnValidator {
             if (place.contains("spawnChance") && !(place.get("spawnChance") instanceof Number share && share.doubleValue() >= 0 && share.doubleValue() <= 1)) {
                 problems.add(prefix + ": spawnChance must be from 0 to 1.");
             }
+            if (place.contains("underground")) {
+                if (type.equals("regions")) problems.add(prefix + ": Only biomes can be underground.");
+                else if (!place.isBoolean("underground")) problems.add(prefix + ": underground must be true or false.");
+            }
             if (!place.contains("mobs")) continue;
             ConfigurationSection mobs = place.getConfigurationSection("mobs");
             if (mobs == null) {

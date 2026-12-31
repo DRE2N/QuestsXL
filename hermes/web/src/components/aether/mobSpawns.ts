@@ -25,6 +25,8 @@ export function mobSpawnProblems(data: Record<string, any>, assets: AssetCatalog
     const problems: string[] = [];
     if (places.length > 0 && !places.includes(id)) problems.push(`${label}: does not exist.`);
     if (share != null && !(typeof share === 'number' && share >= 0 && share <= 1)) problems.push(`${label}: camp places in use must be from 0 to 100 %.`);
+    if (place.underground != null && kind === 'regions') problems.push(`${label}: only biomes can be underground.`);
+    else if (place.underground != null && typeof place.underground !== 'boolean') problems.push(`${label}: underground must be on or off.`);
     for (const [mob, weight] of Object.entries(asRecord(place.mobs))) {
       if (mobs.size > 0 && !mobs.has(mob.toLowerCase())) problems.push(`${label}: ${mob} does not exist.`);
       if (!Number.isInteger(weight) || Number(weight) < 1) problems.push(`${label}: the weight of ${mob} must be a whole number of at least 1.`);
