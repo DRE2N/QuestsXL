@@ -18,11 +18,19 @@ describe('settings of Strix', () => {
   });
 
   test('values outside their limits are named', () => {
-    expect(strixProblems({ trials: { roundsToPass: 1.5 }, gaze: { angle: 300 }, scales: { seconds: 'short' }, penalties: { ink: 'maybe', chains: false } })).toEqual({
+    expect(strixProblems({ trials: { roundsToPass: 1.5 }, gaze: { angle: 300 }, scales: { neededTimePercent: 'short' }, penalties: { ink: 'maybe', chains: false } })).toEqual({
       'boss.trials.roundsToPass': 'Rounds to pass a trial must be a whole number.',
       'boss.gaze.angle': 'Catches players who look closer than (degrees) must be between 10 and 120.',
-      'boss.scales.seconds': 'Time for a round (seconds) must be a number.',
+      'boss.scales.neededTimePercent': 'Time to carry the weights (%) must be a number.',
       'boss.penalties.ink': 'Library: ink over the eyes must be on or off.'
+    });
+  });
+
+  test('the finale and the gladiators have limits as well', () => {
+    expect(strixProblems({ finale: { damagePercent: 5, rainEverySeconds: 11, beamEverySeconds: 40 }, guardians: { gladiatorDamagePercent: 401 } })).toEqual({
+      'boss.finale.damagePercent': 'Damage in the finale (%) must be between 10 and 400.',
+      'boss.finale.rainEverySeconds': 'Rain of feathers every (seconds) must be between 12 and 300.',
+      'boss.guardians.gladiatorDamagePercent': 'Damage of a gladiator (%) must be between 10 and 400.'
     });
   });
 
