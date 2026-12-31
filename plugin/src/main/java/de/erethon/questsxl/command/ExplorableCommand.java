@@ -4,7 +4,6 @@ import de.erethon.bedrock.chat.MessageUtil;
 import de.erethon.bedrock.command.ECommand;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.common.script.QTranslatable;
-import de.erethon.questsxl.livingworld.Explorable;
 import de.erethon.questsxl.livingworld.Exploration;
 import de.erethon.questsxl.livingworld.ExplorationManager;
 import de.erethon.questsxl.livingworld.ExplorationSet;
@@ -144,17 +143,12 @@ public class ExplorableCommand extends ECommand {
                             MessageUtil.sendMessage(player, "<red>Usage: /qxl explorable set add <id> respawn <respawn_point_id>");
                             return;
                         }
-                        Explorable explorable = exploration.getStandaloneExplorable(args[5]);
-                        if (!(explorable instanceof RespawnPoint respawnPoint)) {
+                        RespawnPoint respawnPoint = plugin.getRespawnPointManager().getRespawnPoint(args[5]);
+                        if (respawnPoint == null || respawnPoint.getUnlockMode() == RespawnPointUnlockMode.QUEST) {
                             MessageUtil.sendMessage(player, "<red>Respawn point with id <gold>" + args[5] + "<red> does not exist or is not explorable.");
                             return;
                         }
-                        if (respawnPoint == null) {
-                            MessageUtil.sendMessage(player, "<red>Explorable respawn point with id <gold>" + args[5] + "<red> does not exist.");
-                            return;
-                        }
-                        set.addExplorable(respawnPoint);
-                        respawnPoint.setSet(set);
+                        plugin.getRespawnPointManager().assign(respawnPoint, set);
                         MessageUtil.sendMessage(player, "<green>Added respawn point <gold>" + respawnPoint.id() + "<green> to set <gold>" + set.id() + "<green>.");
                         return;
                     }
@@ -581,7 +575,7 @@ public class ExplorableCommand extends ECommand {
                     MessageUtil.sendMessage(player, "<red>Respawn point with id <gold>" + id + "<red> has no valid world.");
                     return;
                 }
-                player.teleportAsync(respawnLocation);
+                player.teleportAsync(respawnPoint.arrival());
                 MessageUtil.sendMessage(player, "<green>Teleported to respawn point <gold>" + id + "<green>.");
                 return;
             }
@@ -614,6 +608,7 @@ public class ExplorableCommand extends ECommand {
                 String nameString = nameBuilder.toString();
 
                 respawnPoint.setDisplayName(QTranslatable.fromString(nameString));
+                plugin.getRespawnPointManager().save();
                 MessageUtil.sendMessage(player, "<green>Set display name of respawn point <gold>" + id + "<green> to: <gold>" + nameString);
                 return;
             }
@@ -638,6 +633,7 @@ public class ExplorableCommand extends ECommand {
                 String descriptionString = descriptionBuilder.toString();
 
                 respawnPoint.setDescription(QTranslatable.fromString(descriptionString));
+                plugin.getRespawnPointManager().save();
                 MessageUtil.sendMessage(player, "<green>Set description of respawn point <gold>" + id + "<green> to: <gold>" + descriptionString);
                 return;
             }
@@ -683,9 +679,9 @@ public class ExplorableCommand extends ECommand {
                     .toList();
         }
         if (args.length == 5 && args[1].equalsIgnoreCase("set") && args[2].equalsIgnoreCase("add") && args[3].equalsIgnoreCase("respawn")) {
-            return exploration.getStandaloneExplorables().stream()
-                    .filter(explorable -> explorable instanceof RespawnPoint)
-                    .map(Explorable::id)
+            return plugin.getRespawnPointManager().getRespawnPoints().stream()
+                    .filter(point -> point.getUnlockMode() != RespawnPointUnlockMode.QUEST)
+                    .map(RespawnPoint::getId)
                     .filter(id -> id.startsWith(args[4]))
                     .toList();
         }

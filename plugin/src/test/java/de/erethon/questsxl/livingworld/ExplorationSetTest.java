@@ -1,6 +1,8 @@
 package de.erethon.questsxl.livingworld;
 
 import de.erethon.questsxl.common.script.QTranslatable;
+import de.erethon.questsxl.livingworld.respawn.RespawnPoint;
+import de.erethon.questsxl.livingworld.respawn.RespawnPointUnlockMode;
 import org.bukkit.Location;
 import org.junit.jupiter.api.Test;
 
@@ -40,6 +42,32 @@ class ExplorationSetTest {
         assertFalse(firstParent.getChildren().contains(child));
         assertTrue(secondParent.getChildren().contains(child));
         assertSame(secondParent, child.parent());
+    }
+
+    @Test
+    void waypointsDoNotMoveTheMiddleOfAnAreaWithOtherPlaces() {
+        ExplorationSet set = new ExplorationSet("set");
+        RespawnPoint waypoint = new RespawnPoint("waypoint", new Location(null, 1000, 0, 0));
+        set.addExplorable(waypoint);
+        assertEquals(1000, set.averageLocation().getX());
+
+        set.addExplorable(new TestExplorable("place", true));
+        assertEquals(0, set.averageLocation().getX());
+    }
+
+    @Test
+    void waypointAndPlaceWithTheSameIdHaveToBeFoundBoth() {
+        ExplorationSet set = new ExplorationSet("set");
+        RespawnPoint waypoint = new RespawnPoint("same", new Location(null, 0, 0, 0));
+        waypoint.setUnlockMode(RespawnPointUnlockMode.NEAR);
+        Explorable place = new TestExplorable("same", true);
+        set.addExplorable(waypoint);
+        set.addExplorable(place);
+
+        assertEquals(2, set.entries().size());
+        assertSame(place, set.getExplorable("same"));
+        assertFalse(set.isCompleted(Set.of(new CompletedExplorable(set, place, 1))));
+        assertTrue(set.isCompleted(Set.of(new CompletedExplorable(set, place, 1), new CompletedExplorable(set, waypoint, 2))));
     }
 
     private record TestExplorable(String id, boolean countsForProgress) implements Explorable {

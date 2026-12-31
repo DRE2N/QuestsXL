@@ -4,8 +4,6 @@ import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.common.script.QLineConfig;
 import de.erethon.questsxl.livingworld.explorables.LootChest;
 import de.erethon.questsxl.livingworld.explorables.PointOfInterest;
-import de.erethon.questsxl.livingworld.respawn.RespawnPoint;
-import de.erethon.questsxl.livingworld.respawn.RespawnPointUnlockMode;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
@@ -45,10 +43,11 @@ public class ExplorationManager {
         ExplorationSnapshot snapshot = parseSnapshot();
         if (snapshot == null) {
             plugin.getLogger().warning("Exploration reload failed; keeping the previous working content.");
+            plugin.getRespawnPointManager().link();
             return;
         }
         exploration.replaceContent(snapshot.sets.values(), snapshot.pointsOfInterest, snapshot.lootChests);
-        reloadRespawnPointsInExploration();
+        plugin.getRespawnPointManager().link();
     }
 
     private ExplorationSnapshot parseSnapshot() {
@@ -141,47 +140,6 @@ public class ExplorationManager {
     private record ExplorationSnapshot(Map<String, ExplorationSet> sets,
                                        List<PointOfInterest> pointsOfInterest,
                                        List<LootChest> lootChests) {
-    }
-
-    /**
-     * Re-adds all explorable respawn points to the exploration system.
-     * This is necessary after clearAll() removes them during reload.
-     */
-    private void reloadRespawnPointsInExploration() {
-        QuestsXL plugin = QuestsXL.get();
-        if (plugin.getRespawnPointManager() == null) {
-            return;
-        }
-
-        for (RespawnPoint respawnPoint : plugin.getRespawnPointManager().getRespawnPoints()) {
-            // Only add respawn points that should be explorable (NEAR or ACTION mode)
-            if (respawnPoint.getUnlockMode() == RespawnPointUnlockMode.NEAR ||
-                respawnPoint.getUnlockMode() == RespawnPointUnlockMode.ACTION) {
-
-                // Check if it should be added to an exploration set or as standalone
-                ExplorationSet closestSet = exploration.getClosestSet(respawnPoint.location());
-                if (closestSet != null && shouldAddToSet(respawnPoint, closestSet)) {
-                    closestSet.entries().add(respawnPoint);
-                } else {
-                    // Add as standalone explorable
-                    exploration.addStandaloneExplorable(respawnPoint);
-                }
-            }
-        }
-    }
-
-    /**
-     * Determines if a respawn point should be added to a specific exploration set.
-     */
-    private boolean shouldAddToSet(RespawnPoint respawnPoint, ExplorationSet set) {
-        // Simple distance-based check - if respawn point is within reasonable distance of the set
-        if (set.averageLocation() != null && respawnPoint.location() != null) {
-            if (set.averageLocation().getWorld() == null
-                    || !set.averageLocation().getWorld().equals(respawnPoint.location().getWorld())) return false;
-            double distance = set.averageLocation().distance(respawnPoint.location());
-            return distance <= 100; // Within 100 blocks
-        }
-        return false;
     }
 
     /**

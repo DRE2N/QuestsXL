@@ -1,98 +1,95 @@
 package de.erethon.questsxl.livingworld.respawn;
 
 import de.erethon.questsxl.QuestsXL;
+import de.erethon.questsxl.livingworld.Explorable;
+import de.erethon.questsxl.livingworld.Exploration;
 import de.erethon.questsxl.livingworld.ExplorationSet;
-import org.bukkit.Bukkit;
+import de.erethon.questsxl.player.QPlayer;
+import org.bukkit.Location;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.event.Listener;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.List;
 
-public class RespawnPointManager implements Listener {
+public class RespawnPointManager {
+
+    /** How close to the middle of an exploration set a new point has to be to join it, in blocks. */
+    private static final double NEW_POINT_SET_RANGE = 100;
 
     QuestsXL plugin = QuestsXL.get();
 
     List<RespawnPoint> points = new ArrayList<>();
 
+    /** The points only become places to discover with {@link #link()}, once the exploration sets are there. */
     public RespawnPointManager(File file) {
-        Bukkit.getPluginManager().registerEvents(this, plugin);
-        load(file);
-    }
-
-    public void load(File file) {
-        points.clear();
-        loadFromFile(file);
-    }
-
-    public void reload(File file) {
-        for (RespawnPoint point : new ArrayList<>(points)) {
-            removeFromExplorationSystem(point);
-        }
-        points.clear();
-        loadFromFile(file);
-    }
-
-    private void loadFromFile(File file) {
         YamlConfiguration config = YamlConfiguration.loadConfiguration(file);
         for (String key : config.getKeys(false)) {
             RespawnPoint point = new RespawnPoint(key);
             point.load(config.getConfigurationSection(key));
             points.add(point);
-
-            // If this is an explorable respawn point (NEAR or ACTION mode), add it to exploration system
-            if (point.getUnlockMode() == RespawnPointUnlockMode.NEAR ||
-                    point.getUnlockMode() == RespawnPointUnlockMode.ACTION) {
-                addToExplorationSystem(point);
-            }
         }
     }
 
-    /**
-     * Adds a respawn point to the appropriate exploration system based on its configuration.
-     * NEAR and ACTION mode respawn points become part of the exploration system.
-     */
-    private void addToExplorationSystem(RespawnPoint point) {
-        // For now, add as standalone explorables. In the future, we can assign them to specific exploration sets
-        // based on their location or configuration
-        ExplorationSet closestSet = plugin.getExploration().getClosestSet(point.location());
-        if (closestSet != null && shouldAddToSet(point, closestSet)) {
-            closestSet.entries().add(point);
-        } else {
-            // Add as a standalone explorable that players can discover
-            // This ensures they appear in the Content Guide and can be unlocked by proximity
-            plugin.getExploration().addStandaloneExplorable(point);
+    /** Puts every point into its exploration set, or next to the sets if it has none. */
+    public void link() {
+        Exploration exploration = plugin.getExploration();
+        for (ExplorationSet set : exploration.getSets()) {
+            set.entries().removeIf(RespawnPoint.class::isInstance);
         }
+        for (Explorable explorable : exploration.getStandaloneExplorables()) {
+            if (explorable instanceof RespawnPoint) exploration.removeStandaloneExplorable(explorable);
+        }
+        points.forEach(this::link);
     }
 
-    /**
-     * Determines if a respawn point should be added to a specific exploration set.
-     * This can be extended with more sophisticated logic later.
-     */
-    private boolean shouldAddToSet(RespawnPoint point, ExplorationSet set) {
-        // Simple distance-based check - if respawn point is within reasonable distance of the set
-        if (set.averageLocation() != null && point.location() != null) {
-            if (set.averageLocation().getWorld() == null
-                    || !set.averageLocation().getWorld().equals(point.location().getWorld())) return false;
-            double distance = set.averageLocation().distance(point.location());
-            return distance <= 100; // Within 100 blocks
+    private void link(RespawnPoint point) {
+        if (!isExplorable(point)) return;
+        ExplorationSet set = findSet(point.getSetId());
+        if (set != null) {
+            set.addExplorable(point);
+            if (set.entries().contains(point)) return;
+            plugin.getLogger().warning("Waypoint " + point.getId() + " is in no exploration set, because " + set.id() + " already has a place with this ID.");
+        } else if (point.getSetId() != null) {
+            plugin.getLogger().warning("Waypoint " + point.getId() + " is in no exploration set, because there is no set " + point.getSetId() + ".");
         }
-        return false;
+        plugin.getExploration().addStandaloneExplorable(point);
     }
 
-    /**
-     * Removes a respawn point from the exploration system
-     */
-    private void removeFromExplorationSystem(RespawnPoint point) {
-        // Remove from any exploration sets
+    private void unlink(RespawnPoint point) {
         for (ExplorationSet set : plugin.getExploration().getSets()) {
-            set.entries().remove(point);
+            if (set.entries().contains(point)) set.removeExplorable(point);
         }
-
-        // Remove from standalone explorables
         plugin.getExploration().removeStandaloneExplorable(point);
+    }
+
+    /** Moves a point to another set. Players keep it if they have found it. */
+    public void assign(RespawnPoint point, ExplorationSet set) {
+        unlink(point);
+        point.setSetId(set.id());
+        link(point);
+        for (QPlayer player : plugin.getDatabaseManager().getPlayers()) {
+            if (player.isDataLoaded()) player.getExplorer().moveToItsSet(point);
+        }
+        save();
+    }
+
+    private static boolean isExplorable(RespawnPoint point) {
+        return point.getUnlockMode() == RespawnPointUnlockMode.NEAR || point.getUnlockMode() == RespawnPointUnlockMode.ACTION;
+    }
+
+    private @Nullable ExplorationSet findSet(@Nullable String id) {
+        for (ExplorationSet set : plugin.getExploration().getSets()) {
+            if (set.id().equalsIgnoreCase(id)) return set;
+        }
+        return null;
+    }
+
+    private @Nullable ExplorationSet findSetNearby(Location location) {
+        ExplorationSet closest = plugin.getExploration().getClosestSet(location);
+        return closest != null && closest.averageLocation().distance(location) <= NEW_POINT_SET_RANGE ? closest : null;
     }
 
     public void save() {
@@ -107,28 +104,20 @@ public class RespawnPointManager implements Listener {
         }
     }
 
+    /** Adds a new point. It joins the exploration set around it. */
     public void addRespawnPoint(RespawnPoint point) {
-        if (point != null) {
-            points.add(point);
-
-            // If this is an explorable respawn point, add it to the exploration system
-            if (point.getUnlockMode() == RespawnPointUnlockMode.NEAR ||
-                    point.getUnlockMode() == RespawnPointUnlockMode.ACTION) {
-                addToExplorationSystem(point);
-            }
+        points.add(point);
+        if (isExplorable(point) && point.getSetId() == null) {
+            ExplorationSet set = findSetNearby(point.location());
+            if (set != null) point.setSetId(set.id());
         }
+        link(point);
     }
 
     public void removeRespawnPoint(RespawnPoint point) {
-        if (point != null) {
-            points.remove(point);
-
-            // Remove from exploration system if it was explorable
-            if (point.getUnlockMode() == RespawnPointUnlockMode.NEAR ||
-                point.getUnlockMode() == RespawnPointUnlockMode.ACTION) {
-                removeFromExplorationSystem(point);
-            }
-        }
+        points.remove(point);
+        unlink(point);
+        plugin.getWaypointDisplays().remove(point);
     }
 
     public RespawnPoint getRespawnPoint(String id) {

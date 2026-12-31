@@ -1,0 +1,1 @@
+{"textures":{"0":"questsxl:item/waypoint/ember","particle":"questsxl:item/waypoint/ember"},"elements":[{"from":[6.625,9,4.605],"to":[9.375,11.75,4.605],"shade":false,"light_emission":15,"faces":{"north":{"uv":[0.5,1,6,12],"texture":"#0"}}},{"from":[6.625,9,11.395],"to":[9.375,11.75,11.395],"shade":false,"light_emission":15,"faces":{"south":{"uv":[7,1,12.5,12],"texture":"#0"}}}]}

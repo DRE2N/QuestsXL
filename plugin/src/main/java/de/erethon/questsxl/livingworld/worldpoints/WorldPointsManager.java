@@ -7,7 +7,6 @@ import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.error.FriendlyError;
 import de.erethon.questsxl.livingworld.ContentGuide;
 import de.erethon.questsxl.livingworld.Explorable;
-import de.erethon.questsxl.livingworld.ExplorationSet;
 import de.erethon.questsxl.livingworld.PlayerExplorer;
 import de.erethon.questsxl.livingworld.explorables.PointOfInterest;
 import de.erethon.questsxl.livingworld.respawn.RespawnPoint;
@@ -206,12 +205,7 @@ public final class WorldPointsManager {
         if (tower.respawnPoint() == null) return;
         RespawnPoint point = plugin.getRespawnPointManager().getRespawnPoint(tower.respawnPoint());
         if (point == null) return;
-        ExplorationSet set = plugin.getExploration().getSetContaining(point);
-        if (set != null) {
-            explorer.completeExplorable(set, point, System.currentTimeMillis());
-        } else {
-            explorer.unlockStandaloneRespawnPoint(point.id());
-        }
+        explorer.unlock(point);
     }
 
     /** Puts everything worth a visit on the map of the player and labels it on the horizon. */

@@ -4,25 +4,16 @@ import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.common.script.QTranslatable;
 import de.erethon.questsxl.common.script.QTranslatableConfig;
 import de.erethon.questsxl.livingworld.Explorable;
-import de.erethon.questsxl.livingworld.ExplorationSet;
 import de.erethon.questsxl.player.QPlayer;
 import de.erethon.questsxl.quest.QQuest;
 import org.bukkit.Location;
-import org.bukkit.Material;
+import org.bukkit.World;
+import org.bukkit.block.Block;
+import org.bukkit.block.BlockFace;
+import org.bukkit.block.data.type.Slab;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
-import org.bukkit.entity.BlockDisplay;
-import org.bukkit.entity.Display;
-import org.bukkit.entity.Player;
-import org.bukkit.util.Transformation;
-import org.joml.AxisAngle4f;
-import org.joml.Vector3f;
-
-import java.util.HashMap;
-import java.util.HashSet;
-import java.util.Map;
-import java.util.Set;
-import java.util.UUID;
+import org.jetbrains.annotations.Nullable;
 
 enum UseMode {
     NEAREST,
@@ -31,22 +22,28 @@ enum UseMode {
 
 public class RespawnPoint implements Explorable {
 
+    /** How far a point is above the feet of whoever created it. */
+    private static final double ABOVE_FEET = 1.5;
+    /** How far a point is above the ground if there are steps below it. */
+    static final float MARKER_HEIGHT = 2.5f;
+    /** How far players arrive from the middle of the stone. Its steps end at 1.7. */
+    private static final double[] ARRIVAL_DISTANCES = {2.5, 3.5};
+    private static final int[] ARRIVAL_TURNS = {0, 90, -90, 180};
+    private static final int[] ARRIVAL_HEIGHTS = {0, 1, -1, 2, -2, 3, -3};
+
     QuestsXL plugin = QuestsXL.get();
 
     String id;
     Location location;
     QTranslatable displayName;
     QTranslatable description;
+    /** In milliseconds, for each player. */
     int cooldown;
-    long lastUsed;
     RespawnPointUnlockMode respawnPointUnlockMode;
     UseMode useMode;
     String useQuest;
-    ExplorationSet set;
-
-    // VFX system - managed centrally now
-    private final Map<UUID, BlockDisplay> playerDisplays = new HashMap<>();
-    private final long vfxStartTime = System.currentTimeMillis();
+    /** The set may not exist yet when the point is loaded, or no longer. */
+    private String setId;
 
     public RespawnPoint(String id) {
         this.id = id;
@@ -56,195 +53,9 @@ public class RespawnPoint implements Explorable {
         this.id = id;
         Location l = location.clone();
         l.setPitch(0);
-        l.setYaw(0);
-        l.add(0, 1.5f, 0);
+        l.setYaw(Math.round(l.getYaw() / 90) * 90); // The steps have four sides
+        l.add(0, ABOVE_FEET, 0);
         this.location = l;
-    }
-
-    /**
-     * Updates visual effects for nearby players - called by centralized VFX system
-     */
-    public void updateVFX() {
-        Location loc = location();
-        if (loc == null || loc.getWorld() == null) return;
-
-        Set<UUID> viewers = new HashSet<>();
-        // Check for players within visual range (32 blocks)
-        for (Player player : loc.getWorld().getPlayers()) {
-            if (player.getLocation().distanceSquared(loc) <= 32 * 32) {
-                QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(player);
-                if (qPlayer != null && qPlayer.isDataLoaded() && isVisibleTo(qPlayer)) {
-                    showDisplayToPlayer(player, qPlayer);
-                    viewers.add(player.getUniqueId());
-                }
-            }
-        }
-        // Whoever walked away, changed worlds or left the server needs no display anymore
-        playerDisplays.entrySet().removeIf(entry -> {
-            if (viewers.contains(entry.getKey())) return false;
-            if (entry.getValue().isValid()) entry.getValue().remove();
-            return true;
-        });
-
-        // Update animations for active displays
-        updateDisplayAnimations();
-
-        // Add fancy particle effects
-        updateParticleEffects();
-    }
-
-    /**
-     * Shows the beacon display to a specific player with fancy effects
-     */
-    private void showDisplayToPlayer(Player player, QPlayer qPlayer) {
-        BlockDisplay display = playerDisplays.get(player.getUniqueId());
-
-        if (display == null || !display.isValid()) {
-            Location displayLoc = location().add(0.0, 1.5, 0.0);
-            display = displayLoc.getWorld().spawn(displayLoc, BlockDisplay.class);
-
-            boolean isUnlocked = isUnlockedFor(qPlayer);
-            if (isUnlocked) {
-                display.setBlock(Material.BEACON.createBlockData());
-            } else {
-                display.setBlock(Material.CRYING_OBSIDIAN.createBlockData());
-            }
-
-            display.setVisibleByDefault(false);
-            display.setBrightness(new Display.Brightness(15, 15));
-            display.setViewRange(32.0f);
-            display.setPersistent(false);
-
-            Transformation initialTransform = new Transformation(
-                    new Vector3f(-0.5f, -0.5f, -0.5f),
-                    new AxisAngle4f(0, 0, 0, 1),
-                    new Vector3f(0.8f, 0.8f, 0.8f),
-                    new AxisAngle4f(0, 0, 0, 1)
-            );
-            display.setTransformation(initialTransform);
-
-            playerDisplays.put(player.getUniqueId(), display);
-        } else {
-            boolean isUnlocked = isUnlockedFor(qPlayer);
-            Material currentMaterial = display.getBlock().getMaterial();
-            Material expectedMaterial = isUnlocked ? Material.BEACON : Material.CRYING_OBSIDIAN;
-
-            if (currentMaterial != expectedMaterial) {
-                display.setBlock(expectedMaterial.createBlockData());
-            }
-        }
-
-        player.showEntity(plugin, display);
-    }
-
-    /**
-     * Completely removes and cleans up all displays
-     */
-    public void cleanupAllDisplays() {
-        for (Map.Entry<UUID, BlockDisplay> entry : playerDisplays.entrySet()) {
-            BlockDisplay display = entry.getValue();
-            if (display != null && display.isValid()) {
-                display.remove();
-            }
-        }
-        playerDisplays.clear();
-    }
-
-    /**
-     * Updates the animations for all active displays with smooth interpolation
-     */
-    private void updateDisplayAnimations() {
-        long currentTime = System.currentTimeMillis();
-        float time = (currentTime - vfxStartTime) / 1000.0f;
-
-        for (Map.Entry<UUID, BlockDisplay> entry : playerDisplays.entrySet()) {
-            BlockDisplay display = entry.getValue();
-            if (display != null && display.isValid()) {
-                float angle = (time * 30.0f) % 360.0f;
-                float bobHeight = (float) Math.sin(time * Math.PI * 2.0 / 4.0) * 0.2f;
-                Location baseLocation = location().add(0.0, 1.5, 0.0);
-
-                Location newLocation = baseLocation.clone().add(0, bobHeight, 0);
-                newLocation.setYaw(angle);
-                display.setTeleportDuration(6);
-                display.teleport(newLocation);
-            }
-        }
-    }
-
-    /**
-     * Creates fancy particle effects around the respawn point
-     */
-    private void updateParticleEffects() {
-        Location loc = location();
-        if (loc == null || loc.getWorld() == null) return;
-
-        long currentTime = System.currentTimeMillis();
-        float time = (currentTime - vfxStartTime) / 1000.0f;
-
-        for (Player player : loc.getWorld().getPlayers()) {
-            if (player.getLocation().distanceSquared(loc) > 32 * 32) continue;
-
-            QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(player);
-            if (qPlayer == null || !isVisibleTo(qPlayer)) continue;
-
-            boolean isUnlocked = isUnlockedFor(qPlayer);
-            Location centerLoc = loc.clone().add(0.0, 1.8, 0.0);
-
-            if (isUnlocked) {
-                createUnlockedParticleEffects(player, centerLoc, time);
-            } else {
-                createLockedParticleEffects(player, centerLoc, time);
-            }
-        }
-    }
-
-    /**
-     * Creates particle effects for unlocked respawn points (green/gold/white theme)
-     */
-    private void createUnlockedParticleEffects(Player player, Location center, float time) {
-        for (int i = 0; i < 2; i++) {
-            double angle = (time * 1.5 + i * Math.PI) % (Math.PI * 2);
-            double radius = 1.2;
-            double x = center.getX() + Math.cos(angle) * radius;
-            double z = center.getZ() + Math.sin(angle) * radius;
-            double y = center.getY() + (time * 0.8 % 2.5) - 1.0 + i * 0.3;
-
-            Location particleLoc = new Location(center.getWorld(), x, y, z);
-
-            player.spawnParticle(org.bukkit.Particle.DUST,
-                    particleLoc, 1, 0, 0, 0, 0,
-                    new org.bukkit.Particle.DustOptions(org.bukkit.Color.YELLOW, 1.0f));
-        }
-
-        if (Math.random() < 0.03) {
-            player.spawnParticle(org.bukkit.Particle.TOTEM_OF_UNDYING,
-                    center, 2, 0.3, 0.3, 0.3, 0.05);
-        }
-    }
-
-    /**
-     * Creates particle effects for locked respawn points (dark/purple theme)
-     */
-    private void createLockedParticleEffects(Player player, Location center, float time) {
-        for (int i = 0; i < 2; i++) {
-            double angle = (time * 1.0 + i * Math.PI * 0.7) % (Math.PI * 2);
-            double radius = 1.0;
-            double x = center.getX() + Math.cos(angle) * radius;
-            double z = center.getZ() + Math.sin(angle) * radius;
-            double y = center.getY() + Math.sin(time * 2 + i * Math.PI) * 0.3;
-
-            Location particleLoc = new Location(center.getWorld(), x, y, z);
-
-            player.spawnParticle(org.bukkit.Particle.DUST,
-                    particleLoc, 1, 0, 0, 0, 0,
-                    new org.bukkit.Particle.DustOptions(org.bukkit.Color.PURPLE, 1.0f));
-        }
-
-        if (Math.random() < 0.02) {
-            player.spawnParticle(org.bukkit.Particle.SOUL,
-                    center, 1, 0.2, 0.2, 0.2, 0.02);
-        }
     }
 
     // Explorable interface implementation
@@ -266,6 +77,12 @@ public class RespawnPoint implements Explorable {
     @Override
     public QTranslatable description() {
         return description;
+    }
+
+    /** A place next to the stone may have the same ID, but players have to find both. */
+    @Override
+    public String key() {
+        return "respawnPoint:" + id;
     }
 
     @Override
@@ -307,23 +124,55 @@ public class RespawnPoint implements Explorable {
         };
     }
 
-    public void setLastUsed() {
-        lastUsed = System.currentTimeMillis();
+    /** Only about the cooldown, see {@link #isUnlockedFor(QPlayer)}. */
+    public boolean canRespawn(QPlayer qPlayer) {
+        return cooldown <= 0 || qPlayer.getExplorer().getLastUse(this) + cooldown <= System.currentTimeMillis();
     }
 
-    public boolean canRespawn(QPlayer qPlayer) {
-        long now = System.currentTimeMillis();
-        if (cooldown != 0 && lastUsed + cooldown > now) {
-            return false;
-        }
-        if (respawnPointUnlockMode == RespawnPointUnlockMode.QUEST && useQuest != null) {
-            QQuest quest = plugin.getQuestManager().getByName(useQuest);
-            if (quest == null) {
-                return false;
+    /**
+     * Remembers that the player goes to this point.
+     *
+     * @return where they arrive
+     */
+    public Location use(QPlayer qPlayer) {
+        qPlayer.getExplorer().rememberUse(this);
+        return arrival();
+    }
+
+    /**
+     * A free place next to the stone, in front of it if possible. Players look away from the stone. Loads the chunk.
+     */
+    public Location arrival() {
+        World world = location.getWorld();
+        double x = location.getBlockX() + 0.5, z = location.getBlockZ() + 0.5;
+        int ground = (int) Math.floor(groundHeight());
+        for (double distance : ARRIVAL_DISTANCES) {
+            for (int turn : ARRIVAL_TURNS) {
+                double angle = Math.toRadians(location.getYaw() + turn);
+                double atX = x - Math.sin(angle) * distance, atZ = z + Math.cos(angle) * distance;
+                for (int height : ARRIVAL_HEIGHTS) {
+                    Block feet = world.getBlockAt((int) Math.floor(atX), ground + height, (int) Math.floor(atZ));
+                    if (isFree(feet) && isFree(feet.getRelative(BlockFace.UP)) && !feet.getRelative(BlockFace.DOWN).isPassable()) {
+                        double floor = feet.getRelative(BlockFace.DOWN).getBoundingBox().getMaxY();
+                        return new Location(world, atX, floor, atZ, location.getYaw() + turn, 0);
+                    }
+                }
             }
-            return qPlayer.hasQuest(quest);
         }
-        return true;
+        return location();
+    }
+
+    private static boolean isFree(Block block) {
+        return block.isPassable() && !block.isLiquid();
+    }
+
+    /** Where the stone stands. The map has steps of slabs at most points, which the stone covers. */
+    double groundHeight() {
+        double feet = location.getY() - ABOVE_FEET;
+        Block below = location.getWorld().getBlockAt(location.getBlockX(), (int) Math.ceil(feet) - 1, location.getBlockZ());
+        boolean steps = below.getBlockData() instanceof Slab middle && middle.getType() == Slab.Type.DOUBLE
+                && below.getRelative(BlockFace.NORTH).getBlockData() instanceof Slab;
+        return steps ? below.getY() : feet;
     }
 
     public String getId() {
@@ -355,8 +204,9 @@ public class RespawnPoint implements Explorable {
         return cooldown;
     }
 
-    public ExplorationSet getSet() {
-        return set;
+    /** The set this point should be in, null if none. */
+    public @Nullable String getSetId() {
+        return setId;
     }
 
     public RespawnPointUnlockMode getUnlockMode() {
@@ -391,8 +241,9 @@ public class RespawnPoint implements Explorable {
         this.cooldown = cooldown;
     }
 
-    public void setSet(ExplorationSet set) {
-        this.set = set;
+    /** Use {@link RespawnPointManager#assign} to move a point that is already in the world. */
+    void setSetId(@Nullable String setId) {
+        this.setId = setId;
     }
 
 
@@ -412,9 +263,7 @@ public class RespawnPoint implements Explorable {
         }
         configuration.set("useMode", useMode.name());
         configuration.set("quest", useQuest);
-        if (set != null) {
-            configuration.set("set", set.id());
-        }
+        configuration.set("set", setId);
         return configuration;
     }
 
@@ -426,9 +275,7 @@ public class RespawnPoint implements Explorable {
         respawnPointUnlockMode = RespawnPointUnlockMode.valueOf(section.getString("unlockMode", "NEAR"));
         useMode = UseMode.valueOf(section.getString("useMode", "NEAREST"));
         useQuest = section.getString("quest", null);
-        String setId = section.getString("set", null);
-        if (setId != null) {
-            set = plugin.getExploration().getSet(setId);
-        }
+        String set = section.getString("set", "").trim();
+        setId = set.isEmpty() ? null : set;
     }
 }

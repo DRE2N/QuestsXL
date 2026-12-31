@@ -199,18 +199,23 @@ public class ContentGuide {
                         newClosest = chest;
                         closestDistance = dist;
                     }
-                } else if (explorable instanceof RespawnPoint respawnPoint) {
-                    double dist = respawnPoint.location().distance(playerLoc);
-                    if (dist < closestDistance && dist <= MAX_DISTANCE_FOR_HINT
-                            && respawnPoint.isVisibleTo(player) && !respawnPoint.isUnlockedFor(player)) {
-                        newClosest = respawnPoint;
-                        closestDistance = dist;
-                    }
                 }
             }
         }
 
-        // Check standalone explorables (including standalone respawn points)
+        // Respawn points can be far away from the middle of their set
+        for (RespawnPoint respawnPoint : plugin.getRespawnPointManager().getRespawnPoints()) {
+            if (!respawnPoint.isInRange(playerLoc, MAX_DISTANCE_FOR_HINT)) {
+                continue;
+            }
+            double dist = respawnPoint.location().distance(playerLoc);
+            if (dist < closestDistance && respawnPoint.isVisibleTo(player) && !respawnPoint.isUnlockedFor(player)) {
+                newClosest = respawnPoint;
+                closestDistance = dist;
+            }
+        }
+
+        // Check standalone explorables
         for (Explorable explorable : plugin.getExploration().getStandaloneExplorables()) {
             if (explorable.location().getWorld() != playerLoc.getWorld()) {
                 continue;
@@ -219,14 +224,7 @@ public class ContentGuide {
                 continue;
             }
 
-            if (explorable instanceof RespawnPoint respawnPoint) {
-                double dist = respawnPoint.location().distance(playerLoc);
-                if (dist < closestDistance && dist <= MAX_DISTANCE_FOR_HINT
-                        && respawnPoint.isVisibleTo(player) && !respawnPoint.isUnlockedFor(player)) {
-                    newClosest = respawnPoint;
-                    closestDistance = dist;
-                }
-            } else {
+            if (!(explorable instanceof RespawnPoint)) {
                 double dist = explorable.location().distance(playerLoc);
                 if (dist < closestDistance && dist <= MAX_DISTANCE_FOR_HINT && !explorer.hasExplored(explorable)) {
                     newClosest = explorable;

@@ -9,6 +9,7 @@ import de.erethon.questsxl.livingworld.respawn.RespawnPointUnlockMode;
 import de.erethon.questsxl.player.QPlayer;
 import de.erethon.questsxl.livingworld.explorables.PointOfInterest;
 import de.erethon.questsxl.livingworld.respawn.RespawnPoint;
+import de.erethon.questsxl.livingworld.respawn.WaypointDisplays;
 import net.kyori.adventure.text.Component;
 import net.kyori.adventure.text.minimessage.MiniMessage;
 import net.kyori.adventure.text.minimessage.tag.resolver.Placeholder;
@@ -29,8 +30,10 @@ import java.util.Set;
 public class PlayerExplorer {
 
     private static final String WORLD_POINTS_KEY = "worldPoints";
-    /** How close players have to get to a respawn point to unlock it, in blocks. */
-    private static final double DISCOVERY_RANGE = 3;
+    private static final String RESPAWN_POINT_USES_KEY = "respawnPointUses";
+    private static final String RESPAWN_POINTS_KEY = "respawnPoints";
+    /** How close players have to get to a respawn point to unlock it, in blocks. It is above the ground, so that is less than 4 blocks from the stone. */
+    private static final double DISCOVERY_RANGE = 4.5;
 
     private final QuestsXL plugin = QuestsXL.get();
     private final Exploration exploration = plugin.getExploration();
@@ -45,14 +48,18 @@ public class PlayerExplorer {
     // Track standalone explorables completion
     private final Set<CompletedExplorable> completedStandaloneExplorables = new HashSet<>();
 
-    /** Ids of everything in the two collections above, asked for on every step and in every guide update. */
-    private final Set<String> completedIds = new HashSet<>();
+    /** {@link Explorable#key() Keys} of everything in the two collections above, asked for on every step and in every guide update. */
+    private final Set<String> completedKeys = new HashSet<>();
 
     private final Set<String> climbedWatchtowers = new HashSet<>();
     /** Places seen from a watchtower but not visited yet. */
     private final Set<String> revealedPlaces = new HashSet<>();
     /** Best time per finished course in milliseconds. */
     private final Map<String, Long> courseTimes = new HashMap<>();
+    /** When the player last used the respawn points that have a cooldown. */
+    private final Map<String, Long> respawnPointUses = new HashMap<>();
+    /** Sets that got a respawn point the player had found before. */
+    private final Set<ExplorationSet> setsWithMoved = new HashSet<>();
 
     public PlayerExplorer(QPlayer qPlayer) {
         this.qPlayer = qPlayer;
@@ -61,6 +68,8 @@ public class PlayerExplorer {
 
     public void start() {
         contentGuide.start();
+        finishMoves();
+        refreshWaypoints();
     }
 
     public void stop() {
@@ -75,12 +84,13 @@ public class PlayerExplorer {
      */
     public boolean completeExplorable(ExplorationSet set, Explorable explorable, long timestamp) {
         Set<CompletedExplorable> explorableSet = completedExplorables.computeIfAbsent(set, k -> new HashSet<>());
-        if (explorableSet.stream().anyMatch(e -> e.explorable().id().equals(explorable.id()))) {
+        if (explorableSet.stream().anyMatch(e -> e.explorable().key().equals(explorable.key()))) {
             return false;
         }
         CompletedExplorable completed = new CompletedExplorable(set, explorable, timestamp);
         explorableSet.add(completed);
-        completedIds.add(explorable.id());
+        completedKeys.add(explorable.key());
+        if (explorable instanceof RespawnPoint respawnPoint) light(respawnPoint);
 
         qPlayer.sendMessage(MiniMessage.miniMessage().deserialize("<gray><strikethrough>                    </strikethrough> <dark_gray>[<#edcc4b>❄<dark_gray>]<#edcc4b> <gray><strikethrough>                    </strikethrough>"));
         qPlayer.sendMessage(Component.text(" "));
@@ -166,8 +176,7 @@ public class PlayerExplorer {
         Component header = mm.deserialize("<gradient:blue:purple> " + completed + "/" + total + " </gradient>");
         qPlayer.sendMessage(header);
         for (Explorable explorable : set.entries()) {
-            // Use ID-based comparison for consistency
-            boolean done = list.stream().anyMatch(e -> e.explorable().id().equals(explorable.id()));
+            boolean done = list.stream().anyMatch(e -> e.explorable().key().equals(explorable.key()));
             if (done) {
                 qPlayer.sendMessage(mm.deserialize("<dark_gray> - <explorable>", Placeholder.component("explorable", explorable.displayName().get())));
             }
@@ -187,7 +196,7 @@ public class PlayerExplorer {
     public boolean forget(ExplorationSet set, Explorable explorable) {
         Set<CompletedExplorable> completed = completedExplorables.get(set);
         boolean removed = completed != null && completed.removeIf(e -> e.explorable().equals(explorable));
-        if (removed) refreshCompletedIds();
+        if (removed) refreshCompletedKeys();
         return removed;
     }
 
@@ -199,21 +208,32 @@ public class PlayerExplorer {
         }
         int removed = completed.size();
         completed.clear();
-        refreshCompletedIds();
+        refreshCompletedKeys();
         return removed;
     }
 
     /** @return whether the player had discovered it outside of any set */
-    public boolean forgetStandalone(String explorableId) {
-        boolean removed = completedStandaloneExplorables.removeIf(e -> e.explorable().id().equals(explorableId));
-        if (removed) refreshCompletedIds();
+    public boolean forgetStandalone(Explorable explorable) {
+        boolean removed = completedStandaloneExplorables.removeIf(e -> e.explorable().key().equals(explorable.key()));
+        if (removed) refreshCompletedKeys();
         return removed;
     }
 
-    private void refreshCompletedIds() {
-        completedIds.clear();
-        completedExplorables.values().forEach(set -> set.forEach(e -> completedIds.add(e.explorable().id())));
-        completedStandaloneExplorables.forEach(e -> completedIds.add(e.explorable().id()));
+    private void refreshCompletedKeys() {
+        completedKeys.clear();
+        completedExplorables.values().forEach(set -> set.forEach(e -> completedKeys.add(e.explorable().key())));
+        completedStandaloneExplorables.forEach(e -> completedKeys.add(e.explorable().key()));
+        refreshWaypoints();
+    }
+
+    private void refreshWaypoints() {
+        WaypointDisplays displays = plugin.getWaypointDisplays();
+        if (displays != null) displays.refresh(qPlayer.getPlayer());
+    }
+
+    private void light(RespawnPoint point) {
+        WaypointDisplays displays = plugin.getWaypointDisplays();
+        if (displays != null) displays.light(qPlayer.getPlayer(), point);
     }
 
     public boolean hasCompletedSet(ExplorationSet set) {
@@ -221,7 +241,7 @@ public class PlayerExplorer {
     }
 
     public boolean hasExplored(Explorable explorable) {
-        return completedIds.contains(explorable.id());
+        return completedKeys.contains(explorable.key());
     }
 
     public Set<Explorable> getExploredInSet(ExplorationSet set) {
@@ -258,6 +278,7 @@ public class PlayerExplorer {
      * It runs on every block a player walks, so the distance comes before anything else. Main thread only.
      */
     public void checkProximityDiscoveries() {
+        if (!qPlayer.isDataLoaded()) return;
         Location playerLocation = qPlayer.getPlayer().getLocation();
         // Discovering something can run actions, so collect first
         List<RespawnPoint> respawnPoints = new ArrayList<>();
@@ -280,14 +301,7 @@ public class PlayerExplorer {
             if (hasExplored(respawnPoint)) {
                 continue; // Listed twice
             }
-            ExplorationSet set = exploration.getSetContaining(respawnPoint);
-            // Respawn points outside of any set are explored directly
-            boolean discovered = set != null
-                    ? completeExplorable(set, respawnPoint, System.currentTimeMillis())
-                    : completeStandaloneExplorable(respawnPoint, System.currentTimeMillis());
-            if (discovered) {
-                qPlayer.getPlayer().playSound(respawnPoint.location(), org.bukkit.Sound.ENTITY_PLAYER_LEVELUP, 0.66f, 1.5f);
-            }
+            unlock(respawnPoint);
         }
         for (PointOfInterest poi : pointsOfInterest) {
             if (!hasExplored(poi)) {
@@ -304,78 +318,81 @@ public class PlayerExplorer {
     }
 
     /**
-     * Finds the exploration set that contains the given explorable.
+     * Unlocks a respawn point, as part of its exploration set if it has one.
+     * @return false if the player had it before
      */
-    private ExplorationSet findSetForExplorable(Explorable explorable) {
-        for (ExplorationSet set : plugin.getExploration().getSets()) {
-            if (set.entries().contains(explorable)) {
-                return set;
+    public boolean unlock(RespawnPoint respawnPoint) {
+        ExplorationSet set = exploration.getSetContaining(respawnPoint);
+        long now = System.currentTimeMillis();
+        return set != null ? completeExplorable(set, respawnPoint, now) : completeStandaloneExplorable(respawnPoint, now);
+    }
+
+    /** Call it when a respawn point has got another set. */
+    public void moveToItsSet(RespawnPoint point) {
+        Long found = null;
+        for (Set<CompletedExplorable> completed : completedExplorables.values()) {
+            for (CompletedExplorable entry : completed) {
+                if (entry.explorable() == point) found = entry.timestamp();
             }
+            completed.removeIf(entry -> entry.explorable() == point);
         }
-        return null;
+        for (CompletedExplorable entry : completedStandaloneExplorables) {
+            if (entry.explorable() == point) found = entry.timestamp();
+        }
+        completedStandaloneExplorables.removeIf(entry -> entry.explorable() == point);
+        if (found == null) return;
+        refreshCompletedKeys();
+        loadRespawnPoint(point, null, found);
+        refreshWaypoints();
+        finishMoves();
     }
 
     /**
-     * Unlocks a standalone respawn point (not part of any exploration set).
-     * @param respawnPointId The ID of the respawn point to unlock
-     * @return true if the respawn point was unlocked, false if it was already unlocked
+     * Adds a respawn point the player has found before. The set it belongs to may have changed since.
+     * @param savedSet the set it was saved in, null if none
      */
-    public boolean unlockStandaloneRespawnPoint(String respawnPointId) {
-        RespawnPoint respawnPoint = plugin.getRespawnPointManager().getRespawnPoint(respawnPointId);
-        if (respawnPoint == null) {
-            return false;
+    private void loadRespawnPoint(String id, @Nullable ExplorationSet savedSet, long timestamp) {
+        RespawnPoint point = plugin.getRespawnPointManager().getRespawnPoint(id);
+        if (point != null) loadRespawnPoint(point, savedSet, timestamp);
+    }
+
+    private void loadRespawnPoint(RespawnPoint point, @Nullable ExplorationSet savedSet, long timestamp) {
+        if (hasExplored(point)) return;
+        ExplorationSet set = exploration.getSetContaining(point);
+        if (set == null) {
+            addStandalone(point, timestamp);
+            return;
         }
+        loadExplorable(set, point, timestamp);
+        if (set != savedSet) setsWithMoved.add(set);
+    }
 
-        // Check if it's already unlocked
-        if (hasStandaloneExplorable(respawnPoint)) {
-            return false;
-        }
-
-        // Add to the completedStandaloneExplorables collection
-        addStandalone(respawnPoint, System.currentTimeMillis());
-
-        qPlayer.sendMessage(Component.translatable("qxl.explorable.respawn.unlocked",
-            respawnPoint.getDisplayName().get()));
-
-        // Save to database to ensure persistence across server restarts
+    /** A set can be complete now without a new discovery. */
+    private void finishMoves() {
+        if (setsWithMoved.isEmpty()) return;
+        List<ExplorationSet> sets = List.copyOf(setsWithMoved);
+        setsWithMoved.clear();
+        sets.forEach(set -> set.checkCompletion(qPlayer));
         qPlayer.saveToDatabase();
+    }
 
-        return true;
+    /** When the player used a respawn point the last time, 0 if never. Only known for those with a cooldown. */
+    public long getLastUse(RespawnPoint point) {
+        return respawnPointUses.getOrDefault(point.id(), 0L);
+    }
+
+    public void rememberUse(RespawnPoint point) {
+        lastRespawnPointId = point.id();
+        if (point.getCooldown() > 0) respawnPointUses.put(point.id(), System.currentTimeMillis());
     }
 
     /**
-     * Locks a standalone respawn point (removes it from unlocked list).
-     * @param respawnPointId The ID of the respawn point to lock
-     * @return true if the respawn point was locked, false if it wasn't unlocked
-     */
-    public boolean lockStandaloneRespawnPoint(String respawnPointId) {
-        boolean wasUnlocked = forgetStandalone(respawnPointId);
-
-        // Save to database if something was actually removed
-        if (wasUnlocked) {
-            qPlayer.saveToDatabase();
-        }
-
-        return wasUnlocked;
-    }
-
-    /**
-     * Checks if a standalone respawn point is unlocked.
-     * @param respawnPointId The ID of the respawn point to check
-     * @return true if the respawn point is unlocked, false otherwise
-     */
-    public boolean isStandaloneRespawnPointUnlocked(String respawnPointId) {
-        return completedStandaloneExplorables.stream()
-            .anyMatch(completed -> completed.explorable().id().equals(respawnPointId));
-    }
-
-    /**
-     * Checks if a respawn point is unlocked (works for both exploration-based and standalone).
+     * Checks if a respawn point is unlocked, no matter how players unlock it.
      * @param respawnPoint The respawn point to check
      * @return true if the respawn point is unlocked, false otherwise
      */
     public boolean isRespawnPointUnlocked(RespawnPoint respawnPoint) {
-        return hasExplored(respawnPoint);
+        return respawnPoint.isUnlockedFor(qPlayer);
     }
 
     /**
@@ -450,12 +467,13 @@ public class PlayerExplorer {
     public JsonObject toJson() {
         JsonObject json = new JsonObject();
 
+        // Respawn points have their own section, because their ID can be the one of another place
+        JsonObject respawnPoints = new JsonObject();
+
         // Save completed explorables
         completedExplorables.forEach((set, list) -> {
             JsonObject setJson = new JsonObject();
-            list.forEach(e -> {
-                setJson.add(e.explorable().id(), e.toJson());
-            });
+            list.forEach(e -> (e.explorable() instanceof RespawnPoint ? respawnPoints : setJson).add(e.explorable().id(), e.toJson()));
             json.add(set.id(), setJson);
         });
 
@@ -463,10 +481,12 @@ public class PlayerExplorer {
         if (!completedStandaloneExplorables.isEmpty()) {
             JsonObject standaloneExplorableJson = new JsonObject();
             for (CompletedExplorable completed : completedStandaloneExplorables) {
-                standaloneExplorableJson.add(completed.explorable().id(), completed.toJson());
+                (completed.explorable() instanceof RespawnPoint ? respawnPoints : standaloneExplorableJson)
+                        .add(completed.explorable().id(), completed.toJson());
             }
             json.add("standaloneExplorables", standaloneExplorableJson);
         }
+        json.add(RESPAWN_POINTS_KEY, respawnPoints);
 
         // Save last and nearest respawn point IDs
         if (lastRespawnPointId != null) {
@@ -474,6 +494,12 @@ public class PlayerExplorer {
         }
         if (nearestRespawnPointId != null) {
             json.addProperty("nearestRespawnPoint", nearestRespawnPointId);
+        }
+
+        if (!respawnPointUses.isEmpty()) {
+            JsonObject uses = new JsonObject();
+            respawnPointUses.forEach(uses::addProperty);
+            json.add(RESPAWN_POINT_USES_KEY, uses);
         }
 
         JsonObject worldPoints = new JsonObject();
@@ -505,6 +531,8 @@ public class PlayerExplorer {
 
     public static PlayerExplorer fromJson(QPlayer qPlayer, JsonObject json) {
         PlayerExplorer explorer = new PlayerExplorer(qPlayer);
+        // Before they had their own section, respawn points were saved like any other place
+        boolean oldFormat = !json.has(RESPAWN_POINTS_KEY);
 
         // Load completed explorables
         json.entrySet().forEach(e -> {
@@ -512,25 +540,19 @@ public class PlayerExplorer {
 
             // Skip special keys
             if (key.equals("standaloneExplorables") || key.equals("standaloneRespawnPoints") ||
-                key.equals("lastRespawnPoint") || key.equals("nearestRespawnPoint") || key.equals(WORLD_POINTS_KEY)) {
+                key.equals("lastRespawnPoint") || key.equals("nearestRespawnPoint") || key.equals(WORLD_POINTS_KEY) || key.equals(RESPAWN_POINT_USES_KEY) || key.equals(RESPAWN_POINTS_KEY)) {
                 return;
             }
 
             ExplorationSet set = explorer.exploration.getSet(key);
-            if (set == null) {
-                return;
-            }
             JsonObject setJson = e.getValue().getAsJsonObject();
             setJson.entrySet().forEach(entry -> {
-                Explorable explorable = set.getExplorable(entry.getKey());
-                if (explorable == null) {
-                    return;
+                long timestamp = entry.getValue().getAsJsonObject().get("timestamp").getAsLong();
+                Explorable explorable = set == null ? null : set.getExplorable(entry.getKey());
+                if (explorable != null && !(explorable instanceof RespawnPoint)) {
+                    explorer.loadExplorable(set, explorable, timestamp);
                 }
-
-                JsonObject completedJson = entry.getValue().getAsJsonObject();
-                long timestamp = completedJson.get("timestamp").getAsLong();
-
-                explorer.loadExplorable(set, explorable, timestamp);
+                if (oldFormat) explorer.loadRespawnPoint(entry.getKey(), set, timestamp);
             });
         });
 
@@ -546,23 +568,20 @@ public class PlayerExplorer {
         if (standaloneExplorableJson != null) {
             standaloneExplorableJson.entrySet().forEach(entry -> {
                 String explorableId = entry.getKey();
-                JsonObject completedJson = entry.getValue().getAsJsonObject();
-                long timestamp = completedJson.get("timestamp").getAsLong();
-
-                // First try to find it as a standalone explorable
-                Explorable explorable = explorer.plugin.getExploration().getStandaloneExplorable(explorableId);
-
-                // If not found as standalone explorable, try to find it as a respawn point
-                if (explorable == null) {
-                    RespawnPoint respawnPoint = explorer.plugin.getRespawnPointManager().getRespawnPoint(explorableId);
-                    if (respawnPoint != null) {
-                        explorable = respawnPoint;
-                    }
-                }
-
-                if (explorable != null) {
+                long timestamp = entry.getValue().getAsJsonObject().get("timestamp").getAsLong();
+                Explorable explorable = explorer.exploration.getStandaloneExplorable(explorableId);
+                if (explorable != null && !(explorable instanceof RespawnPoint)) {
                     explorer.addStandalone(explorable, timestamp);
                 }
+                if (oldFormat) explorer.loadRespawnPoint(explorableId, null, timestamp);
+            });
+        }
+
+        if (!oldFormat) {
+            json.getAsJsonObject(RESPAWN_POINTS_KEY).entrySet().forEach(entry -> {
+                JsonObject completedJson = entry.getValue().getAsJsonObject();
+                ExplorationSet set = completedJson.has("set") ? explorer.exploration.getSet(completedJson.get("set").getAsString()) : null;
+                explorer.loadRespawnPoint(entry.getKey(), set, completedJson.get("timestamp").getAsLong());
             });
         }
 
@@ -573,6 +592,10 @@ public class PlayerExplorer {
         if (json.has("nearestRespawnPoint")) {
             explorer.nearestRespawnPointId = json.get("nearestRespawnPoint").getAsString();
         }
+        if (json.has(RESPAWN_POINT_USES_KEY)) {
+            json.getAsJsonObject(RESPAWN_POINT_USES_KEY).entrySet()
+                    .forEach(entry -> explorer.respawnPointUses.put(entry.getKey(), entry.getValue().getAsLong()));
+        }
         explorer.loadWorldPoints(json);
 
         return explorer;
@@ -582,12 +605,12 @@ public class PlayerExplorer {
         Set<CompletedExplorable> explorableSet = completedExplorables.computeIfAbsent(set, k -> new HashSet<>());
         CompletedExplorable completed = new CompletedExplorable(set, explorable, timestamp);
         explorableSet.add(completed);
-        completedIds.add(explorable.id());
+        completedKeys.add(explorable.key());
     }
 
     private void addStandalone(Explorable explorable, long timestamp) {
         completedStandaloneExplorables.add(new CompletedExplorable(null, explorable, timestamp));
-        completedIds.add(explorable.id());
+        completedKeys.add(explorable.key());
     }
 
     /**
@@ -604,6 +627,7 @@ public class PlayerExplorer {
 
         // Add to standalone collection
         addStandalone(explorable, timestamp);
+        if (explorable instanceof RespawnPoint respawnPoint) light(respawnPoint);
 
         // Send unlock message
         qPlayer.sendMessage(MiniMessage.miniMessage().deserialize("<dark_purple><strikethrough>          </strikethrough> <dark_gray>[<#edcc4b>❄<dark_gray>]<#edcc4b> <dark_purple><strikethrough>          </strikethrough>"));
@@ -633,10 +657,10 @@ public class PlayerExplorer {
      */
     public boolean hasStandaloneExplorable(Explorable explorable) {
         return completedStandaloneExplorables.stream()
-            .anyMatch(e -> e.explorable().id().equals(explorable.id()));
+            .anyMatch(e -> e.explorable().key().equals(explorable.key()));
     }
 
-    /** Only for reading, see {@link #forgetStandalone(String)}. */
+    /** Only for reading, see {@link #forgetStandalone(Explorable)}. */
     public Set<CompletedExplorable> getCompletedStandaloneExplorables() {
         return Collections.unmodifiableSet(completedStandaloneExplorables);
     }

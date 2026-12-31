@@ -11,6 +11,11 @@ public interface Explorable {
     // The ID of the explorable. Should be unique within the set.
     String id();
 
+    /** What the progress of players goes by. Two places are the same if they have the same key. */
+    default String key() {
+        return id();
+    }
+
     // The name of the explorable
     QTranslatable displayName();
 

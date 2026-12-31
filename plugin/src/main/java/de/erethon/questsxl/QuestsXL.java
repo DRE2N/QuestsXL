@@ -50,6 +50,7 @@ import de.erethon.questsxl.scenery.SceneryLibrary;
 import de.erethon.questsxl.livingworld.region.QRegionManager;
 import de.erethon.questsxl.livingworld.region.RegionInstanceService;
 import de.erethon.questsxl.livingworld.respawn.RespawnPointManager;
+import de.erethon.questsxl.livingworld.respawn.WaypointDisplays;
 import de.erethon.questsxl.livingworld.worldpoints.WorldPointsManager;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -106,6 +107,7 @@ public final class QuestsXL extends EPlugin {
     private MacroRegistry macroRegistry;
     private QDatabaseManager databaseManager;
     private RespawnPointManager respawnPointManager;
+    private WaypointDisplays waypointDisplays;
     private QuestManager questManager;
     private QEventManager eventManager;
     private QRegionManager regionManager;
@@ -423,7 +425,7 @@ public final class QuestsXL extends EPlugin {
         periodicQuestManager = new PeriodicQuestManager(this, PERIODIC_QUESTS);
         QuestsXL.log("Periodic quest manager initialized");
 
-        exploration.initializeVFX(); // Initialize exploration VFX after exploration manager is loaded
+        waypointDisplays = new WaypointDisplays(this);
 
         generateDocs();
         activeContentSnapshot = snapshot;
@@ -465,6 +467,10 @@ public final class QuestsXL extends EPlugin {
         }
         if (animationManager != null) {
             animationManager.shutdown();
+        }
+        if (waypointDisplays != null) {
+            waypointDisplays.shutdown();
+            waypointDisplays = null;
         }
         // Shutdown instance manager
         if (instanceManager != null) {
@@ -573,6 +579,11 @@ public final class QuestsXL extends EPlugin {
 
     public RespawnPointManager getRespawnPointManager() {
         return respawnPointManager;
+    }
+
+    /** Null until the content is loaded. */
+    public WaypointDisplays getWaypointDisplays() {
+        return waypointDisplays;
     }
 
     public BlockCollectionManager getBlockCollectionManager() {

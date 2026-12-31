@@ -12,6 +12,7 @@ import de.erethon.questsxl.common.Scorable;
 import de.erethon.questsxl.dialogue.ActiveDialogue;
 import de.erethon.questsxl.global.GlobalObjectives;
 import de.erethon.questsxl.livingworld.PlayerExplorer;
+import de.erethon.questsxl.livingworld.respawn.WaypointDisplays;
 import de.erethon.questsxl.livingworld.QEvent;
 import de.erethon.questsxl.common.data.SavedPlayerData;
 import de.erethon.questsxl.component.objective.ActiveObjective;
@@ -322,6 +323,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
         if (closed || hasQuest(quest) || !quest.getStages().getFirst().canStart(this)) return;
         ActiveQuest active = new ActiveQuest(this, quest);
         activeQuests.put(active, System.currentTimeMillis());
+        refreshQuestWaypoints();
         active.start();
     }
 
@@ -349,6 +351,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     private boolean endQuest(ActiveQuest quest, Long completedAt) {
         Long startedAt = activeQuests.remove(quest);
         if (startedAt == null) return false;
+        refreshQuestWaypoints();
         if (trackedQuest == quest) setTrackedQuest(null, 99);
         for (ActiveObjective objective : new ArrayList<>(currentObjectives)) {
             if (objective.getCompletable() == quest.getQuest()) {
@@ -360,6 +363,11 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
         plugin.getDatabaseManager().endQuest(characterId, quest.getQuest(), completedAt);
         quest.report(completedAt == null ? QQuestProgressEvent.Step.DROPPED : QQuestProgressEvent.Step.COMPLETED, startedAt);
         return true;
+    }
+
+    private void refreshQuestWaypoints() {
+        WaypointDisplays displays = plugin.getWaypointDisplays();
+        if (displays != null) displays.refreshQuestPoints(player);
     }
 
     public @NotNull Map<ActiveQuest, Long> getActiveQuests() {

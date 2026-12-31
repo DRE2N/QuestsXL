@@ -270,13 +270,10 @@ public class PlayerListener extends AbstractListener {
         RespawnPoint bestRespawnPoint = plugin.getRespawnPointManager().getBestRespawnPoint(qPlayer, deathLocation);
 
         if (bestRespawnPoint != null) {
-            event.setRespawnLocation(bestRespawnPoint.getLocation());
-
-            qPlayer.getExplorer().setLastRespawnPoint(bestRespawnPoint.getId());
-            bestRespawnPoint.setLastUsed();
+            event.setRespawnLocation(bestRespawnPoint.use(qPlayer));
 
             qPlayer.sendMessage(Component.translatable("qxl.respawn.location",
-                bestRespawnPoint.getDisplayName().get()));
+                bestRespawnPoint.displayName().get()));
         }
     }
 }

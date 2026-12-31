@@ -6,6 +6,7 @@ import de.erethon.questsxl.common.script.QLineConfig;
 import de.erethon.questsxl.common.script.QTranslatable;
 import de.erethon.questsxl.common.script.QTranslatableConfig;
 import de.erethon.questsxl.error.FriendlyError;
+import de.erethon.questsxl.livingworld.respawn.RespawnPoint;
 import de.erethon.questsxl.player.QPlayer;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -146,20 +147,21 @@ public final class ExplorationSet {
     }
 
     /**
-     * Gets an explorable by its ID from this set
+     * Gets an explorable by its ID from this set. If a waypoint shares the ID with another place, it is the other place.
      */
     public Explorable getExplorable(String id) {
+        Explorable waypoint = null;
         for (Explorable explorable : entries) {
-            if (explorable.id().equals(id)) {
-                return explorable;
-            }
+            if (!explorable.id().equals(id)) continue;
+            if (!(explorable instanceof RespawnPoint)) return explorable;
+            waypoint = explorable;
         }
-        return null;
+        return waypoint;
     }
 
     public void addExplorable(Explorable explorable) {
         if (explorable == null) return;
-        if (entries.stream().anyMatch(existing -> existing.id().equalsIgnoreCase(explorable.id()))) return;
+        if (entries.stream().anyMatch(existing -> existing.key().equalsIgnoreCase(explorable.key()))) return;
         entries.add(explorable);
         recalculateAverageLocation();
     }
@@ -205,14 +207,17 @@ public final class ExplorationSet {
         List<Explorable> required = entries.stream().filter(Explorable::countsForProgress).toList();
         if (required.isEmpty()) return false;
         return required.stream().allMatch(e -> completedExplorables.stream()
-                .anyMatch(c -> c.explorable().id().equals(e.id())));
+                .anyMatch(c -> c.explorable().key().equals(e.key())));
     }
 
     /**
      * Returns the average location of all entries in this set.
      * Used for speeding up the process of finding the nearest Explorable to a player.
+     * Waypoints often are at the edge of an area or outside, so they only count if there is nothing else.
      */
     public void recalculateAverageLocation() {
+        List<Explorable> places = entries.stream().filter(entry -> !(entry instanceof RespawnPoint)).toList();
+        List<Explorable> entries = places.isEmpty() ? this.entries : places;
         if (entries.isEmpty()) {
             averageLocation = null;
             return;

@@ -250,17 +250,7 @@ public class AdminCommand extends ECommand {
                 return;
             }
 
-            // Handle unlocking based on whether it's part of an exploration set or standalone
-            ExplorationSet set = plugin.getExploration().getSetContaining(respawnPoint);
-            boolean success;
-
-            if (set != null) {
-                // Part of an exploration set - unlock through the exploration system
-                success = qPlayer.getExplorer().completeExplorable(set, respawnPoint, System.currentTimeMillis());
-            } else {
-                // Standalone explorable - unlock directly
-                success = qPlayer.getExplorer().completeStandaloneExplorable(respawnPoint, System.currentTimeMillis());
-            }
+            boolean success = qPlayer.getExplorer().unlock(respawnPoint);
 
             if (success) {
                 // Save to database immediately to ensure persistence
@@ -304,7 +294,7 @@ public class AdminCommand extends ECommand {
                 success = qPlayer.getExplorer().forget(set, respawnPoint);
             } else {
                 // Standalone explorable - remove directly
-                success = qPlayer.getExplorer().forgetStandalone(respawnPoint.id());
+                success = qPlayer.getExplorer().forgetStandalone(respawnPoint);
             }
 
             if (success) {
