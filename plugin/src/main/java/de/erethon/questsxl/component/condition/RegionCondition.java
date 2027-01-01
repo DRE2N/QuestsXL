@@ -6,9 +6,14 @@ import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.script.QVariable;
 import de.erethon.questsxl.common.Quester;
+import de.erethon.questsxl.content.ComponentNode;
+import de.erethon.questsxl.content.ComponentValidationContributor;
+import de.erethon.questsxl.content.ComponentValidators;
+import de.erethon.questsxl.content.ContentValidator;
 import de.erethon.questsxl.player.QPlayer;
 import de.erethon.questsxl.livingworld.region.QRegion;
 
+import java.util.List;
 import java.util.Map;
 
 @QLoadableDoc(
@@ -20,7 +25,7 @@ import java.util.Map;
                 "  region: region_id",
         }
 )
-public class RegionCondition extends QBaseCondition {
+public class RegionCondition extends QBaseCondition implements ComponentValidationContributor {
 
     @QParamDoc(name = "region", description = "The ID of the region.", required = true)
     String regionId;
@@ -43,6 +48,11 @@ public class RegionCondition extends QBaseCondition {
     public void load(QConfig cfg) {
         super.load(cfg);
         regionId = cfg.getString("region");
+    }
+
+    @Override
+    public List<ContentValidator<ComponentNode>> contentValidators() {
+        return List.of(ComponentValidators.regionReference("region"));
     }
 
 }

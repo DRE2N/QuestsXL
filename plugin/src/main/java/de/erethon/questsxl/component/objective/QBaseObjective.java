@@ -94,9 +94,9 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
                         }
                         runtimeState(holder).variables.putAll(ExecutionContext.snapshotVariables());
                     } catch (Exception e) {
-                        FriendlyError error = new FriendlyError("Condition check failed", "Condition check failed for " + qPlayer.getName(), e.getMessage(), "Condition: " + condition.getClass().getName());
+                        FriendlyError error = new FriendlyError("Condition check failed", "Condition check failed for " + qPlayer.getName(), e, "Condition: " + condition.getClass().getName());
                         error.addPlayer(qPlayer);
-                        error.addStacktrace(e.getStackTrace());
+                        plugin.addRuntimeError(error);
                         return false;
                     }
                 } else if (holder instanceof QEvent event) {
@@ -423,6 +423,28 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
         return false;
     }
 
+    /** Whether a kind of objective decides about NPCs itself. Most do not, also those of other plugins. */
+    private static final ClassValue<Boolean> CHOOSES_NPCS = new ClassValue<>() {
+        @Override
+        protected Boolean computeValue(Class<?> type) {
+            try {
+                for (Class<?> current = type; current != null && current != QBaseObjective.class; current = current.getSuperclass()) {
+                    for (java.lang.reflect.Method method : current.getDeclaredMethods()) {
+                        if (method.getName().equals("wantsClickOn") || method.getName().equals("highlights")) return true;
+                    }
+                }
+                return false;
+            } catch (LinkageError unreadable) {
+                return true; // Then it is asked for every NPC, as before
+            }
+        }
+    };
+
+    @Override
+    public boolean canHighlight() {
+        return !highlightedMobs.isEmpty() || CHOOSES_NPCS.get(getClass());
+    }
+
     /** The other NPCs help to meet the conditions, so they are of no interest after that. */
     @Override
     public boolean highlights(org.bukkit.entity.Entity entity, boolean ready) {
@@ -542,15 +564,6 @@ public abstract class QBaseObjective<T extends Event> implements QObjective<T> {
         if (cfg.contains("conditions")) {
             conditions.addAll(cfg.getConditions(this, "conditions"));
             QuestsXL.get().getLogger().fine("Loaded conditions for " + this.getClass().getSimpleName() + ": " + conditions.size());
-        }
-        if (cfg.contains("scopeSuccess")) {
-            completeScope = ActionScope.valueOf(cfg.getString("scopeSuccess").toUpperCase());
-        } else {
-            if (findTopParent() instanceof QEvent) {
-                completeScope = ActionScope.EVENT;
-            } else {
-                completeScope = ActionScope.PLAYER;
-            }
         }
         if (cfg.contains("scopeProgress")) {
             progressScope = ActionScope.valueOf(cfg.getString("scopeProgress").toUpperCase());

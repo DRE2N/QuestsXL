@@ -34,6 +34,7 @@ import { HecateLooksWorkspace } from './hecate/HecateLooksWorkspace';
 import { HecateMasteriesWorkspace } from './hecate/HecateMasteriesWorkspace';
 import { HecateTraitlineWorkspace } from './hecate/HecateTraitlineWorkspace';
 import { HecateTrialsWorkspace } from './hecate/HecateTrialsWorkspace';
+import { EventChainsWorkspace } from './events/EventChainsWorkspace';
 import { ParticipationWorkspace } from './events/ParticipationWorkspace';
 import { PatternsWorkspace } from './patterns/PatternsWorkspace';
 import { EditorFrame } from './editor/EditorFrame';
@@ -77,6 +78,7 @@ export const WORKSPACES: Record<string, ComponentType<WorkspaceProps>> = {
   ariadnePowers: PowersWorkspace,
   ariadneTrials: SoloTrialsWorkspace,
   dialogues: DialogueWorkspace,
+  eventChains: EventChainsWorkspace,
   explorables: ExplorablesWorkspace,
   factionsBuildings: FactionsBuildingWorkspace,
   factionsCampaign: FactionsCampaignWorkspace,
@@ -109,6 +111,8 @@ export const WORKSPACES: Record<string, ComponentType<WorkspaceProps>> = {
   hephaestusJobs: HephaestusWorkspace,
   hephaestusShops: HephaestusWorkspace,
   hephaestusRefining: HephaestusWorkspace,
+  hephaestusRepair: HephaestusWorkspace,
+  hephaestusMaterials: HephaestusWorkspace,
   hephaestusSilkDrops: HephaestusWorkspace,
   hephaestusUpgrades: HephaestusWorkspace,
   hephaestusVanillaRecipes: HephaestusWorkspace,

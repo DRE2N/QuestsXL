@@ -15,8 +15,8 @@ class InsightsTest {
     @Test
     void limitsTheFilter() {
         assertEquals(new Insights.Filter(7, null, null, false, ""), Insights.Filter.read(Map.of()));
-        assertEquals(new Insights.Filter(14, 3, "PVP", true, "Fireball"),
-                Insights.Filter.read(Map.of("days", "99", "version", "3", "context", "PVP", "marked", "1", "name", "Fireball")));
+        assertEquals(new Insights.Filter(90, 3, "PVP", true, "Fireball"),
+                Insights.Filter.read(Map.of("days", "999", "version", "3", "context", "PVP", "marked", "1", "name", "Fireball")));
         assertEquals(new Insights.Filter(7, null, null, false, ""), Insights.Filter.read(Map.of("days", "x", "version", "'", "context", "MOON", "marked", "2")));
         assertEquals(100, Insights.Filter.read(Map.of("name", "a".repeat(500))).name().length());
     }

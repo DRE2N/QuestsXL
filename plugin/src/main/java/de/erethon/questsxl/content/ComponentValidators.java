@@ -49,6 +49,18 @@ public final class ComponentValidators {
         };
     }
 
+    /** Silent while the region file is not part of what is compiled: then no region is known. */
+    public static ContentValidator<ComponentNode> regionReference(String parameter) {
+        return (node, context, diagnostics) -> {
+            if (!context.symbols().symbols().containsKey(ContentKind.REGION)) return;
+            for (String target : node.parameterValues(parameter)) {
+                if (target.contains("%") || context.symbols().contains(ContentKind.REGION, target)) continue;
+                diagnostics.accept(referenceDiagnostic(node, parameter, "QXL-UNKNOWN-REGION",
+                        "Region " + target + " does not exist.", target));
+            }
+        };
+    }
+
     public static ContentValidator<ComponentNode> enumList(String parameter, Class<? extends Enum<?>> enumType,
                                                             String displayName) {
         return (node, context, diagnostics) -> {

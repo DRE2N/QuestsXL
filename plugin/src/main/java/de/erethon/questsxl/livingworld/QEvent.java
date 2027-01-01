@@ -692,6 +692,11 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
         return Set.copyOf(eventParticipation.keySet());
     }
 
+    /** @return the participation of {@link #getContributors} */
+    Map<UUID, Integer> getContributions() {
+        return Map.copyOf(eventParticipation);
+    }
+
     public Map<QPlayer, Integer> getParticipants() {
         Map<QPlayer, Integer> onlineParticipants = new LinkedHashMap<>();
         eventParticipation.forEach((characterId, score) -> {
@@ -699,6 +704,11 @@ public class QEvent implements Completable, ObjectiveHolder, Scorable, QComponen
             if (player != null) onlineParticipants.put(player, score);
         });
         return onlineParticipants;
+    }
+
+    /** Whether its saved state is known. */
+    boolean isReady() {
+        return ready;
     }
 
     public long getTimeLastCompleted() {

@@ -11,11 +11,24 @@ import java.util.UUID;
 public interface QPlayerDao {
 
     // Active Quest Operations
-    @SqlQuery("SELECT quest_id, current_stage, started_at, stage_completed FROM q_character_active_quests WHERE character_id = ?")
+    @SqlQuery("SELECT quest_id, current_stage, started_at, stage_completed, held_actions FROM q_character_active_quests WHERE character_id = ?")
     List<ActiveQuestData> getActiveQuests(UUID characterId);
 
-    @SqlUpdate("INSERT INTO q_character_active_quests (character_id, quest_id, current_stage, started_at, stage_completed) VALUES (?, ?, ?, ?, ?) ON CONFLICT (character_id, quest_id) DO UPDATE SET current_stage = EXCLUDED.current_stage, started_at = EXCLUDED.started_at, stage_completed = EXCLUDED.stage_completed")
-    void saveActiveQuest(UUID characterId, String questId, int currentStage, long startedAt, boolean stageCompleted);
+    @SqlUpdate("INSERT INTO q_character_active_quests (character_id, quest_id, current_stage, started_at, stage_completed, held_actions) VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (character_id, quest_id) DO UPDATE SET current_stage = EXCLUDED.current_stage, started_at = EXCLUDED.started_at, stage_completed = EXCLUDED.stage_completed, held_actions = EXCLUDED.held_actions")
+    void saveActiveQuest(UUID characterId, String questId, int currentStage, long startedAt, boolean stageCompleted, String heldActions);
+
+    /** @param objective null for the stage itself */
+    record SavedPart(int stage, String objective, int characters) {
+    }
+
+    @SqlQuery("SELECT current_stage AS stage_id, NULL AS objective_id, COUNT(*) AS characters FROM q_character_active_quests WHERE LOWER(quest_id) = LOWER(?) GROUP BY current_stage")
+    List<SavedPart> countStages(String questId);
+
+    @SqlQuery("SELECT stage_id, objective_id, COUNT(*) AS characters FROM q_character_objectives WHERE completable_type = 'QUEST' AND LOWER(completable_id) = LOWER(?) AND (progress > 0 OR completed) GROUP BY stage_id, objective_id")
+    List<SavedPart> countObjectives(String questId);
+
+    @SqlUpdate("UPDATE q_character_active_quests SET held_actions = ? WHERE character_id = ? AND quest_id = ?")
+    void saveHeldActions(String heldActions, UUID characterId, String questId);
 
     @SqlUpdate("DELETE FROM q_character_active_quests WHERE character_id = ? AND quest_id = ?")
     void removeActiveQuest(UUID characterId, String questId);
@@ -121,14 +134,17 @@ public interface QPlayerDao {
         public int currentStage;
         public long startedAt;
         public boolean stageCompleted;
+        /** See {@link de.erethon.questsxl.quest.HeldActions}. */
+        public String heldActions;
 
         public ActiveQuestData() {}
 
-        public ActiveQuestData(String questId, int currentStage, long startedAt, boolean stageCompleted) {
+        public ActiveQuestData(String questId, int currentStage, long startedAt, boolean stageCompleted, String heldActions) {
             this.questId = questId;
             this.currentStage = currentStage;
             this.startedAt = startedAt;
             this.stageCompleted = stageCompleted;
+            this.heldActions = heldActions;
         }
     }
 

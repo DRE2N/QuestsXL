@@ -1,9 +1,12 @@
 package de.erethon.questsxl.livingworld.chain;
 
 import de.erethon.questsxl.QuestsXL;
+import de.erethon.questsxl.common.data.QDatabaseManager;
+import de.erethon.questsxl.common.data.WorldStateDao;
 import de.erethon.questsxl.livingworld.EventState;
 import de.erethon.questsxl.livingworld.QEvent;
 import de.erethon.questsxl.livingworld.QEventManager;
+import de.erethon.questsxl.runtime.MainThreadExecutor;
 import org.bukkit.configuration.file.YamlConfiguration;
 
 import java.io.File;
@@ -14,17 +17,22 @@ import java.nio.file.StandardCopyOption;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Set;
+import java.util.logging.Level;
+import java.util.stream.Collectors;
 
 public final class EventChainManager {
+    private static final String DATABASE_KEY = "event-chains";
+
     private final QuestsXL plugin;
     private final QEventManager events;
     private final Map<String, EventChain> definitions = new LinkedHashMap<>();
     private final Map<String, EventChain> membership = new LinkedHashMap<>();
     private final Map<String, Cursor> cursors = new LinkedHashMap<>();
     private final Map<String, Long> lastOccupied = new LinkedHashMap<>();
-    // Set by other plugins (the Factions timetable), so it survives a QXL content reload.
+    // Set by other plugins (the Factions timetable)
     private final Set<String> scheduledEntries = new java.util.HashSet<>();
-    private Path stateFile;
+    /** False until the database has answered. No chain moves before, as it could be anywhere. */
+    private boolean loaded;
 
     private record Cursor(String event, long availableAt, long expiresAt) {}
 
@@ -36,9 +44,6 @@ public final class EventChainManager {
     public void load(File root) {
         definitions.clear();
         membership.clear();
-        cursors.clear();
-        lastOccupied.clear();
-        stateFile = root.toPath().resolve("event-chain-state.yml");
         YamlConfiguration yaml = YamlConfiguration.loadConfiguration(new File(root, "eventChains.yml"));
         Set<String> ids = Set.copyOf(events.getEventIDs());
         for (String id : yaml.getKeys(false)) {
@@ -55,20 +60,51 @@ public final class EventChainManager {
                 plugin.getLogger().warning("Event chain " + id + " — " + exception.getMessage());
             }
         }
-        YamlConfiguration saved = YamlConfiguration.loadConfiguration(stateFile.toFile());
-        for (EventChain chain : definitions.values()) {
-            var state = saved.getConfigurationSection(chain.id());
-            if (state == null) continue;
-            String event = state.getString("event", EventChain.RESET);
-            if (event.equals(EventChain.RESET) || chain.steps().containsKey(event)) {
-                cursors.put(chain.id(), new Cursor(event, state.getLong("availableAt"), state.getLong("expiresAt")));
-            }
+        if (!loaded) loadState(new File(root, "event-chain-state.yml").toPath());
+        else dropLostCursors();
+    }
+
+    private void dropLostCursors() {
+        cursors.entrySet().removeIf(entry -> {
+            EventChain chain = definitions.get(entry.getKey());
+            String event = entry.getValue().event();
+            return chain == null || !event.equals(EventChain.RESET) && !chain.steps().containsKey(event);
+        });
+    }
+
+    private void loadState(Path oldFile) {
+        QDatabaseManager database = plugin.getDatabaseManager();
+        database.submitGlobalOperation(DATABASE_KEY, () -> {
+            importOnce(oldFile, database.getWorldStateDao());
+            return database.getWorldStateDao().getChainStates();
+        }).whenComplete((states, error) -> MainThreadExecutor.execute(() -> {
+            if (error != null) plugin.getLogger().log(Level.WARNING, "Could not load where the event chains were, so they start anew", error);
+            else states.forEach(state -> cursors.put(state.chain(), new Cursor(state.event(), state.availableAt(), state.expiresAt())));
+            dropLostCursors();
+            loaded = true;
+        }));
+    }
+
+    /** The state was in a file before it was in the database. */
+    private void importOnce(Path file, WorldStateDao dao) {
+        if (!Files.isRegularFile(file)) return;
+        YamlConfiguration saved = YamlConfiguration.loadConfiguration(file.toFile());
+        Set<String> known = dao.getChainStates().stream().map(WorldStateDao.ChainState::chain).collect(Collectors.toSet());
+        for (String chain : saved.getKeys(false)) {
+            var state = saved.getConfigurationSection(chain);
+            if (state != null && !known.contains(chain)) dao.setChainState(chain, state.getString("event", EventChain.RESET), state.getLong("availableAt"), state.getLong("expiresAt"));
+        }
+        try {
+            Files.move(file, file.resolveSibling(file.getFileName() + ".imported"), StandardCopyOption.REPLACE_EXISTING);
+        } catch (IOException exception) {
+            plugin.getLogger().log(Level.WARNING, "Delete " + file + ", it is in the database now", exception);
         }
     }
 
     public boolean permitsStart(QEvent event) {
         EventChain chain = membership.get(event.getId());
         if (chain == null || event.isIncident()) return true;
+        if (!loaded) return false;
         Cursor cursor = cursors.get(chain.id());
         return cursor == null ? chain.entry().equals(event.getId())
                 : cursor.event().equals(event.getId()) && cursor.availableAt() <= System.currentTimeMillis();
@@ -77,7 +113,7 @@ public final class EventChainManager {
     public boolean permitsAutoStart(QEvent event) {
         if (scheduledEntries.contains(event.getId())) return false;
         EventChain chain = membership.get(event.getId());
-        return chain == null || (!cursors.containsKey(chain.id()) && chain.entry().equals(event.getId()));
+        return chain == null || (loaded && !cursors.containsKey(chain.id()) && chain.entry().equals(event.getId()));
     }
 
     public void started(QEvent event) {
@@ -163,6 +199,7 @@ public final class EventChainManager {
     }
 
     public void update() {
+        if (!loaded) return;
         long now = System.currentTimeMillis();
         for (EventChain chain : definitions.values()) {
             Cursor cursor = cursors.get(chain.id());
@@ -197,27 +234,15 @@ public final class EventChainManager {
     private void checkpoint(EventChain chain, Cursor cursor) {
         if (cursor == null) cursors.remove(chain.id());
         else cursors.put(chain.id(), cursor);
-        YamlConfiguration yaml = new YamlConfiguration();
-        cursors.forEach((id, state) -> {
-            yaml.set(id + ".event", state.event());
-            yaml.set(id + ".availableAt", state.availableAt());
-            yaml.set(id + ".expiresAt", state.expiresAt());
+        QDatabaseManager database = plugin.getDatabaseManager();
+        database.submitGlobalOperation(DATABASE_KEY, () -> {
+            WorldStateDao dao = database.getWorldStateDao();
+            if (cursor == null) dao.removeChainState(chain.id());
+            else dao.setChainState(chain.id(), cursor.event(), cursor.availableAt(), cursor.expiresAt());
+            return null;
+        }).exceptionally(error -> {
+            plugin.getLogger().log(Level.WARNING, "Could not save event chain " + chain.id(), error);
+            return null;
         });
-        Path temporary = null;
-        try {
-            temporary = Files.createTempFile(stateFile.getParent(), "event-chain-", ".tmp");
-            yaml.save(temporary.toFile());
-            Files.move(temporary, stateFile, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
-        } catch (IOException exception) {
-            plugin.getLogger().warning("Could not persist event chain " + chain.id() + " — " + exception.getMessage());
-        } finally {
-            if (temporary != null) {
-                try {
-                    Files.deleteIfExists(temporary);
-                } catch (IOException exception) {
-                    plugin.getLogger().fine("Could not delete temporary event chain state — " + exception.getMessage());
-                }
-            }
-        }
     }
 }

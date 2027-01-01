@@ -4,6 +4,9 @@ import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.common.QStage;
 import de.erethon.questsxl.event.QQuestProgressEvent;
 import de.erethon.questsxl.player.QPlayer;
+import net.kyori.adventure.text.Component;
+
+import java.util.Comparator;
 
 public class ActiveQuest {
 
@@ -15,6 +18,10 @@ public class ActiveQuest {
     private QStage completedStage;
 
     private String objectiveDisplayText;
+    private final HeldActions held = new HeldActions(this);
+    /** The saved stage is not there anymore, so the current one has not begun yet. */
+    private boolean stageLost;
+    private boolean changed;
 
     public ActiveQuest(QPlayer player, QQuest quest) {
         this.player = player;
@@ -29,11 +36,46 @@ public class ActiveQuest {
         this.quest = quest;
         this.currentStage = quest.getStages().stream()
                 .filter(candidate -> candidate.getId() == stage)
-                .findFirst()
-                .orElseGet(() -> stage >= 0 && stage < quest.getStages().size()
-                        ? quest.getStages().get(stage) : quest.getStages().getFirst());
+                .findFirst().orElseGet(() -> stageAfter(quest, stage));
         if (stageCompleted && currentStage.getId() == stage) completedStage = currentStage;
+        if (currentStage.getId() != stage) {
+            stageLost = true;
+            changed = true;
+            QuestsXL.log("Quest " + quest.getName() + " has no stage " + stage + " anymore. " + player.getName() + " goes on with stage " + currentStage.getId() + ".");
+        }
         QuestsXL.debug(() -> "Loaded already started activeQuest for " + player.getPlayer().getName() + " with " + quest.getStages().size() + " stages.");
+    }
+
+    private static QStage stageAfter(QQuest quest, int stage) {
+        return quest.getStages().stream().filter(candidate -> candidate.getId() > stage)
+                .min(Comparator.comparingInt(QStage::getId)).orElse(quest.getStages().getLast());
+    }
+
+    /** Goes on with the quest after a login, or after it was replaced by a new version. */
+    public void resume() {
+        if (!player.getActiveQuests().containsKey(this)) return;
+        if (changed) tellChanged();
+        changed = false;
+        held.resume();
+        if (stageLost) {
+            stageLost = false;
+            activate(currentStage);
+        } else if (hasCompletedStage()) {
+            retryStageTransition();
+        } else {
+            currentStage.checkCompleted(player);
+        }
+    }
+
+    public void tellChanged() {
+        player.sendMessage(Component.translatable("qxl.quest.changed",
+                quest.displayName() == null ? Component.text(quest.getName()) : quest.displayName().get()));
+    }
+
+    /** Takes over what is not saved in the database from the same quest in its version before. */
+    public void takeOver(ActiveQuest before) {
+        held.takeOver(before.held);
+        if (!stageLost) objectiveDisplayText = before.objectiveDisplayText;
     }
 
     public void start() {
@@ -70,15 +112,11 @@ public class ActiveQuest {
     }
 
     public void finish(QPlayer player) {
-        if (!player.finishQuest(this)) return;
-        quest.reward(player);
-        if (plugin.getPeriodicQuestManager() != null) {
-            plugin.getPeriodicQuestManager().onQuestComplete(player, quest);
-        }
+        player.finishQuest(this, true);
     }
 
     public void finishWithoutRewards(QPlayer player) {
-        player.finishQuest(this);
+        player.finishQuest(this, false);
     }
 
     public QStage getCurrentStage() {
@@ -120,6 +158,19 @@ public class ActiveQuest {
             plugin.getDatabaseManager().saveQuestStage(this);
             stage.checkCompleted(player);
         }
+    }
+
+    public HeldActions getHeld() {
+        return held;
+    }
+
+    boolean isStageLost() {
+        return stageLost;
+    }
+
+    /** The player is told about it once they are ready. */
+    void markChanged() {
+        changed = true;
     }
 
     public QPlayer getPlayer() {

@@ -19,8 +19,30 @@ export type Matches = { selections: Selection[]; quests: CountedQuest[] };
 export type Use = { type: string; path: string; id: string; name: string; target: string; at: string; times: number };
 export type BundleIssue = { error: boolean; title: string; message: string; type: string; path: string; at: string; needed?: { type: string; path: string; author: string } | null; affects: string[] };
 export type BundleCheck = { uses: Array<{ type: string; path: string; users: Use[] }>; issues: BundleIssue[] };
+/** A part of a quest that is gone while characters have progress there. Without an objective it is the whole stage. */
+export type ProgressLoss = { path: string; quest: string; stage: string; objective?: string | null; type?: string | null; characters: number };
 export type PublishedBundle = { id: string; author: string; at: number; restored: string; changes: Array<{ type: string; path: string; kind: 'new' | 'removed' | 'changed' }> };
-export type WaitingReload = { events: string[]; groups: string[]; since: number; last?: { at: number; errors: Array<{ title?: string; message?: string }> } | null };
+/** What the server made of published quests, events and everything around them. */
+export type PublishedContent = { applied: boolean; added: string[]; changed: string[]; removed: string[]; /** Events that change when they end. */ waiting: string[]; needsFullReload: string[] };
+export type WaitingReload = { events: string[]; groups: string[]; since: number; last?: { at: number; errors: Array<{ title?: string; message?: string }>; content?: PublishedContent | null } | null };
+
+/** What is in use now, such as "In use: 1 new, 2 changed." Empty if there is nothing to say. */
+export function inUse(content: PublishedContent | null | undefined): string {
+  if (!content?.applied) return '';
+  const parts = [[content.added, 'new'], [content.changed, 'changed'], [content.removed, 'removed']] as const;
+  const text = parts.filter(([files]) => files.length > 0).map(([files, word]) => `${files.length} ${word}`).join(', ');
+  return text && `In use now: ${text}.`;
+}
+
+/** What is published but not in use, in plain words. */
+export function notInUse(content: PublishedContent | null | undefined): string[] {
+  if (!content) return [];
+  if (!content.applied) return ['The server found an error in the published files and goes on with the old quests and events. Solve it and publish again, or take the files back under Published changes.'];
+  return [
+    ...(content.waiting.length > 0 ? [`Players are in the middle of ${content.waiting.join(', ')}. It changes when it ends, everything else is in use.`] : []),
+    ...(content.needsFullReload.length > 0 ? [`These files only change with the next restart: ${content.needsFullReload.join(', ')}. Everything else is in use.`] : [])
+  ];
+}
 
 export type Spot = { world: string; x: number; y: number; z: number };
 export type Trial = { center: string; name: string; placement: { seed: string | number; outcome: 'FOUND' | 'NONE' | 'LIMITED'; bindings: Record<string, Spot & { id: string }>; rejected: Array<{ site: Spot & { id: string }; reason: string }> } };

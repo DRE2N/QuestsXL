@@ -17,6 +17,7 @@ import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -25,6 +26,8 @@ public class QRegionManager {
 
     File regionData;
     private final List<QRegion> regions = new ArrayList<>();
+    /** By id in lower case. Conditions ask for a region with every check. */
+    private final Map<String, QRegion> byId = new HashMap<>();
     private final Set<QRegion> cache = new HashSet<>();
     private RegionInstanceService instanceService;
     private final BukkitTask cacheCleanTask;
@@ -62,16 +65,17 @@ public class QRegionManager {
     }
     @Nullable
     public QRegion getByID(String id) {
-        for (QRegion region : regions) {
-            if (region.getId().equalsIgnoreCase(id)) {
-                return region;
-            }
-        }
-        return null;
+        return id == null ? null : byId.get(id.toLowerCase(Locale.ROOT));
     }
 
+    /** Read only: a new region comes in through {@link #add}, so that it is found by its id. */
     public List<QRegion> getRegions() {
-        return regions;
+        return java.util.Collections.unmodifiableList(regions);
+    }
+
+    public void add(QRegion region) {
+        regions.add(region);
+        byId.putIfAbsent(region.getId().toLowerCase(Locale.ROOT), region);
     }
 
     /**
@@ -79,6 +83,7 @@ public class QRegionManager {
      */
     public void delete(QRegion region) {
         regions.removeIf(other -> other == region);
+        byId.values().removeIf(other -> other == region);
         cache.removeIf(other -> other == region);
         for (Player player : Bukkit.getOnlinePlayers()) {
             QPlayer qPlayer = QuestsXL.get().getDatabaseManager().getCurrentPlayer(player);
@@ -123,13 +128,51 @@ public class QRegionManager {
     }
 
     public void load() {
+        read().forEach(this::add);
+        QuestsXL.log("Loaded " + regions.size() + " regions.");
+    }
+
+    private List<QRegion> read() {
+        List<QRegion> result = new ArrayList<>();
         YamlConfiguration configuration = YamlConfiguration.loadConfiguration(regionData);
         for (String string : configuration.getKeys(false)) {
             QRegion region = new QRegion(string);
             region.load(configuration.getConfigurationSection(string));
-            regions.add(region);
+            result.add(region);
         }
-        QuestsXL.log("Loaded " + regions.size() + " regions.");
+        return result;
+    }
+
+    /**
+     * Takes the regions from the file. Regions that are the same there stay.
+     *
+     * @return brings back the regions as they were
+     */
+    public Runnable reload() {
+        List<QRegion> before = List.copyOf(regions);
+        List<QRegion> next = new ArrayList<>();
+        for (QRegion region : read()) {
+            QRegion known = getByID(region.getId());
+            boolean same = known != null && known.save().getValues(true).equals(region.save().getValues(true));
+            next.add(same ? known : region);
+        }
+        use(next);
+        return () -> use(before);
+    }
+
+    private void use(List<QRegion> next) {
+        regions.clear();
+        byId.clear();
+        cache.clear();
+        next.forEach(this::add);
+        for (QPlayer player : QuestsXL.get().getDatabaseManager().getPlayers()) {
+            List<QRegion> entered = List.copyOf(player.getRegions());
+            player.getRegions().clear();
+            for (QRegion region : entered) {
+                QRegion current = getByID(region.getId());
+                if (current != null) player.getRegions().add(current);
+            }
+        }
     }
 
     // Selection management methods

@@ -19,6 +19,7 @@ import de.erethon.questsxl.livingworld.QEvent;
 import org.bukkit.Location;
 import org.bukkit.Particle;
 import org.bukkit.block.Block;
+import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.event.block.Action;
 import org.bukkit.event.player.PlayerInteractEvent;
@@ -31,6 +32,10 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
+import de.erethon.spellbook.spells.vfx.PlainParticles;
+import de.erethon.spellbook.spells.vfx.SkillLook;
+import de.erethon.spellbook.spells.vfx.SkillModel;
+import de.erethon.spellbook.spells.vfx.SkillVfx;
 
 @QLoadableDoc(
         value = "block_interact",
@@ -181,10 +186,20 @@ public class BlockInteractObjective extends QBaseObjective<PlayerInteractEvent> 
             Location marker = location.get(event.getLocation()).toBlockLocation().add(0.5, 1.15, 0.5);
             for (var participant : event.getPlayersInRange()) {
                 if (event.acceptsSignalFrom(participant)) {
-                    participant.getPlayer().spawnParticle(Particle.END_ROD, marker, 3, 0.2, 0.27, 0.2, 0.01);
+                    highlight(participant.getPlayer(), marker);
                 }
             }
         }, 1L, 20L);
+    }
+
+    private static void highlight(Player viewer, Location marker) {
+        if (PlainParticles.wantedBy(viewer)) {
+            viewer.spawnParticle(Particle.END_ROD, marker, 3, 0.2, 0.27, 0.2, 0.01);
+            return;
+        }
+        ItemDisplay star = SkillModel.spawn(SkillLook.painted(null), marker, "hierophant", "star", 0.45f);
+        SkillVfx.showOnlyTo(star, viewer);
+        SkillVfx.removeAfter(star, 20);
     }
 
     @Override

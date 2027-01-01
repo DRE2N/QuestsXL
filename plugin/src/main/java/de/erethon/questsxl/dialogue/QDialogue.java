@@ -117,6 +117,11 @@ public class QDialogue implements QComponent {
         }
     }
 
+    /** False for a file that could not be read. Its error is reported by then. */
+    public boolean isLoaded() {
+        return stages != null;
+    }
+
     public boolean canStart(QPlayer player) {
         return stages.get(0) != null && stages.get(0).canStart(player) && conditions(player);
     }

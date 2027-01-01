@@ -113,7 +113,7 @@ function describeAction(entry: QxlEntry, names: Names): StepText | undefined {
     case 'remove_mob': return { title: s`Remove every ${listed(p.mobs, names.mob, 'and')}`, detail: details((p.range ?? p.radius) != null && `within ${p.range ?? p.radius} blocks`) };
     case 'show_mob': return { title: s`Show ${listed(p.mobs ?? p.mob, names.mob, 'and')}` };
     case 'hide_mob': return { title: s`Hide ${listed(p.mobs ?? p.mob, names.mob, 'and')}` };
-    case 'give_item': return { title: s`Give ${count} × ${names.item(p.item)}`, detail: details(p.chance != null && Number(p.chance) < 100 && `${p.chance} % chance`) };
+    case 'give_item': return { title: s`Give ${count} × ${names.item(p.item)}`, detail: details(p.level != null && p.level !== '' && `level ${p.level}`, p.chance != null && Number(p.chance) < 100 && `${p.chance} % chance`) };
     case 'remove_item': return { title: s`Take ${count} × ${names.item(p.item)}` };
     case 'give_experience': return { title: s`Give experience for a ${humanize(String(p.size ?? 'side_quest')).toLowerCase()}`, detail: details(p.level != null && Number(p.level) > 0 && `level ${p.level}`) };
     case 'give_currency':
@@ -156,6 +156,7 @@ function describeAction(entry: QxlEntry, names: Names): StepText | undefined {
     case 'enter_instance': return { title: s`Show the version ${humanize(String(p.template ?? '?'))} of this place` };
     case 'exit_instance': return { title: ['Show the normal version of this place'] };
     case 'rescue_resident': return { title: s`Unlock the resident ${humanize(String(p.resident ?? '?'))}` };
+    case 'open_repair': return { title: ['Open the repair window'] };
     case 'open_shop': return { title: s`Open the shop ${humanize(String(p.shop ?? p.id ?? '?'))}` };
     default: return undefined;
   }

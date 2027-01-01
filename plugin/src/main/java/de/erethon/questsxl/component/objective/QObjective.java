@@ -66,6 +66,11 @@ public interface QObjective<T extends Event> extends QComponent {
         return false;
     }
 
+    /** False if {@link #highlights} is false for every entity, so that nobody has to look for one. */
+    default boolean canHighlight() {
+        return true;
+    }
+
     void setGlobal(boolean global);
     boolean isGlobal();
 

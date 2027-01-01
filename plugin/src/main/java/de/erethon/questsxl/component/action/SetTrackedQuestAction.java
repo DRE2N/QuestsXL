@@ -29,8 +29,7 @@ public class SetTrackedQuestAction extends QBaseAction {
     @Override
     public void playInternal(Quester quester) {
         if (!conditions(quester)) return;
-        QQuest target = questId == null && findTopParent() instanceof QQuest parentQuest
-                ? parentQuest : QuestsXL.get().getQuestManager().getByName(questId);
+        QQuest target = questId == null ? questContext() : QuestsXL.get().getQuestManager().getByName(questId);
         execute(quester, (QPlayer player) -> player.setTrackedQuest(target, priority));
         onFinish(quester);
     }

@@ -7,6 +7,7 @@ import de.erethon.questsxl.component.objective.QObjective;
 import de.erethon.questsxl.gui.QuestLogDialog;
 import de.erethon.questsxl.player.QPlayer;
 import de.erethon.questsxl.quest.ActiveQuest;
+import net.kyori.adventure.text.Component;
 import org.bukkit.command.CommandSender;
 import org.bukkit.entity.Player;
 
@@ -36,28 +37,28 @@ public class QuestCommand extends ECommand {
         }
         if (args.length > 1 && args[1].equalsIgnoreCase("track")) {
             if (args.length < 3) {
-                MessageUtil.sendMessage(player, QuestsXL.ERROR + "Bitte gebe eine Quest an.");
+                player.sendMessage(Component.translatable("qxl.quest.command.missing"));
                 return;
             }
             ActiveQuest quest = qPlayer.getActive(args[2]);
             if (quest == null) {
-                MessageUtil.sendMessage(player, QuestsXL.ERROR + "Diese Quest ist nicht aktiv oder existiert nicht.");
+                player.sendMessage(Component.translatable("qxl.quest.command.notActive"));
                 return;
             }
             qPlayer.setTrackedQuest(quest.getQuest(), 99);
             qPlayer.setDisplayed(quest);
-            MessageUtil.sendMessage(player, "&7Die Quest &a" + quest.getQuest().displayName().getAsString() + " &7wird nun getrackt.");
+            player.sendMessage(Component.translatable("qxl.quest.command.tracked", quest.getQuest().displayName().get()));
             return;
         }
         ActiveQuest active = qPlayer.getDisplayed();
         if (active == null) {
             if (args.length < 2) {
-                MessageUtil.sendMessage(player, QuestsXL.ERROR + "Du hast keine getrackte Quest. Bitte gebe einen Quest-Namen an.");
+                player.sendMessage(Component.translatable("qxl.quest.command.noneTracked"));
                 return;
             }
             ActiveQuest quest = qPlayer.getActive(args[1]);
             if (quest == null) {
-                MessageUtil.sendMessage(player, QuestsXL.ERROR + "Diese Quest existiert nicht oder sie ist nicht aktiv.");
+                player.sendMessage(Component.translatable("qxl.quest.command.notActive"));
                 return;
             }
             MessageUtil.sendMessage(player, "&8&m               &r &2" +  quest.getQuest().displayName().getAsString() + " &8&m               &r");

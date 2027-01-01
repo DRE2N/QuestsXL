@@ -99,6 +99,10 @@ public class QxlComponentCatalogService {
             data.put("multiple", param.multiple());
         }
         if (!param.editor().isBlank()) data.put("editorKind", param.editor());
+        if (componentId.equalsIgnoreCase("give_item") && name.equals("level")) {
+            data.put("editorKind", "number");
+            data.put("min", 1);
+        }
         if (!param.unit().isBlank()) {
             data.put("baseUnit", param.unit());
             data.put("editorKind", param.unit().equals("ticks") ? "ticksDuration" : "duration");

@@ -24,6 +24,7 @@ public enum HermesContentType {
     LOCATIONS("locations", "Named Locations", false, () -> QuestsXL.LOCATIONS),
     GLOBAL_OBJECTIVES("globalObjectives", "Global Objectives", false, () -> QuestsXL.GLOBAL_OBJ),
     PERIODIC_QUESTS("periodicQuests", "Periodic Quests", false, () -> QuestsXL.PERIODIC_QUESTS),
+    EVENT_CHAINS("eventChains", "Event chains", false, () -> pluginDataFolder("QuestsXL", "eventChains.yml")),
     INCIDENT_PATTERNS("incidentPatterns", "Incident patterns", false, () -> pluginDataFolder("QuestsXL", "incidentPatterns.yml")),
     INCIDENTS("incidents", "Incidents", false, () -> pluginDataFolder("QuestsXL", "incidents.yml")),
     PARTICIPATION_PROFILES("participationProfiles", "Participation rules", false, () -> pluginDataFolder("QuestsXL", "participationProfiles.yml")),
@@ -40,6 +41,8 @@ public enum HermesContentType {
     HEPHAESTUS_COSMETICS("hephaestusCosmetics", "Cosmetics", false, () -> pluginDataFolder("Hephaestus", "cosmetics.yml")),
     HEPHAESTUS_SILK_DROPS("hephaestusSilkDrops", "Silk Drops", false, () -> pluginDataFolder("Hephaestus", "silk_drops.yml")),
     HEPHAESTUS_REFINING("hephaestusRefining", "Reinforcing and Orbs", false, () -> pluginDataFolder("Hephaestus", "refining.yml")),
+    HEPHAESTUS_REPAIR("hephaestusRepair", "Repairs", false, () -> pluginDataFolder("Hephaestus", "repair.yml")),
+    HEPHAESTUS_MATERIALS("hephaestusMaterials", "Materials", false, () -> pluginDataFolder("Hephaestus", "materials.yml")),
     HECATE_CLASSES("hecateClasses", "Classes", true, () -> pluginDataFolder("Hecate", "classes")),
     HECATE_TRAITLINES("hecateTraitlines", "Traitlines", true, () -> pluginDataFolder("Hecate", "traitlines")),
     HECATE_COMBAT("hecateCombat", "Combat Tuning", false, () -> pluginDataFolder("Hecate", "combat.yml")),
@@ -119,11 +122,12 @@ public enum HermesContentType {
     public String gitRootName() {
         return switch (this) {
             case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, ANIMATIONS, BLOCKS, SCENERY, REGIONS, RESPAWNS,
-                    EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, INCIDENTS, INCIDENT_PATTERNS, PARTICIPATION_PROFILES, WORLD_POINTS -> "QuestsXL";
+                    EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, EVENT_CHAINS, INCIDENTS, INCIDENT_PATTERNS, PARTICIPATION_PROFILES, WORLD_POINTS -> "QuestsXL";
             case LOCATIONS -> "QuestsXL";
             case AETHER_MOBS, AETHER_CURVES, AETHER_SPAWNS -> "Aether";
             case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES, HEPHAESTUS_JOBS, HEPHAESTUS_VANILLA_RECIPES,
-                    HEPHAESTUS_JOB_RECIPES, HEPHAESTUS_SHOPS, HEPHAESTUS_COSMETICS, HEPHAESTUS_SILK_DROPS, HEPHAESTUS_REFINING -> "Hephaestus";
+                    HEPHAESTUS_JOB_RECIPES, HEPHAESTUS_SHOPS, HEPHAESTUS_COSMETICS, HEPHAESTUS_SILK_DROPS, HEPHAESTUS_REFINING,
+                    HEPHAESTUS_REPAIR, HEPHAESTUS_MATERIALS -> "Hephaestus";
             case HECATE_CLASSES, HECATE_TRAITLINES, HECATE_COMBAT, HECATE_MASTERIES, HECATE_TRIALS, HECATE_TRAVEL_LOOKS -> "Hecate";
             case SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> "Spellbook";
             case FACTIONS_BUILDINGS, FACTIONS_BUILDING_TAGS, FACTIONS_PALETTES, FACTIONS_WAR_UPGRADES, FACTIONS_LOGISTICS, FACTIONS_CAMPAIGN, FACTIONS_SCORING, FACTIONS_OBJECTIVES, FACTIONS_EDICTS, FACTIONS_POPULATION, FACTIONS_GEAR, FACTIONS_METAS, FACTIONS_LANDSTURM, FACTIONS_ECONOMY, FACTIONS_CHARTERS, FACTIONS_QUARTER, FACTIONS_HOME, FACTIONS_TITLES, FACTIONS_HUNGER, FACTIONS_LIVING -> "Factions";
@@ -144,6 +148,7 @@ public enum HermesContentType {
             case DIALOGUES -> "dialogues/" + normalized;
             case GLOBAL_OBJECTIVES -> "globalObjectives.yml";
             case PERIODIC_QUESTS -> "periodicQuests.yml";
+            case EVENT_CHAINS -> "eventChains.yml";
             case INCIDENTS -> "incidents.yml";
             case INCIDENT_PATTERNS -> "incidentPatterns.yml";
             case PARTICIPATION_PROFILES -> "participationProfiles.yml";
@@ -163,6 +168,8 @@ public enum HermesContentType {
             case HEPHAESTUS_COSMETICS -> "cosmetics.yml";
             case HEPHAESTUS_SILK_DROPS -> "silk_drops.yml";
             case HEPHAESTUS_REFINING -> "refining.yml";
+            case HEPHAESTUS_REPAIR -> "repair.yml";
+            case HEPHAESTUS_MATERIALS -> "materials.yml";
             case HECATE_CLASSES -> "classes/" + normalized;
             case HECATE_TRAITLINES -> "traitlines/" + normalized;
             case HECATE_COMBAT -> "combat.yml";

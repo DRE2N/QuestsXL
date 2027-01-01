@@ -16,6 +16,20 @@ export function placeLabel(kind: PlaceKind, id: string): string {
   return id.startsWith('minecraft:') ? `${humanize(id)} (Minecraft)` : humanize(id);
 }
 
+/** How many camps there are, in words. The share is of the squares of 64 by 64 blocks that have a camp. */
+export const DENSITIES = [{ share: 0, label: 'None' }, { share: 0.05, label: 'Very few' }, { share: 0.15, label: 'Few' }, { share: 0.35, label: 'Some' }, { share: 0.65, label: 'Many' }, { share: 1, label: 'Everywhere' }];
+
+/** The words that fit a share best. Only nothing at all is none. */
+export function densityOf(share: number) {
+  if (share <= 0) return DENSITIES[0];
+  return DENSITIES.slice(1).reduce((best, next) => Math.abs(next.share - share) < Math.abs(best.share - share) ? next : best);
+}
+
+export function densityText(share: number) {
+  if (share <= 0) return 'No camps at all.';
+  return `At most ${Math.round(share * 10000) / 100} of 100 areas of 64 × 64 blocks have a camp. A defeated camp is back after two minutes.`;
+}
+
 /** Mistakes of all regions or biomes. Mirrors MobSpawnValidator. Things are only looked up if the server sent a list of them. */
 export function mobSpawnProblems(data: Record<string, any>, assets: AssetCatalog, kind: PlaceKind): string[] {
   const places = placeChoices(kind, assets).map((choice) => choice.value);

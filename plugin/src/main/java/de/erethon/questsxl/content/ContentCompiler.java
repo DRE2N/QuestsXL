@@ -74,6 +74,18 @@ public final class ContentCompiler {
             }
         }
 
+        // The region file only declares ids, none of it is a script. Without the file nothing is known about
+        // regions, and references to them are not checked.
+        List<CompiledContent> regions = documents.stream().filter(document -> document.source().kind() == ContentKind.REGION).toList();
+        documents.removeAll(regions);
+        symbols.remove(ContentKind.REGION);
+        for (CompiledContent document : regions) {
+            Map<String, ContentSymbol> declared = symbols.computeIfAbsent(ContentKind.REGION, ignored -> new LinkedHashMap<>());
+            for (String id : document.document().getKeys(false)) {
+                declared.putIfAbsent(normalize(id), new ContentSymbol(ContentKind.REGION, id, document.source().path()));
+            }
+        }
+
         // Patterns are only read through the recipes that they become.
         List<CompiledContent> patterns = documents.stream().filter(document -> document.source().kind() == ContentKind.INCIDENT_PATTERNS).toList();
         documents.removeAll(patterns);
@@ -151,6 +163,7 @@ public final class ContentCompiler {
         }
 
         documents.addAll(patterns);
+        documents.addAll(regions);
         Map<String, SourceMarks> marks = new LinkedHashMap<>();
         for (CompiledContent document : documents) {
             if (diagnostics.stream().anyMatch(diagnostic -> diagnostic.line() == null
@@ -186,6 +199,7 @@ public final class ContentCompiler {
                     if (rootName.equals("explorables.yml")) kind = ContentKind.EXPLORABLE;
                     if (rootName.equals("explorationsets.yml")) kind = ContentKind.EXPLORATION_SET;
                     if (rootName.equals("locations.yml")) kind = ContentKind.NAMED_LOCATION;
+                    if (rootName.equals("regions.yml")) kind = ContentKind.REGION;
                     if (rootName.equals("periodicquests.yml")) kind = ContentKind.QUEST;
                     ContentKind worldKind = worldConfigKind(rootName);
                     if (worldKind != ContentKind.OTHER) kind = worldKind;
@@ -260,11 +274,26 @@ public final class ContentCompiler {
                     diagnostics.add(ContentDiagnostic.error("QXL-INVALID-STAGE-ID",
                             "Stage id must be an integer: '" + key + "'", content.source(), "stages." + key));
                 }
+                if (content.source().kind() == ContentKind.QUEST) checkObjectiveKeys(content.source(), stage, key, diagnostics);
                 if (content.source().kind() == ContentKind.DIALOGUE) {
                     validateDialogueStage(content.source(), stages, stage, key, diagnostics);
                 }
             }
             if (content.source().kind() == ContentKind.DIALOGUE) DialogueChecks.validate(content.source(), stages, diagnostics);
+        }
+    }
+
+    /** The progress of players is saved by the key. Without one it is the position, and the next change can mix it up. */
+    private void checkObjectiveKeys(ContentSource source, ConfigurationSection stage, String stageKey, List<ContentDiagnostic> diagnostics) {
+        ConfigurationSection objectives = stage.getConfigurationSection("objectives");
+        if (objectives == null) return;
+        for (String key : objectives.getKeys(false)) {
+            if (!key.matches(".*@\\d+")) continue;
+            String path = "stages." + stageKey + ".objectives" + (key.startsWith("@") ? key : "." + key).replaceAll("@(\\d+)", "[$1]");
+            diagnostics.add(new ContentDiagnostic("QXL-OBJECTIVE-WITHOUT-KEY", DiagnosticSeverity.WARNING,
+                    "This objective has no key. Players can lose their progress in it when the list changes.",
+                    "Give it a 'key' that is unique in its stage and stays the same.", source.kind(), source.id(), source.path(),
+                    path, null, null, objectives.getString(key + ".type"), null));
         }
     }
 

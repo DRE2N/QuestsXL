@@ -1,6 +1,5 @@
 package de.erethon.questsxl.livingworld.instancing.apartment;
 
-import de.erethon.bedrock.chat.MessageUtil;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.livingworld.instancing.InstanceDao;
 import de.erethon.questsxl.livingworld.instancing.InstanceManager;
@@ -8,6 +7,7 @@ import de.erethon.questsxl.livingworld.instancing.InstancePersistence;
 import de.erethon.questsxl.livingworld.instancing.InstanceTemplate;
 import de.erethon.questsxl.livingworld.instancing.InstancedArea;
 import de.erethon.questsxl.player.QPlayer;
+import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.NamespacedKey;
@@ -376,22 +376,22 @@ public class ApartmentService implements Listener {
     public CompletableFuture<InstancedArea> enterApartment(Player player, String templateId, Sign sign) {
         QPlayer qPlayer = plugin.getDatabaseManager().getCurrentPlayer(player);
         if (qPlayer == null) {
-            MessageUtil.sendMessage(player, QuestsXL.ERROR + "Player data not loaded.");
+            player.sendMessage(Component.translatable("qxl.apartment.notLoaded"));
             return CompletableFuture.completedFuture(null);
         }
 
         InstanceTemplate template = instanceManager.getTemplate(templateId);
         if (template == null) {
-            MessageUtil.sendMessage(player, QuestsXL.ERROR + "Template '" + templateId + "' not found");
+            player.sendMessage(Component.translatable("qxl.apartment.unknown", Component.text(templateId)));
             return CompletableFuture.completedFuture(null);
         }
         if (!template.isRentable()) {
-            MessageUtil.sendMessage(player, QuestsXL.ERROR + "Apartment '" + templateId + "' is not currently rentable.");
+            player.sendMessage(Component.translatable("qxl.apartment.notRentable"));
             return CompletableFuture.completedFuture(null);
         }
 
         if (!rentGuard.test(player, templateId)) {
-            MessageUtil.sendMessage(player, QuestsXL.ERROR + "You cannot rent this right now.");
+            player.sendMessage(Component.translatable("qxl.apartment.notAllowed"));
             return CompletableFuture.completedFuture(null);
         }
 
@@ -486,12 +486,12 @@ public class ApartmentService implements Listener {
 
         return paymentHandler.hasFunds(player, price).thenCompose(has -> {
             if (!has) {
-                MessageUtil.sendMessage(player, QuestsXL.ERROR + "You don't have enough money for this rent.");
+                player.sendMessage(Component.translatable("qxl.apartment.notEnough"));
                 return CompletableFuture.completedFuture(false);
             }
             return paymentHandler.withdraw(player, price).thenCompose(success -> {
                 if (!success) {
-                    MessageUtil.sendMessage(player, QuestsXL.ERROR + "Payment failed.");
+                    player.sendMessage(Component.translatable("qxl.apartment.paymentFailed"));
                     return CompletableFuture.completedFuture(false);
                 }
                 return persistRental(characterId, templateId, newExpiry)

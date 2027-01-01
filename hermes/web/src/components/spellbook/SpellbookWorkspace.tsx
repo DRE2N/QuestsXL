@@ -6,12 +6,15 @@ import { readTranslation } from '../../lib/translations';
 import { asRecord, isPlainObject, omit } from '../../lib/values';
 import { plainText } from '../../model/describe';
 import { humanize } from '../../model/labels';
+import { findScalingHint, findSpellHint, hasSpellHints, spellHintType, spellValueUnit, statMeaning, unsetSpellValues, type SpellHints, type SpellHintType } from '../../model/spellHints';
 import { Advanced, Card, EditorFrame, RemoveButton, useYamlForm } from '../editor/EditorFrame';
+import { Hint } from '../fields/FieldLabel';
 import { LocalizedText } from '../fields/LocalizedText';
 import { TranslationPairField } from '../fields/TranslationField';
 import { ValueField } from '../fields/ValueField';
 import type { WorkspaceProps } from '../workspaces';
 import { SkillTooltipCard } from './SkillTooltipCard';
+import { useSpellHints } from './useSpellHints';
 
 type SpellPlaceholder = { index: string; name: string };
 const COMMON = ['class', 'name', 'description', 'tooltip', 'cooldown', 'duration', 'coefficients', 'availablePlaceholders'];
@@ -22,6 +25,20 @@ export function SpellbookWorkspace({ selectedType, selectedPath, yaml, assets, d
   const spell = selectedType === 'spellbookSpells';
   const effect = selectedType === 'spellbookEffects';
   const values = Object.entries(omit(data, spell ? COMMON : ['class', 'name', 'description', 'availablePlaceholders']));
+  const hints = useSpellHints();
+  const type = spellHintType(selectedType);
+  // Read from the form, so the hints follow a class that was just changed.
+  const known = hasSpellHints(hints, type, data.class);
+  const hintOf = (key: string) => findSpellHint(hints, type, data.class, key);
+  const patch = (key: string, next: unknown) => update('$patch', { [key]: next });
+  const field = (key: string, value: unknown) => {
+    const hint = hintOf(key);
+    const input = <ValueField key={key} label={key} value={value} description={hint?.hint ?? (known ? 'Unknown value, check the spelling.' : undefined)} unit={spellValueUnit(hint?.kind, value)}
+      kind={isStructure(value) ? 'raw' : typeof value === 'boolean' ? 'boolean' : typeof value === 'number' ? 'number' : 'string'} disabled={disabled} onChange={(next) => patch(key, next)} />;
+    if (!hint?.unused) return input;
+    return <div key={key} className="unusedValue">{input}<button type="button" className="textButton" disabled={disabled} onClick={() => patch(key, undefined)}>Remove</button></div>;
+  };
+  const unset = unsetSpellValues(hints, type, data.class, data);
   return (
     <EditorFrame title={plainText(readTranslation(data.name).en || readTranslation(data.name).any) || selectedPath} path={selectedPath} yaml={yaml} disabled={disabled} error={error} onYamlChange={onYamlChange} sections={[
       {
@@ -40,16 +57,29 @@ export function SpellbookWorkspace({ selectedType, selectedPath, yaml, assets, d
       {
         id: 'values', label: 'Values', render: () => (
           <Card title="Values">
-            <div className="fieldRow">
-              {spell && <ValueField label="cooldown" value={data.cooldown ?? 0} kind="duration" disabled={disabled} onChange={(value) => update('cooldown', value)} />}
-              {spell && <ValueField label="duration" value={data.duration ?? 0} kind="duration" disabled={disabled} onChange={(value) => update('duration', value)} />}
-              {values.filter(([, value]) => !isStructure(value)).map(([key, value]) => <ValueField key={key} label={key} value={value} kind={typeof value === 'boolean' ? 'boolean' : typeof value === 'number' ? 'number' : 'string'} disabled={disabled} onChange={(next) => update('$patch', { [key]: next })} />)}
+            <div className={known ? 'fieldRow hinted' : 'fieldRow'}>
+              {spell && <ValueField label="cooldown" value={data.cooldown ?? 0} description={hintOf('cooldown')?.hint} kind="duration" disabled={disabled} onChange={(value) => update('cooldown', value)} />}
+              {/* What a duration counts depends on the skill, so only its hint names a unit. */}
+              {spell && (data.duration != null || !known) && field('duration', data.duration ?? 0)}
+              {values.filter(([, value]) => !isStructure(value)).map(([key, value]) => field(key, value))}
             </div>
-            {values.filter(([, value]) => isStructure(value)).map(([key, value]) => <ValueField key={key} label={key} value={value} kind="raw" disabled={disabled} onChange={(next) => update('$patch', { [key]: next })} />)}
+            {values.filter(([, value]) => isStructure(value)).map(([key, value]) => field(key, value))}
+            {unset.length > 0 && (
+              <details className="addValue">
+                <summary>Add a value</summary>
+                <p className="emptyNote">These run on a built-in number. Add one to change it.</p>
+                {unset.map((entry) => (
+                  <div key={entry.key} className="addValueRow">
+                    <div><strong>{humanize(entry.key)}</strong><span>{entry.hint}</span></div>
+                    <Button variant="light" size="xs" disabled={disabled} onClick={() => patch(entry.key, entry.value)}>Add with {String(entry.value)}</Button>
+                  </div>
+                ))}
+              </details>
+            )}
           </Card>
         )
       },
-      ...(spell ? [{ id: 'scaling', label: 'Scaling', render: () => <Card title="Scaling" hint="How much stronger the spell gets for each point of a stat."><SpellCoefficientEditor value={data.coefficients || {}} assets={assets} disabled={disabled} onChange={(value) => update('coefficients', value)} /></Card> }] : [])
+      ...(spell ? [{ id: 'scaling', label: 'Scaling', render: () => <Card title="Scaling" hint="How much stronger the spell gets for each point of a stat."><SpellCoefficientEditor value={data.coefficients || {}} hints={hints} type={type} className={data.class} assets={assets} disabled={disabled} onChange={(value) => update('coefficients', value)} /></Card> }] : [])
     ]} />
   );
 }
@@ -65,7 +95,7 @@ function SpellDescription({ data, label, hint, disabled, onChange }: { data: Rec
     placeholders={placeholders.map(({ name }) => `{${name}}`)} onChange={(language, text) => onChange(`description.${language}`, serializeSpellDescription(text, placeholders))} />;
 }
 
-function SpellCoefficientEditor({ value, assets, disabled, onChange }: { value: unknown; assets: AssetCatalog; disabled: boolean; onChange: (value: Record<string, unknown>) => void }) {
+function SpellCoefficientEditor({ value, hints, type, className, assets, disabled, onChange }: { value: unknown; hints: SpellHints; type: SpellHintType; className: unknown; assets: AssetCatalog; disabled: boolean; onChange: (value: Record<string, unknown>) => void }) {
   const model = useMemo(() => normalizeCoefficients(value), [value]);
   const [manualAttribute, setManualAttribute] = useState('');
   const [manualMetric, setManualMetric] = useState('');
@@ -78,6 +108,7 @@ function SpellCoefficientEditor({ value, assets, disabled, onChange }: { value: 
     const numeric = next === '' ? undefined : Number(next || 0);
     commitRows(model.rows.map((item) => rowKey(item) === rowKey(row) ? { ...item, [side]: numeric } : item));
   };
+  const sectionHint = (metric: string) => findScalingHint(hints, type, className, metric)?.hint;
   const remove = (row: CoefficientRow) => commitRows(model.rows.filter((item) => rowKey(item) !== rowKey(row)));
   const add = () => {
     if (!manualAttribute.trim()) return;
@@ -93,15 +124,19 @@ function SpellCoefficientEditor({ value, assets, disabled, onChange }: { value: 
           <Table.Tr><Table.Th w={180}>Of</Table.Th><Table.Th>Stat</Table.Th><Table.Th w={150}>Players</Table.Th><Table.Th w={150}>Mobs</Table.Th><Table.Th w={50} /></Table.Tr>
         </Table.Thead>
         <Table.Tbody>
-          {model.rows.map((row) => (
+          {model.rows.map((row, index) => [
             <Table.Tr key={rowKey(row)}>
               <Table.Td>{row.metric ? humanize(row.metric) : 'The spell'}</Table.Td>
-              <Table.Td>{attributeLabel(row.attribute)}</Table.Td>
+              <Table.Td><span className="scalingStat">{attributeLabel(row.attribute)}{statMeaning(hints, row.attribute) && <Hint text={statMeaning(hints, row.attribute)!} />}</span></Table.Td>
               <Table.Td><NumberInput value={row.players ?? ''} disabled={disabled} onChange={(next) => update(row, 'players', next)} /></Table.Td>
               <Table.Td><NumberInput value={row.entities ?? ''} disabled={disabled} onChange={(next) => update(row, 'entities', next)} /></Table.Td>
               <Table.Td><RemoveButton label="Remove" disabled={disabled} onClick={() => remove(row)} /></Table.Td>
-            </Table.Tr>
-          ))}
+            </Table.Tr>,
+            // One line below the last stat of each part.
+            model.rows[index + 1]?.metric !== row.metric && sectionHint(row.metric) && (
+              <Table.Tr key={`${rowKey(row)}\u0000hint`} className="scalingHint"><Table.Td colSpan={5}>{sectionHint(row.metric)}</Table.Td></Table.Tr>
+            )
+          ])}
           {model.rows.length === 0 && (
             <Table.Tr><Table.Td colSpan={5}><Text size="sm" c="dimmed">This spell does not grow with any stat.</Text></Table.Td></Table.Tr>
           )}

@@ -17,6 +17,7 @@ import org.bukkit.entity.Player;
 import org.bukkit.event.Event;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.event.entity.EntityBreedEvent;
+import org.bukkit.event.entity.EntityDamageEvent;
 import org.bukkit.event.entity.EntityPickupItemEvent;
 import org.bukkit.event.entity.PlayerDeathEvent;
 import org.bukkit.event.inventory.CraftItemEvent;
@@ -142,8 +143,7 @@ public class ObjectiveEventManager {
                 }
                 FriendlyError error = new FriendlyError(activeObjective.getComponentPath(),
                         "Objective check failed for " + event.getEventName(),
-                        e.getMessage(), "Objective: " + qObjective.getClass().getSimpleName());
-                error.addStacktrace(e.getStackTrace());
+                        e, "Objective: " + qObjective.getClass().getSimpleName());
                 QuestsXL.get().addRuntimeError(error);
             }
         }
@@ -179,6 +179,8 @@ public class ObjectiveEventManager {
             case PlayerEvent player -> of(player.getPlayer());
             case BlockBreakEvent block -> of(block.getPlayer());
             case EntityBreedEvent breeding -> of(breeding.getBreeder());
+            // Mobs take damage all the time, and only the one who is hit can have an objective for it
+            case EntityDamageEvent damage -> of(damage.getEntity());
             case EntityPickupItemEvent pickup -> of(pickup.getEntity());
             case CraftItemEvent craft -> of(craft.getWhoClicked());
             case InventoryCloseEvent close -> of(close.getPlayer());

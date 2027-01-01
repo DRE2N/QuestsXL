@@ -165,6 +165,7 @@ final class HermesCommand implements TabExecutor {
             sender.sendMessage("Nothing to publish");
             return;
         }
+        warnAboutProgress(sender, files);
         sender.sendMessage("Publishing " + files.size() + " file(s), results follow in the server log");
         content.publishFiles(files).thenAccept(outcomes -> {
             Telemetry.contentPublished(sender.getName(), List.copyOf(paths.values()));
@@ -180,6 +181,19 @@ final class HermesCommand implements TabExecutor {
                 }
             });
         });
+    }
+
+    /** Has to answer right away, as a remote console does not wait for it. So it only waits shortly. */
+    private void warnAboutProgress(CommandSender sender, Map<HermesContentService.ContentFile, String> files) throws IOException {
+        List<Map<String, String>> quests = files.entrySet().stream().filter(entry -> entry.getKey().type() == HermesContentType.QUESTS)
+                .map(entry -> Map.of("type", HermesContentType.QUESTS.id(), "path", entry.getKey().itemPath(), "yaml", entry.getValue())).toList();
+        if (quests.isEmpty()) return;
+        QuestProgress.Answer progress = content.runningProgress(quests, 1);
+        if (!progress.answered()) sender.sendMessage("Warning: could not check whether characters lose progress in these quests");
+        for (QuestProgress.Loss loss : progress.losses()) {
+            sender.sendMessage("Warning: " + loss.characters() + " character(s) lose their progress in " + loss.path() + ", stage " + loss.stage()
+                    + (loss.objective() == null ? "" : ", objective " + loss.objective() + " (" + loss.type() + ")") + ", which is gone or has a new ID");
+        }
     }
 
     /** A remote console is gone by the time the files are published, so the log gets everything as well. */

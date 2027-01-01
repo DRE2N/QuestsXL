@@ -5,7 +5,7 @@ import { Card, EditorFrame, EmptyNote, RemoveButton, useYamlForm } from '../edit
 import { AssetSelect, assetChoices, withCurrent } from '../fields/AssetSelect';
 import { FileLink } from '../fields/OpenFile';
 import type { WorkspaceProps } from '../workspaces';
-import { mobSpawnProblems, placeChoices, placeLabel, type PlaceKind } from './mobSpawns';
+import { DENSITIES, densityOf, densityText, mobSpawnProblems, placeChoices, placeLabel, type PlaceKind } from './mobSpawns';
 
 /** Editor for mob-spawns.yml: the monsters that live in camps in a region or biome. */
 export function AetherSpawnsWorkspace({ selectedPath, yaml, assets, disabled, onYamlChange }: WorkspaceProps) {
@@ -25,6 +25,7 @@ function Places({ kind, places, assets, disabled, onChange }: { kind: PlaceKind;
   const all = withCurrent(choices, [...used, chosen]);
   const mobs = useMemo(() => assetChoices(assets.mobs), [assets.mobs]);
   const categories = useMemo(() => new Map(assets.mobs.map((mob) => [mob.id.toLowerCase(), mob.category])), [assets.mobs]);
+  const levels = useMemo(() => new Map(assets.mobs.map((mob) => [mob.id.toLowerCase(), mob.level])), [assets.mobs]);
   const isMonster = (id: string) => (categories.get(id.toLowerCase()) || 'monster') === 'monster';
 
   const place = asRecord(places[chosen]);
@@ -36,19 +37,23 @@ function Places({ kind, places, assets, disabled, onChange }: { kind: PlaceKind;
   };
   const setMobs = (next: Array<[string, unknown]>) => change({ mobs: next.length > 0 ? Object.fromEntries(next) : undefined });
   const modes = region ? (assets.factionsRegions ?? []).filter((entry) => entry.name === chosen).map((entry) => entry.mode) : [];
+  const share = Number(place.spawnChance ?? 1);
+  const setShare = (next: number) => change({ spawnChance: next === 1 ? undefined : next });
+  const levelText = (id: string) => levels.get(id.toLowerCase()) == null ? '' : `, usually level ${levels.get(id.toLowerCase())}`;
   const noCamps = modes.length > 0 && modes.every((mode) => mode === 'PVP' || mode === 'SAFE_ZONE');
 
   return <>
-    <Select label={region ? 'Region' : 'Biome'} searchable allowDeselect={false} limit={200} nothingFoundMessage="Nothing found" value={chosen || null} onChange={(next) => next && setChosen(next)} data={[
+    <Select label={region ? 'Region' : 'Biome'} description={region ? 'Monsters of a region take the place of those of its biomes.' : 'These monsters live outside of regions, and in regions that have none of their own.'} searchable allowDeselect={false} limit={200} nothingFoundMessage="Nothing found" value={chosen || null} onChange={(next) => next && setChosen(next)} data={[
       { group: 'With settings', items: all.filter((choice) => used.includes(choice.value)) },
       { group: 'Others', items: all.filter((choice) => !used.includes(choice.value)) }
     ]} />
     {!chosen ? <EmptyNote>{region ? 'Choose a region.' : 'Choose a biome.'}</EmptyNote> : <>
-      {noCamps && <EmptyNote>There are no camps in PvP regions and safe zones.</EmptyNote>}
+      {noCamps ? <EmptyNote>There are no camps in PvP regions and safe zones.</EmptyNote>
+        : <EmptyNote>Camps never appear on the land of a faction. They also keep away from buildings and events.</EmptyNote>}
       <Card title="Monsters" hint="The higher the weight, the more often a monster appears. Three to five live in a camp.">
         {entries.length === 0 && <EmptyNote>{region ? 'None of its own. The monsters of the biome live here.' : 'No monsters.'}</EmptyNote>}
         {entries.map(([id, weight]) => <div key={id} className="amountRow">
-          <span><FileLink type="aetherMobs" id={id}>{mobs.find((mob) => mob.value.toLowerCase() === id.toLowerCase())?.label ?? `${id} (not found)`}</FileLink> <small>{isMonster(id) ? `${total > 0 ? Math.round((Number(weight) || 0) / total * 100) : 0} %` : 'Not a monster, never appears'}</small></span>
+          <span><FileLink type="aetherMobs" id={id}>{mobs.find((mob) => mob.value.toLowerCase() === id.toLowerCase())?.label ?? `${id} (not found)`}</FileLink> <small>{isMonster(id) ? `${total > 0 ? Math.round((Number(weight) || 0) / total * 100) : 0} %${region ? '' : levelText(id)}` : 'Not a monster, never appears'}</small></span>
           <NumberInput aria-label={`Weight of ${id}`} min={1} allowDecimal={false} value={Number(weight) || 0} disabled={disabled} onChange={(next) => next !== '' && setMobs(entries.map(([other, value]) => [other, other === id ? Number(next) : value]))} />
           <RemoveButton label={`Remove ${id}`} disabled={disabled} onClick={() => setMobs(entries.filter(([other]) => other !== id))} />
         </div>)}
@@ -56,10 +61,18 @@ function Places({ kind, places, assets, disabled, onChange }: { kind: PlaceKind;
           choices={mobs.filter((mob) => isMonster(mob.value) && !entries.some(([id]) => id.toLowerCase() === mob.value.toLowerCase()))} onChange={(id) => id && setMobs([...entries, [id, 1]])} />}
       </Card>
       <Card title="Camps">
-        <NumberInput label="Camp places in use" description={region ? 'At 100 %, the value of the biome counts.' : 'Regions with a value of their own ignore this.'} suffix=" %" min={0} max={100} decimalScale={2} maw={260} disabled={disabled}
-          value={Math.round(Number(place.spawnChance ?? 1) * 10000) / 100} onChange={(next) => next !== '' && change({ spawnChance: Number(next) === 100 ? undefined : Math.round(Number(next) * 100) / 10000 })} />
-        {!region && <Checkbox label="In caves" description="For biomes below the surface. The monsters keep their own level, whatever region is above." checked={place.underground === true} disabled={disabled} onChange={(event) => change({ underground: event.currentTarget.checked || undefined })} />}
+        <div className="fieldRow hinted">
+          <Select label="How many camps" description={region && share === 1 ? 'As many as the biome has.' : densityText(share)} allowDeselect={false} disabled={disabled}
+            data={DENSITIES.map((density) => ({ value: String(density.share), label: region && density.share === 1 ? 'Like the biome' : density.label }))} value={String(region && share < 1 && densityOf(share).share === 1 ? 0.65 : densityOf(share).share)} onChange={(next) => next && setShare(Number(next))} />
+          <NumberInput label="Exact share" description={region ? 'The part of all possible camps. At 100 %, the biome decides.' : 'The part of all possible camps. A region can have its own number.'} suffix=" %" min={0} max={100} decimalScale={2} disabled={disabled}
+            value={Math.round(share * 10000) / 100} onChange={(next) => next !== '' && setShare(Math.round(Number(next) * 100) / 10000)} />
+        </div>
+        {!region && <Checkbox label="In caves" description="For biomes below the surface. Their camps are only in caves, not above ground." checked={place.underground === true} disabled={disabled} onChange={(event) => change({ underground: event.currentTarget.checked || undefined })} />}
       </Card>
+      {!region && <Card title="Levels">
+        <EmptyNote>{place.underground === true ? 'The monsters have the level from their own file, whatever region is above the cave.'
+          : 'Outside of regions, monsters have the level from their own file. In a region, they have a level of that region.'} Open a monster above to change its level.</EmptyNote>
+      </Card>}
       {used.includes(chosen) && <Button size="compact-sm" variant="subtle" color="red" w="fit-content" disabled={disabled} onClick={() => onChange(omit(places, [chosen]))}>{`Clear ${placeLabel(kind, chosen)}`}</Button>}
     </>}
   </>;

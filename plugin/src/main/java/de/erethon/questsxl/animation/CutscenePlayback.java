@@ -29,7 +29,8 @@ final class CutscenePlayback {
     private final AnimationManager manager;
     private final QCutscene scene;
     private final Player player;
-    private final Runnable onFinish;
+    /** Null once it has run. */
+    private Runnable onFinish;
     private final boolean fades;
     private Location origin;
     private GameMode originalMode;
@@ -44,6 +45,8 @@ final class CutscenePlayback {
     private int tick;
     private boolean closed;
     private QCutscene.Subtitle displayedSubtitle;
+    /** Its text, parsed once: it is sent again every tick. */
+    private Component displayedText;
     /** Longest wait for the chunks in sight before the camera moves anyway. With the fade it is three seconds. */
     private static final int MAX_PRELOAD_TICKS = 60 - CutsceneFade.FADE_TICKS;
     /** Without its camera there is no cutscene, so this can take longer. */
@@ -162,9 +165,18 @@ final class CutscenePlayback {
         } catch (RuntimeException failure) {
             QuestsXL.get().getLogger().warning("Could not start cutscene " + scene.getId() + ": " + failure.getMessage());
             close(false);
-            // As for a cutscene that never started, so that a quest goes on
-            if (onFinish != null) onFinish.run();
         }
+    }
+
+    /** For a cutscene that could not start. Whoever wanted to play it knows by then and goes on without it. */
+    void abandon() {
+        onFinish = null;
+    }
+
+    private void finish() {
+        Runnable next = onFinish;
+        onFinish = null;
+        if (next != null) next.run();
     }
 
     private void load() {
@@ -285,10 +297,13 @@ final class CutscenePlayback {
         if (subtitle == null) {
             if (displayedSubtitle != null) player.sendActionBar(Component.empty());
         } else {
+            if (!subtitle.equals(displayedSubtitle)) {
+                Component text = QTranslatable.fromString(subtitle.text()).get();
+                if (scene.hasCameraOverlay() && SidebarFont.available(player)) text = CutsceneSubtitle.onBar(text, player.locale());
+                displayedText = text;
+            }
             // Resend each tick so the client's action bar does not fade between cues.
-            Component text = QTranslatable.fromString(subtitle.text()).get();
-            if (scene.hasCameraOverlay() && SidebarFont.available(player)) text = CutsceneSubtitle.onBar(text, player.locale());
-            player.sendActionBar(text);
+            player.sendActionBar(displayedText);
         }
         displayedSubtitle = subtitle;
     }
@@ -299,10 +314,11 @@ final class CutscenePlayback {
         manager.removePlayback(player, this);
         sync.reset();
         if (task != null) task.cancel();
+        // Whatever ends it, the quest goes on. Later, because the player may just be dying, leaving or about to see another one
+        if (!completed && QuestsXL.get().isEnabled()) QuestsXL.get().getServer().getScheduler().runTask(QuestsXL.get(), this::finish);
         // Stopped behind the black screen
         if (fades && !completed && phase != Phase.REVEAL && phase != Phase.FLY && player.isOnline()) CutsceneFade.fromBlack(player);
         if (!entered) return;
-        boolean restored = false;
         try {
             if (player.isOnline()) {
                 if (player.getGameMode() == GameMode.SPECTATOR && player.getSpectatorTarget() == camera) {
@@ -319,7 +335,6 @@ final class CutscenePlayback {
                     player.setSpectatorTarget(originalTarget);
                 }
                 manager.clearPlayer(player);
-                restored = true;
             }
         } catch (RuntimeException failure) {
             QuestsXL.get().getLogger().warning("Could not fully restore " + player.getName()
@@ -330,9 +345,9 @@ final class CutscenePlayback {
         }
         if (!completed) return;
         if (fades && player.isOnline()) {
-            CutsceneFade.returnFromBlack(manager, player, restored ? onFinish : null);
-        } else if (restored && onFinish != null) {
-            onFinish.run();
+            CutsceneFade.returnFromBlack(manager, player, this::finish);
+        } else {
+            finish();
         }
     }
 }

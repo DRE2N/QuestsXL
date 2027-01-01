@@ -21,7 +21,12 @@ type ControlServer = {
 const controlServers = await loadControlServers();
 const controlServerById = new Map(controlServers.map((target) => [target.id, target]));
 const pluginUrl = trimTrailingSlash(process.env.HERMES_PLUGIN_URL || controlServers.find((target) => target.pluginUrl)?.pluginUrl || '');
-const hecateSessionSecret = process.env.HERMES_HECATE_SESSION_SECRET || process.env.HECATE_WEB_SESSION_SECRET || process.env.HERMES_WEB_SESSION_SECRET || 'dev-only-change-me';
+const configuredSessionSecret = process.env.HERMES_HECATE_SESSION_SECRET || process.env.HECATE_WEB_SESSION_SECRET || process.env.HERMES_WEB_SESSION_SECRET;
+// The fallback is public, so anybody could sign a session with it. It is only for a local start.
+if (!configuredSessionSecret && process.env.NODE_ENV === 'production') {
+  throw new Error('Set HERMES_HECATE_SESSION_SECRET before starting Hermes in production.');
+}
+const hecateSessionSecret = configuredSessionSecret || 'dev-only-change-me';
 const webSessionSeconds = Math.max(3600, Number(process.env.HERMES_WEB_SESSION_SECONDS || process.env.HERMES_CONTROL_SESSION_SECONDS || 60 * 60 * 24 * 30));
 const databaseUrl = process.env.HERMES_POSTGRES_URL || process.env.DATABASE_URL || '';
 const db = databaseUrl ? postgres(databaseUrl, { max: 4 }) : postgres({ max: 4 });
@@ -59,6 +64,9 @@ const server = Bun.serve<{ pod?: string; target?: ControlServer; kubectl?: any; 
   async fetch(request, server) {
     try {
       const url = new URL(request.url);
+      if (changesFromAnotherSite(request)) {
+        return json({ error: 'This request came from another website.' }, 403);
+      }
       if (url.pathname === '/api/me' || url.pathname === '/api/auth/login' || url.pathname === '/api/auth/logout') {
         return await handleWebAuth(request, url);
       }
@@ -685,6 +693,13 @@ async function serveStatic(pathname: string) {
   const file = target.startsWith(root) && existsSync(target) ? target : join(distDir, 'index.html');
   if (!existsSync(file)) return new Response('Hermes web bundle has not been built.', { status: 503 });
   return new Response(Bun.file(file), { headers: { 'Content-Type': contentType(file) } });
+}
+
+/** A browser says where a request comes from. Other clients do not send the header and are let through. */
+function changesFromAnotherSite(request: Request) {
+  if (['GET', 'HEAD', 'OPTIONS'].includes(request.method.toUpperCase())) return false;
+  const site = request.headers.get('sec-fetch-site')?.toLowerCase();
+  return site != null && site !== 'same-origin' && site !== 'none';
 }
 
 function json(body: unknown, status = 200, headers: Record<string, string> = {}) {

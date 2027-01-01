@@ -5,12 +5,14 @@ import de.erethon.questsxl.error.FriendlyError;
 import de.erethon.questsxl.event.QEventRunEndEvent;
 import de.erethon.questsxl.livingworld.incident.IncidentManager;
 import de.erethon.questsxl.livingworld.chain.EventChainManager;
+import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.scheduler.BukkitRunnable;
 
 import java.io.File;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.HashMap;
@@ -20,6 +22,12 @@ import java.util.Set;
 public class QEventManager {
 
     Set<QEvent> events = new LinkedHashSet<>();
+    /** The first event of each id, for {@link #getByID}. */
+    private final Map<String, QEvent> byId = new HashMap<>();
+    /** Ids of the events by the file they are in, which has several for an event with variants. */
+    private final Map<String, List<String>> idsByFile = new HashMap<>();
+    /** New versions of events that are running, null if the event is gone. */
+    private final Map<String, QEvent> waiting = new HashMap<>();
     private EventUpdater updater;
     private final EventRunMetrics metrics = new EventRunMetrics(
             QuestsXL.get().getDataFolder().toPath().resolve("event-runs.tsv"), QuestsXL.get().getLogger());
@@ -55,13 +63,18 @@ public class QEventManager {
         if (id == null || id.isEmpty()) {
             return null;
         }
-        return events.stream().filter(event -> id.equals(event.getId())).findFirst().orElse(null);
+        QEvent known = byId.get(id);
+        // The set is handed out by getEvents(), so one that is not known here is looked for in it
+        return known != null ? known : events.stream().filter(event -> id.equals(event.getId())).findFirst().orElse(null);
     }
 
     public void load(File file)  {
         incidents.shutdown();
         events.forEach(QEvent::retire);
         events.clear();
+        byId.clear();
+        idsByFile.clear();
+        waiting.clear();
         File root = QuestsXL.get().getDataFolder();
         loadProfiles(new File(root, "participationProfiles.yml"));
         loadDirectory(file);
@@ -84,34 +97,95 @@ public class QEventManager {
             if (!file.getName().endsWith(".yml") && !file.getName().endsWith(".yaml")) {
                 continue;
             }
-            List<QEvent> loaded = new ArrayList<>();
+            List<QEvent> loaded;
             try {
-                YamlConfiguration configuration = YamlConfiguration.loadConfiguration(file);
-                String baseId = file.getName().replaceFirst("\\.ya?ml$", "");
-                if (EventVariants.hasVariants(configuration) || configuration.isConfigurationSection(EventVariants.VARIABLES)) {
-                    for (EventVariants.Variant variant : EventVariants.expand(baseId, configuration)) {
-                        if (!variant.unresolved().isEmpty()) {
-                            QuestsXL.get().addRuntimeError(new FriendlyError(file.getName(), "Event " + variant.id()
-                                    + " uses undefined variables", String.join(", ", variant.unresolved()), "Define them under 'variables'."));
-                        }
-                        loaded.add(QEvent.fromConfiguration(variant.id(), file.getName(), variant.configuration()));
-                    }
-                } else {
-                    loaded.add(new QEvent(file));
-                }
+                loaded = read(file);
             } catch (Throwable e) {
                 QuestsXL.log("Failed to load event from " + file.getName());
                 e.printStackTrace();
-                FriendlyError error = new FriendlyError(file.getName(), "Failed to load event " + file.getName(), e.getMessage(), "").addStacktrace(e.getStackTrace());
+                FriendlyError error = new FriendlyError(file.getName(), "Failed to load event " + file.getName(), e, "");
                 QuestsXL.get().addRuntimeError(error);
                 continue;
             }
-            for (QEvent event : loaded) {
-                if (event.isValid()) {
-                    events.add(event);
-                }
-            }
+            loaded.removeIf(event -> !event.isValid());
+            loaded.forEach(this::addEvent);
+            idsByFile.put(idOf(file), loaded.stream().map(QEvent::getId).toList());
         }
+    }
+
+    private static String idOf(File file) {
+        return file.getName().replaceFirst("\\.ya?ml$", "");
+    }
+
+    /** Reads an event file with all its variants, without using it yet. */
+    public List<QEvent> read(File file) {
+        List<QEvent> loaded = new ArrayList<>();
+        YamlConfiguration configuration = YamlConfiguration.loadConfiguration(file);
+        if (EventVariants.hasVariants(configuration) || configuration.isConfigurationSection(EventVariants.VARIABLES)) {
+            for (EventVariants.Variant variant : EventVariants.expand(idOf(file), configuration)) {
+                if (!variant.unresolved().isEmpty()) {
+                    QuestsXL.get().addRuntimeError(new FriendlyError(file.getName(), "Event " + variant.id()
+                            + " uses undefined variables", String.join(", ", variant.unresolved()), "Define them under 'variables'."));
+                }
+                loaded.add(QEvent.fromConfiguration(variant.id(), file.getName(), variant.configuration()));
+            }
+        } else {
+            loaded.add(new QEvent(file));
+        }
+        return loaded;
+    }
+
+    /**
+     * Puts the events of a file in the place of those it had before. An event that is running finishes first.
+     *
+     * @param file         the name of the file without its ending
+     * @param replacements empty if the file is gone
+     * @return the events that have to finish first
+     */
+    public List<String> replace(String file, List<QEvent> replacements) {
+        Map<String, QEvent> next = new LinkedHashMap<>();
+        idsByFile.getOrDefault(file, List.of()).forEach(id -> next.put(id, null));
+        replacements.forEach(event -> next.put(event.getId(), event));
+        if (replacements.isEmpty()) idsByFile.remove(file);
+        else idsByFile.put(file, replacements.stream().map(QEvent::getId).toList());
+        List<String> running = new ArrayList<>();
+        next.forEach((id, event) -> {
+            waiting.put(id, event);
+            QEvent old = getByID(id);
+            if (old != null && old.getState() == EventState.ACTIVE) running.add(id);
+        });
+        replaceFinished();
+        return running;
+    }
+
+    private void replaceFinished() {
+        for (String id : List.copyOf(waiting.keySet())) {
+            QEvent old = getByID(id);
+            if (old != null && old.getState() == EventState.ACTIVE) continue;
+            QEvent replacement = waiting.remove(id);
+            if (old != null) {
+                events.remove(old);
+                byId.remove(id, old);
+            }
+            if (replacement != null) {
+                addEvent(replacement);
+                if (old != null && old.isReady()) replacement.restoreState(old.getState(), old.getTimeLastCompleted());
+                else QuestsXL.get().getDatabaseManager().loadEventState(replacement);
+            }
+            if (old == null) continue;
+            old.retire();
+            for (QPlayer player : QuestsXL.get().getDatabaseManager().getPlayers()) player.replaceTrackedEvent(old, replacement);
+        }
+    }
+
+    /** @return brings back the profiles as they were */
+    public Runnable reloadProfiles() {
+        Map<String, EventParticipationProfile> before = Map.copyOf(profiles);
+        loadProfiles(new File(QuestsXL.get().getDataFolder(), "participationProfiles.yml"));
+        return () -> {
+            profiles.clear();
+            profiles.putAll(before);
+        };
     }
 
     public Set<QEvent> getEvents() {
@@ -131,7 +205,7 @@ public class QEventManager {
     }
 
     public void addEvent(QEvent event) {
-        events.add(event);
+        if (events.add(event)) byId.putIfAbsent(event.getId(), event);
     }
 
     private void loadProfiles(File file) {
@@ -156,6 +230,10 @@ public class QEventManager {
     }
 
     public void recordRun(QEvent event, String outcome) {
+        // Later, as the event is still ending
+        if (waiting.containsKey(event.getId()) && QuestsXL.get().isEnabled()) {
+            QuestsXL.get().getServer().getScheduler().runTask(QuestsXL.get(), this::replaceFinished);
+        }
         if (event.getRunId() == null || event.isPlaytest()) return;
         IncidentManager.RunSite site = incidents.runSite(event);
         metrics.record(site == null ? event.getId() : site.recipe(), site == null ? "" : site.center(),
@@ -183,6 +261,7 @@ public class QEventManager {
 
     public void removeIncident(QEvent event) {
         if (event.isIncident() && events.remove(event)) {
+            byId.remove(event.getId(), event);
             event.retire();
         }
     }
@@ -200,6 +279,7 @@ public class QEventManager {
     class EventUpdater extends BukkitRunnable {
         @Override
         public void run() {
+            replaceFinished();
             for (QEvent event : List.copyOf(events)) {
                 try {
                     event.update();

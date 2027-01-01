@@ -9,6 +9,9 @@ import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.Quester;
 import de.erethon.questsxl.player.QPlayer;
 import de.erethon.questsxl.livingworld.QEvent;
+import de.erethon.questsxl.quest.HeldActions;
+import de.erethon.questsxl.quest.QQuest;
+import de.erethon.questsxl.runtime.RuntimeScope;
 import java.util.List;
 
 @QLoadableDoc(
@@ -20,7 +23,7 @@ import java.util.List;
                 "  cutscene: example_cutscene",
         }
 )
-public class PlayCutsceneAction extends QBaseAction {
+public class PlayCutsceneAction extends QBaseAction implements ResumableAction {
 
     AnimationManager manager = QuestsXL.get().getAnimationManager();
 
@@ -38,6 +41,9 @@ public class PlayCutsceneAction extends QBaseAction {
         } else {
             viewers = List.of();
         }
+        // Closed already in what an event does at its end
+        RuntimeScope stage = quester instanceof QEvent event ? event.getStageTasks() : null;
+        RuntimeScope scope = stage == null || stage.isClosed() ? null : stage;
         // Looked up each time, because editing or moving a cutscene replaces it
         QCutscene cutscene = manager.getCutscene(cutsceneId);
         if (cutscene == null) {
@@ -45,17 +51,34 @@ public class PlayCutsceneAction extends QBaseAction {
             onFinish(quester);
             return;
         }
+        HeldActions held = HeldActions.of(quester, this);
+        if (held != null) {
+            Runnable goOn = held.hold(this);
+            if (!cutscene.play(viewers.getFirst().getPlayer(), goOn)) goOn.run();
+            return;
+        }
         int[] remaining = {0};
         for (QPlayer viewer : viewers) {
             if (viewer.getPlayer() == null) continue;
             remaining[0]++;
             if (!cutscene.play(viewer.getPlayer(), () -> {
-                if (--remaining[0] == 0) onFinish(quester);
+                if (--remaining[0] == 0 && isStillThere(quester, scope)) onFinish(quester);
             })) {
                 remaining[0]--;
             }
         }
         if (remaining[0] == 0) onFinish(quester);
+    }
+
+    /** The cutscene may have ended because the player left or the event did. */
+    private static boolean isStillThere(Quester quester, RuntimeScope scope) {
+        if (quester instanceof QPlayer player) return !player.isClosed() && player.getPlayer().isOnline();
+        return scope == null || !scope.isClosed();
+    }
+
+    @Override
+    public void resume(Quester quester) {
+        onFinish(quester);
     }
 
     @Override
@@ -65,5 +88,6 @@ public class PlayCutsceneAction extends QBaseAction {
         if (manager.getCutscene(cutsceneId) == null) {
             throw new RuntimeException("Cutscene " + cutsceneId + " does not exist.");
         }
+        if (findTopParent() instanceof QQuest quest) quest.addResumable(this);
     }
 }

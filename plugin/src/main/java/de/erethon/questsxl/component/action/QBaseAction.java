@@ -10,6 +10,7 @@ import de.erethon.questsxl.common.data.QDatabaseManager;
 import de.erethon.questsxl.component.condition.QCondition;
 import de.erethon.questsxl.livingworld.QEvent;
 import de.erethon.questsxl.player.QPlayer;
+import de.erethon.questsxl.quest.QQuest;
 import org.bukkit.Material;
 
 import java.util.ArrayList;
@@ -85,6 +86,13 @@ public abstract class QBaseAction implements QAction {
     protected QEvent eventContext(Quester quester) {
         if (quester instanceof QEvent event) return event;
         return findTopParent() instanceof QEvent event ? event : null;
+    }
+
+    /** The quest this belongs to as it is now, because an action that has waited can be from a version before. Null if it is none. */
+    protected QQuest questContext() {
+        if (!(findTopParent() instanceof QQuest quest)) return null;
+        QQuest current = plugin.getQuestManager().getByName(quest.getName());
+        return current == null ? quest : current;
     }
 
     protected void execute(Quester quester, Consumer<QPlayer> action) {

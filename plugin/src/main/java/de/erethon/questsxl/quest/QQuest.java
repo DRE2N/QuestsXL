@@ -2,6 +2,7 @@ package de.erethon.questsxl.quest;
 
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.component.action.QAction;
+import de.erethon.questsxl.component.action.ResumableAction;
 import de.erethon.questsxl.common.Completable;
 import de.erethon.questsxl.common.script.MacroProcessor;
 import de.erethon.questsxl.common.QComponent;
@@ -16,13 +17,17 @@ import de.erethon.questsxl.event.QQuestCompleteEvent;
 import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collection;
-import java.util.HashSet;
+import java.util.Deque;
+import java.util.HashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 public class QQuest implements Completable, QComponent {
@@ -36,6 +41,7 @@ public class QQuest implements Completable, QComponent {
     private final Set<QCondition> conditions = new LinkedHashSet<>();
     private final Set<QAction> startActions = new LinkedHashSet<>();
     private final Set<QAction> rewards = new LinkedHashSet<>();
+    private final Map<String, ResumableAction> resumables = new HashMap<>();
 
     /** A quest is a collection of stages that are completed in order to progress. Quests can only belong to {@link QPlayer}s.
      * @param file the file that contains the quest data.
@@ -52,7 +58,7 @@ public class QQuest implements Completable, QComponent {
         try {
             load();
         } catch (Exception e) {
-            QuestsXL.get().getErrors().add(new FriendlyError(fileName, "Failed to load quest", e.getMessage(), "Format invalid?").addStacktrace(e.getStackTrace()));
+            QuestsXL.get().getErrors().add(new FriendlyError(fileName, "Failed to load quest", e, "Format invalid?"));
             throw new IllegalArgumentException("Failed to load quest " + fileName, e);
         }
     }
@@ -77,6 +83,24 @@ public class QQuest implements Completable, QComponent {
         for (QPlayer player : players) {
             reward(player);
         }
+    }
+
+    /** Called by the actions themselves while the quest is loading. */
+    public void addResumable(ResumableAction action) {
+        resumables.put(pathOf(action), action);
+    }
+
+    public @Nullable ResumableAction getResumable(String path) {
+        return resumables.get(path);
+    }
+
+    /** @return the place of a component in its quest, such as stages.1.onStart.intro */
+    public static String pathOf(QComponent component) {
+        Deque<String> path = new ArrayDeque<>();
+        for (QComponent current = component; current != null && !(current instanceof QQuest); current = current.getParent()) {
+            path.addFirst(current instanceof QStage stage ? "stages." + stage.getId() : current.componentPath());
+        }
+        return String.join(".", path);
     }
 
     public Set<QAction> getStartActions() {

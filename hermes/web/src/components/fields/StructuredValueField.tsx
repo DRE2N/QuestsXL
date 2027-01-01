@@ -11,8 +11,8 @@ const initial = (type: string | null): unknown => {
   return '';
 };
 
-export function StructuredValueField({ label, value, disabled, onChange }: {
-  label: string; value: unknown; disabled: boolean; onChange: (value: unknown) => void;
+export function StructuredValueField({ label, description, value, disabled, onChange }: {
+  label: string; description?: string; value: unknown; disabled: boolean; onChange: (value: unknown) => void;
 }) {
   const [key, setKey] = useState('');
   const list = Array.isArray(value) ? value : null;
@@ -22,7 +22,7 @@ export function StructuredValueField({ label, value, disabled, onChange }: {
   return <Paper p="xs" withBorder>
     <Stack gap="xs">
       <Group justify="space-between" align="end">
-        <Text size="sm" fw={600}>{label}</Text>
+        <div style={{ flex: 1, minWidth: 0 }}><Text size="sm" fw={600}>{label}</Text>{description && <Text size="xs" c="dimmed">{description}</Text>}</div>
         <Select aria-label={`Type for ${label}`} data={types} value={type} disabled={disabled}
           allowDeselect={false} onChange={(next) => onChange(initial(next))} w={110} />
       </Group>

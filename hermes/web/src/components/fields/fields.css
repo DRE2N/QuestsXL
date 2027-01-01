@@ -57,3 +57,13 @@
 .inputWithFile > :first-child { flex: 1; min-width: 0; }
 .fileLink { display: inline-flex; align-items: center; gap: 4px; }
 .settingHead { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
+/* Values with a sentence of help need more room than a bare number. */
+.fieldRow.hinted { grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 16px; }
+.unusedValue { display: grid; gap: 4px; justify-items: start; }
+.unusedValue > :first-child { width: 100%; opacity: .55; }
+.addValue > summary { width: fit-content; color: var(--mantine-color-dark-1); font-size: 14px; cursor: pointer; }
+.addValue[open] > summary { margin-bottom: 8px; }
+.addValueRow { display: flex; align-items: center; gap: 12px; padding: 8px 0; border-top: 1px solid var(--mantine-color-dark-5); }
+.addValueRow > div { display: grid; flex: 1; gap: 2px; min-width: 0; font-size: 14px; }
+.addValueRow span, .scalingHint td { color: var(--mantine-color-dark-2); font-size: 12px; }
+.scalingStat { display: inline-flex; align-items: center; gap: 4px; }

@@ -20,6 +20,7 @@ import org.bukkit.Bukkit;
 import org.bukkit.Color;
 import org.bukkit.GameMode;
 import org.bukkit.Location;
+import org.bukkit.Material;
 import org.bukkit.Particle;
 import org.bukkit.Sound;
 import org.bukkit.configuration.InvalidConfigurationException;
@@ -39,6 +40,8 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
+import de.erethon.spellbook.spells.vfx.GuideLines;
+import de.erethon.spellbook.spells.vfx.PlainParticles;
 
 /** Runs the watchtowers and courses. Both award mastery points once per account; courses can be repeated for a better time. */
 public final class WorldPointsManager {
@@ -52,6 +55,7 @@ public final class WorldPointsManager {
     private static final int KEEN_EYE_PAUSE_TICKS = 900;
     private static final double GATE_VIEW = 200;
     private static final int RING_PARTICLES = 28;
+    private static final int RING_EDGES = 16;
 
     private final QuestsXL plugin;
     private final File file;
@@ -325,6 +329,19 @@ public final class WorldPointsManager {
         Vector up = side.getCrossProduct(way).normalize();
         // Dust shrinks with distance, so far gates get larger grains.
         float size = (float) Math.clamp(gate.distance(player.getLocation()) / 25, 1.2, 4);
+        if (!PlainParticles.wantedBy(player)) {
+            Material block = last ? Material.YELLOW_CONCRETE : Material.LIGHT_BLUE_CONCRETE;
+            List<GuideLines.Line> lines = new ArrayList<>();
+            Vector before = null;
+            for (int i = 0; i <= RING_EDGES; i++) {
+                double angle = 2 * Math.PI * (i % RING_EDGES) / RING_EDGES;
+                Vector corner = gate.toVector().add(side.clone().multiply(Math.cos(angle) * radius)).add(up.clone().multiply(Math.sin(angle) * radius));
+                if (before != null) lines.add(new GuideLines.Line(before, corner, block, size * 0.12f));
+                before = corner;
+            }
+            GuideLines.show(player, "course", lines, 12);
+            return;
+        }
         Particle.DustOptions dust = new Particle.DustOptions(last ? Color.fromRGB(0xF0C878) : Color.fromRGB(0x9FD8E8), size);
         for (int i = 0; i < RING_PARTICLES; i++) {
             double angle = 2 * Math.PI * i / RING_PARTICLES;

@@ -25,8 +25,9 @@ type LootItemRow = { item: string; chance: number };
 type AttributeRow = { key: string; id: string; value?: number; min?: number; max?: number; extras: Record<string, unknown> };
 type LevelRow = { level: string; weight: number; xpMin: number; xpMax: number; xpMode: 'value' | 'range'; items: LootItemRow[]; attributes: AttributeRow[]; extras: Record<string, unknown> };
 type SpellTrigger = 'onAttack' | 'onDamaged' | 'onDeath' | 'onTarget';
+type SpellRow = { spell: string; chance: number; extras: Record<string, unknown> };
 type BehaviorLine = { type: string; args: string[]; raw: string };
-type GoalArgSpec = { name: string; kind: 'entity' | 'spell' | 'boolean' | 'enum' | 'number' | 'string'; default?: string | number | boolean; options?: string[]; description?: string };
+type GoalArgSpec = { name: string; kind: 'entity' | 'spell' | 'boolean' | 'enum' | 'number' | 'string'; default?: string | number | boolean; /** The server takes no line without it. */ required?: boolean; options?: string[]; description?: string };
 type GoalSpec = { id: string; args: GoalArgSpec[] };
 type BehaviorSpec = { id: string; hint: string; args?: GoalArgSpec[] };
 
@@ -432,7 +433,7 @@ function BehaviorSection({ data, assets, disabled, update }: SectionProps) {
                 setSelectedState(nextId);
               }} />
               {BEHAVIOR_ACTION_SLOTS.map((slot) => (
-                <BehaviorLineList key={slot} title={slotLabel(slot)} kind="action" value={listValue(currentState[slot])} assets={assets} disabled={disabled} onChange={(value) => mutateBehavior((draft) => { draft.states[selectedState][slot] = value; })} />
+                <BehaviorLineList key={`${selectedState} ${slot}`} title={slotLabel(slot)} kind="action" value={listValue(currentState[slot])} assets={assets} disabled={disabled} onChange={(value) => mutateBehavior((draft) => { draft.states[selectedState][slot] = value; })} />
               ))}
               <TransitionEditor stateId={selectedState} states={states} assets={assets} disabled={disabled} onChange={(next) => mutateBehavior((draft) => { draft.states[selectedState].transitions = next; })} />
               <ValueField label="Raw state extras" value={customFields(currentState, [...BEHAVIOR_ACTION_SLOTS, 'transitions'])} kind="raw" disabled={disabled} onChange={(value) => mutateBehavior((draft) => { applyCustomFields(draft.states[selectedState], value, [...BEHAVIOR_ACTION_SLOTS, 'transitions']); })} />
@@ -554,20 +555,28 @@ function GoalArgsEditor({ row, assets, disabled, onChange }: { row: GoalRow; ass
 }
 
 function SpellTriggersEditor({ spells, assets, disabled, onChange }: { spells: Record<string, any>; assets: AssetCatalog; disabled: boolean; onChange: (value: Record<string, unknown>) => void }) {
-  const updateTrigger = (trigger: SpellTrigger, rows: Array<{ spell: string; chance: number; extras: Record<string, unknown> }>) => {
+  // The file names every row by its spell, so a new row waits here until one is chosen.
+  const [blank, setBlank] = useState<Partial<Record<SpellTrigger, SpellRow>>>({});
+  const updateTrigger = (trigger: SpellTrigger, rows: SpellRow[]) => {
+    setBlank((current) => ({ ...current, [trigger]: rows.find((row) => !row.spell) }));
+    const named = Object.fromEntries(rows.filter((row) => row.spell).map((row) => [row.spell, { ...row.extras, chance: row.chance }]));
+    // Only the waiting row changed
+    if (JSON.stringify(named) === JSON.stringify(asRecord(spells[trigger]))) return;
     const next = clone(spells);
-    next[trigger] = Object.fromEntries(rows.filter((row) => row.spell).map((row) => [row.spell, { ...row.extras, chance: row.chance }]));
+    next[trigger] = named;
     onChange(next);
   };
   return (
     <Stack gap="sm">
       {SPELL_TRIGGERS.map((trigger) => {
-        const rows = Object.entries(asRecord(spells[trigger])).map(([spell, raw]) => ({ spell, chance: Number(asRecord(raw).chance ?? 0), extras: omit(asRecord(raw), ['chance']) }));
+        const saved: SpellRow[] = Object.entries(asRecord(spells[trigger])).map(([spell, raw]) => ({ spell, chance: Number(asRecord(raw).chance ?? 0), extras: omit(asRecord(raw), ['chance']) }));
+        const waiting = blank[trigger];
+        const rows = waiting ? [...saved, waiting] : saved;
         return (
           <Paper key={trigger} p="md" withBorder className="slotBox">
             <Group justify="space-between" mb="sm">
               <Text fw={600}>{TRIGGER_LABELS[trigger]}</Text>
-              <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} disabled={disabled} onClick={() => updateTrigger(trigger, [...rows, { spell: '', chance: 100, extras: {} }])}>Spell</Button>
+              <Button size="xs" variant="light" leftSection={<IconPlus size={14} />} disabled={disabled || Boolean(waiting)} onClick={() => setBlank((current) => ({ ...current, [trigger]: { spell: '', chance: 100, extras: {} } }))}>Spell</Button>
             </Group>
             <Stack gap="xs">
               {rows.map((row, index) => (
@@ -701,16 +710,29 @@ function normalizeLevelKey(value: string) {
 
 function BehaviorLineList({ title, kind, without = [], value, assets, disabled, onChange }: { title: string; kind: 'action' | 'condition'; without?: string[]; value: string[]; assets: AssetCatalog; disabled: boolean; onChange: (value: string[]) => void }) {
   const specs = (kind === 'action' ? BEHAVIOR_ACTIONS : BEHAVIOR_CONDITIONS).filter((spec) => !without.includes(spec.id));
-  const rows = value.map(parseBehaviorLine);
-  const commit = (next: BehaviorLine[]) => onChange(next.map((row) => serializeBehaviorLine(row)));
-  const update = (index: number, row: BehaviorLine) => commit(rows.map((item, itemIndex) => itemIndex === index ? row : item));
+  // A row that the server would not take yet waits here, and the file keeps the line it had.
+  const [waiting, setWaiting] = useState<Record<number, { row: BehaviorLine; line: string }>>({});
+  const rows = value.map((line, index) => waiting[index]?.line === line ? waiting[index].row : parseBehaviorLine(line));
+  /** Forgets the row that waits at a place. Those after it move up if the place itself goes. */
+  const settle = (index: number, gone = false) => setWaiting((current) => Object.fromEntries(Object.entries(current)
+    .filter(([place]) => Number(place) !== index).map(([place, entry]) => [gone && Number(place) > index ? Number(place) - 1 : Number(place), entry] as const)));
+  const update = (index: number, row: BehaviorLine) => {
+    const written = writtenBehaviorLine(row, specs);
+    if (written.missing.length > 0) {
+      setWaiting((current) => ({ ...current, [index]: { row, line: value[index] } }));
+      return;
+    }
+    settle(index);
+    onChange(value.map((line, itemIndex) => itemIndex === index ? written.line : line));
+  };
   return (
     <Paper p="sm" withBorder className="slotBox">
       <Group justify="space-between" mb="xs">
         <Text fw={600} size="sm">{title}</Text>
         <Button size="compact-xs" variant="subtle" disabled={disabled} onClick={() => {
           const type = specs[0]?.id || '';
-          commit([...rows, { type, args: defaultBehaviorArgs(specs, type), raw: '' }]);
+          settle(value.length);
+          onChange([...value, writtenBehaviorLine({ type, args: defaultBehaviorArgs(specs, type), raw: '' }, specs).line]);
         }}>Add</Button>
       </Group>
       <Stack gap="xs">
@@ -721,9 +743,9 @@ function BehaviorLineList({ title, kind, without = [], value, assets, disabled, 
               <Group align="end" wrap="nowrap">
                 <Select label="type" data={specs.map((item) => ({ value: item.id, label: humanize(item.id) }))} value={row.type} disabled={disabled} searchable onChange={(value) => update(index, { type: value || '', args: defaultBehaviorArgs(specs, value || ''), raw: '' })} />
                 <Box style={{ flex: 1 }}>
-                  <BehaviorArgsEditor row={row} spec={spec} assets={assets} disabled={disabled} onChange={(args) => update(index, { ...row, args, raw: '' })} />
+                  <BehaviorArgsEditor row={row} spec={spec} missing={writtenBehaviorLine(row, specs).missing} assets={assets} disabled={disabled} onChange={(args) => update(index, { ...row, args, raw: '' })} />
                 </Box>
-                <ActionIcon color="red" variant="subtle" disabled={disabled} onClick={() => commit(rows.filter((_, itemIndex) => itemIndex !== index))}><IconTrash size={16} /></ActionIcon>
+                <ActionIcon color="red" variant="subtle" disabled={disabled} onClick={() => { settle(index, true); onChange(value.filter((_, itemIndex) => itemIndex !== index)); }}><IconTrash size={16} /></ActionIcon>
               </Group>
             </Paper>
           );
@@ -734,7 +756,7 @@ function BehaviorLineList({ title, kind, without = [], value, assets, disabled, 
   );
 }
 
-function BehaviorArgsEditor({ row, spec, assets, disabled, onChange }: { row: BehaviorLine; spec?: BehaviorSpec; assets: AssetCatalog; disabled: boolean; onChange: (args: string[]) => void }) {
+function BehaviorArgsEditor({ row, spec, missing, assets, disabled, onChange }: { row: BehaviorLine; spec?: BehaviorSpec; /** The places that have to be filled before the line is saved. */ missing: number[]; assets: AssetCatalog; disabled: boolean; onChange: (args: string[]) => void }) {
   if (!spec?.args) {
     return <TextInput label="args" value={row.args.join(';')} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value.split(';').filter(Boolean))} description={spec?.hint || 'Semicolon-separated arguments'} />;
   }
@@ -745,17 +767,18 @@ function BehaviorArgsEditor({ row, spec, assets, disabled, onChange }: { row: Be
     <div className="aetherArgsGrid">
       {spec.args.map((arg, index) => {
         const value = row.args[index] ?? String(arg.default ?? '');
+        const error = missing.includes(index) ? 'Needed. The line is saved once this is filled.' : undefined;
         const update = (next: unknown) => {
           const args = spec.args!.map((item, itemIndex) => row.args[itemIndex] ?? String(item.default ?? ''));
           args[index] = String(next ?? '');
           onChange(args);
         };
-        if (arg.kind === 'spell') return <PickerField key={arg.name} label={humanize(arg.name)} value={value} options={assets.spellbookSpells || []} opens="spellbookSpells" disabled={disabled} fallback="Spell id" description={arg.description} onChange={update} />;
+        if (arg.kind === 'spell') return <PickerField key={arg.name} label={humanize(arg.name)} value={value} options={assets.spellbookSpells || []} opens="spellbookSpells" disabled={disabled} fallback="Spell id" description={arg.description} error={error} onChange={update} />;
         if (arg.kind === 'entity') return <EntityTypeField key={arg.name} label={humanize(arg.name)} value={value} assets={assets} disabled={disabled} description={arg.description} onChange={(next) => update(stripMinecraft(next))} />;
         if (arg.kind === 'boolean') return <EnumField key={arg.name} label={humanize(arg.name)} value={value || 'false'} options={['true', 'false']} disabled={disabled} onChange={update} />;
         if (arg.kind === 'enum') return <EnumField key={arg.name} label={humanize(arg.name)} value={value} options={[...(arg.options || [])]} disabled={disabled} onChange={update} />;
-        if (arg.kind === 'number') return <NumberInput key={arg.name} label={humanize(arg.name)} description={arg.description} value={Number(value || 0)} disabled={disabled} onChange={(next) => update(next)} />;
-        return <TextInput key={arg.name} label={humanize(arg.name)} description={arg.description} value={value} disabled={disabled} onChange={(event) => update(event.currentTarget.value)} />;
+        if (arg.kind === 'number') return <NumberInput key={arg.name} label={humanize(arg.name)} description={arg.description} error={error} value={Number(value || 0)} disabled={disabled} onChange={(next) => update(next)} />;
+        return <TextInput key={arg.name} label={humanize(arg.name)} description={arg.description} error={error} value={value} disabled={disabled} onChange={(event) => update(event.currentTarget.value)} />;
       })}
     </div>
   );
@@ -836,12 +859,12 @@ function EntityTypeField({ label, value, description, assets, disabled, onChange
   return <PickerField label={label} value={String(value ?? '')} options={assets.entityTypes || []} disabled={disabled} fallback="entity type" onChange={onChange} description={description} />;
 }
 
-function PickerField({ label, value, options, disabled, fallback, description, opens, onChange }: { label: string; value: unknown; options: AssetOption[]; disabled: boolean; fallback: string; description?: string; opens?: string; onChange: (value: unknown) => void }) {
+function PickerField({ label, value, options, disabled, fallback, description, error, opens, onChange }: { label: string; value: unknown; options: AssetOption[]; disabled: boolean; fallback: string; description?: string; error?: string; opens?: string; onChange: (value: unknown) => void }) {
   const current = value == null ? '' : String(value);
   const data = uniqueOptions(options).map((option) => ({ value: option.id, label: optionLabel(option) }));
   const withCurrent = current && !data.some((option) => option.value === current) ? [...data, { value: current, label: current }] : data;
-  if (withCurrent.length === 0) return <TextInput label={label} description={description} placeholder={fallback} value={current} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)} />;
-  return <Select label={label} description={description} value={current} data={withCurrent} disabled={disabled} searchable clearable inputContainer={fileButton(opens, current)} nothingFoundMessage="No matches" onChange={(value) => onChange(value || '')} />;
+  if (withCurrent.length === 0) return <TextInput label={label} description={description} error={error} placeholder={fallback} value={current} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)} />;
+  return <Select label={label} description={description} error={error} value={current} data={withCurrent} disabled={disabled} searchable clearable inputContainer={fileButton(opens, current)} nothingFoundMessage="No matches" onChange={(value) => onChange(value || '')} />;
 }
 
 function EnumField({ label, value, options, disabled, onChange }: { label: string; value: unknown; options: string[]; disabled: boolean; onChange: (value: unknown) => void }) {
@@ -963,8 +986,37 @@ function parseGoalLine(line: string): GoalRow {
   return { priority: Number(parts[0] || 0), type: parts[1] || '', args: parts.slice(2), raw: line };
 }
 
+function joinLine(parts: unknown[]) {
+  const texts = parts.map((part) => part == null ? '' : String(part));
+  while (texts.at(-1) === '') texts.pop();
+  return texts.join(';');
+}
+
+/**
+ * The server finds every argument by its place and takes no line with an empty one before a filled one, so those get
+ * their default. Empty ones at the end are left out, unless the server needs them.
+ * @return also the places that have no default and so have to be filled first
+ */
+function writtenArgs(args: unknown[], specs?: GoalArgSpec[]) {
+  const given = args.map((arg) => arg == null ? '' : String(arg));
+  const filled = (text: string) => text !== '';
+  // Of a type that is not listed here, and of more arguments than a type has, no default is known. Those are left out.
+  if (!specs) return { texts: given.filter(filled), missing: [] as number[] };
+  const texts = [...specs.map((_, index) => given[index] ?? ''), ...given.slice(specs.length).filter(filled)];
+  const missing: number[] = [];
+  const fill = (index: number) => {
+    const fallback = String(specs[index]?.default ?? '');
+    if (fallback) texts[index] = fallback;
+    else missing.push(index);
+  };
+  specs.forEach((spec, index) => { if (spec.required && texts[index] === '') fill(index); });
+  while (texts.at(-1) === '') texts.pop();
+  texts.forEach((text, index) => { if (text === '' && !missing.includes(index)) fill(index); });
+  return { texts, missing };
+}
+
 function serializeGoalLine(row: GoalRow) {
-  return [row.priority, row.type, ...row.args].filter((part) => part !== '').join(';');
+  return joinLine([row.priority, row.type, ...writtenArgs(row.args, GOAL_TYPES.find((goal) => goal.id === row.type)?.args).texts]);
 }
 
 function defaultGoalArgs(type: string) {
@@ -976,8 +1028,10 @@ function parseBehaviorLine(line: string): BehaviorLine {
   return { type: parts[0] || '', args: parts.slice(1), raw: line };
 }
 
-function serializeBehaviorLine(row: BehaviorLine) {
-  return [row.type, ...row.args].filter((part) => part !== '').join(';');
+/** @return the line as the file gets it, and the places of the arguments that have to be filled before that */
+function writtenBehaviorLine(row: BehaviorLine, specs: BehaviorSpec[]) {
+  const { texts, missing } = writtenArgs(row.args, specs.find((spec) => spec.id === row.type)?.args);
+  return { line: joinLine([row.type, ...texts]), missing };
 }
 
 function defaultBehaviorArgs(specs: BehaviorSpec[], type: string) {
@@ -1120,7 +1174,7 @@ const BEHAVIOR_ACTIONS: BehaviorSpec[] = [
     id: 'cast_spell',
     hint: 'spell;mode;cooldown;range',
     args: [
-      { name: 'spell', kind: 'spell', default: '' },
+      { name: 'spell', kind: 'spell', default: '', required: true },
       { name: 'mode', kind: 'enum', options: ['TARGET', 'NEAREST', 'LAST_DAMAGE', 'SELF'], default: 'TARGET' },
       { name: 'cooldown', kind: 'number', default: 100 },
       { name: 'range', kind: 'number', default: 16 }
@@ -1132,7 +1186,7 @@ const BEHAVIOR_ACTIONS: BehaviorSpec[] = [
   { id: 'set_cooldown', hint: 'key;ticks', args: [{ name: 'key', kind: 'string', default: 'default' }, { name: 'ticks', kind: 'number', default: 100 }] },
   { id: 'clear_goals', hint: '', args: [] },
   { id: 'reset_default_goals', hint: '', args: [] },
-  { id: 'apply_goal_profile', hint: 'profileId', args: [{ name: 'profileId', kind: 'string', default: 'profile' }] }
+  { id: 'apply_goal_profile', hint: 'profileId', args: [{ name: 'profileId', kind: 'string', default: 'profile', required: true }] }
 ];
 
 const BEHAVIOR_CONDITIONS: BehaviorSpec[] = [

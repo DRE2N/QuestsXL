@@ -7,6 +7,7 @@ import de.erethon.questsxl.common.script.QConfigLoader;
 import de.erethon.questsxl.common.QRegistries;
 import de.erethon.questsxl.error.FriendlyError;
 import de.erethon.questsxl.player.QPlayer;
+import de.erethon.questsxl.player.QPlayerDao;
 import de.erethon.questsxl.runtime.MainThreadExecutor;
 import net.kyori.adventure.text.Component;
 import org.bukkit.Bukkit;
@@ -68,11 +69,25 @@ public class PeriodicQuestManager {
     public PeriodicQuestManager(QuestsXL plugin, File configFile) {
         this.plugin = plugin;
         this.configFile = configFile;
-        load();
+        if (load()) loadStateFromDatabase();
         startResetScheduler();
     }
 
-    public void load() {
+    /** Takes a changed configuration. The quests that are on offer stay until the next reset. */
+    public void reload() {
+        if (!load()) return;
+        selectQuests();
+        syncOnlinePlayers();
+    }
+
+    void replaceQuest(QQuest old, QQuest replacement) {
+        for (List<QQuest> active : List.of(activeDailyQuests, activeWeeklyQuests)) {
+            if (replacement == null) active.remove(old);
+            else active.replaceAll(quest -> quest == old ? replacement : quest);
+        }
+    }
+
+    private boolean load() {
         if (!configFile.exists()) {
             createDefaultConfig();
         }
@@ -85,10 +100,11 @@ public class PeriodicQuestManager {
             loadDailyConfig();
             loadWeeklyConfig();
             chronicle.load(config.getConfigurationSection("chronicle"), configFile.getName());
-            loadStateFromDatabase();
+            return true;
         } catch (Exception e) {
             plugin.getErrors().add(new FriendlyError("PeriodicQuests", "Failed to load periodic quests", e.getMessage(), "Check your periodicQuests.yml configuration"));
             e.printStackTrace();
+            return false;
         }
     }
 
@@ -113,8 +129,6 @@ public class PeriodicQuestManager {
                 dailyCompletionRewards.addAll(rewards);
             }
         }
-
-        lastDailyReset = dailySection.getLong("lastReset", 0);
     }
 
     private void loadWeeklyConfig() {
@@ -141,8 +155,6 @@ public class PeriodicQuestManager {
                 weeklyCompletionRewards.addAll(rewards);
             }
         }
-
-        lastWeeklyReset = weeklySection.getLong("lastReset", 0);
     }
 
     private void loadStateFromDatabase() {
@@ -416,12 +428,13 @@ public class PeriodicQuestManager {
         UUID characterId = player.getCharacterId();
         if (!progressLoads.add(characterId)) return;
         var dbManager = plugin.getDatabaseManager();
-        dbManager.submitGlobalOperation("periodic-progress", () -> readProgress(characterId))
-                .whenComplete((progress, error) -> MainThreadExecutor.execute(() -> {
+        dbManager.submitGlobalOperation("periodic-progress", () -> readProgress(dbManager.getPlayerDao(), characterId))
+                .whenComplete((loaded, error) -> MainThreadExecutor.execute(() -> {
                     progressLoads.remove(characterId);
                     if (closed || error != null || player.isClosed()
                             || plugin.getDatabaseManager().getCurrentPlayerByUUID(player.getUUID()) != player) return;
-                    progressCache.put(characterId, progress);
+                    // What was completed since is newer
+                    PeriodicProgress progress = progressCache.computeIfAbsent(characterId, ignored -> loaded);
                     removeInactivePeriodicQuests(player, progress);
                     applyActivePeriodicQuests(player, progress);
                 }));
@@ -456,29 +469,67 @@ public class PeriodicQuestManager {
         }
     }
 
-    public void onQuestComplete(QPlayer player, QQuest quest) {
+    /** A finished quest of this period that has to be stored. */
+    public record Completion(UUID characterId, String quest, boolean daily, boolean weekly, Set<String> dailyIds, Set<String> weeklyIds) {
+
+        /** For the transaction that ends the quest. */
+        Update store(QPlayerDao dao) {
+            long completedAt = System.currentTimeMillis();
+            if (daily) dao.savePeriodicQuestProgress(characterId, "DAILY", quest, completedAt, false);
+            if (weekly) dao.savePeriodicQuestProgress(characterId, "WEEKLY", quest, completedAt, false);
+            PeriodicProgress progress = readProgress(dao, characterId);
+            List<PendingReward.Kind> earned = new ArrayList<>();
+            if (daily) earned.add(PendingReward.Kind.DAILY);
+            if (weekly) earned.add(PendingReward.Kind.WEEKLY);
+            if (daily && !progress.dailyBonusClaimed() && progress.daily().containsAll(dailyIds)) {
+                dao.setPeriodicBonusClaimed(characterId, "DAILY", true);
+                progress = progress.withDaily(progress.daily(), true);
+                earned.add(PendingReward.Kind.DAILY_BONUS);
+            }
+            if (weekly && !progress.weeklyBonusClaimed() && progress.weekly().containsAll(weeklyIds)) {
+                dao.setPeriodicBonusClaimed(characterId, "WEEKLY", true);
+                progress = progress.withWeekly(progress.weekly(), true);
+                earned.add(PendingReward.Kind.WEEKLY_BONUS);
+            }
+            return new Update(progress, earned);
+        }
+    }
+
+    record Update(PeriodicProgress progress, List<PendingReward.Kind> earned) { }
+
+    /** @return null if the quest is none of this period */
+    public Completion complete(QPlayer player, QQuest quest) {
         List<QQuest> daily = getActiveDailyQuests(player);
         List<QQuest> weekly = getActiveWeeklyQuests(player);
         boolean isDaily = daily.contains(quest);
         boolean isWeekly = weekly.contains(quest);
+        if (!isDaily && !isWeekly) return null;
+        // At once, so that nothing hands out the quest again until it is stored
+        progressCache.computeIfPresent(player.getCharacterId(), (ignored, progress) -> {
+            if (isDaily) progress = progress.withDaily(with(progress.daily(), quest.getName()), progress.dailyBonusClaimed());
+            return isWeekly ? progress.withWeekly(with(progress.weekly(), quest.getName()), progress.weeklyBonusClaimed()) : progress;
+        });
+        return new Completion(player.getCharacterId(), quest.getName(), isDaily, isWeekly, questIds(daily), questIds(weekly));
+    }
 
-        var dbManager = plugin.getDatabaseManager();
-        if (dbManager == null) return;
-        if (!isDaily && !isWeekly) return;
-        UUID characterId = player.getCharacterId();
-        Set<String> dailyIds = questIds(daily);
-        Set<String> weeklyIds = questIds(weekly);
-        dbManager.submitGlobalOperation("periodic-progress", () -> completePeriodicQuest(
-                characterId, quest.getName(), isDaily, isWeekly, dailyIds, weeklyIds))
-                .whenComplete((update, error) -> MainThreadExecutor.execute(() -> {
-                    if (closed || error != null || player.isClosed()
-                            || plugin.getDatabaseManager().getCurrentPlayerByUUID(player.getUUID()) != player) return;
-                    progressCache.put(characterId, update.progress());
-                    if (isDaily) grantMarks(player, chronicle.marksPerDaily());
-                    if (isWeekly) grantMarks(player, chronicle.marksPerWeekly());
-                    if (update.grantDaily()) grantDailyBonus(player);
-                    if (update.grantWeekly()) grantWeeklyBonus(player);
-                }));
+    private static Set<String> with(Set<String> quests, String added) {
+        Set<String> result = new HashSet<>(quests);
+        result.add(added);
+        return result;
+    }
+
+    void stored(UUID characterId, Update update) {
+        if (!closed) progressCache.put(characterId, update.progress());
+    }
+
+    void pay(QPlayer player, PendingReward.Kind kind) {
+        switch (kind) {
+            case DAILY -> grantMarks(player, chronicle.marksPerDaily());
+            case WEEKLY -> grantMarks(player, chronicle.marksPerWeekly());
+            case DAILY_BONUS -> grantDailyBonus(player);
+            case WEEKLY_BONUS -> grantWeeklyBonus(player);
+            default -> throw new IllegalArgumentException(kind + " is no reward of a daily or weekly quest");
+        }
     }
 
     private void grantDailyBonus(QPlayer player) {
@@ -704,8 +755,7 @@ public class PeriodicQuestManager {
         });
     }
 
-    private PeriodicProgress readProgress(UUID characterId) {
-        var playerDao = plugin.getDatabaseManager().getPlayerDao();
+    private static PeriodicProgress readProgress(QPlayerDao playerDao, UUID characterId) {
         Set<String> daily = playerDao.getPeriodicQuestProgress(characterId, "DAILY").stream()
                 .map(data -> data.questId).collect(java.util.stream.Collectors.toSet());
         Set<String> weekly = playerDao.getPeriodicQuestProgress(characterId, "WEEKLY").stream()
@@ -713,36 +763,16 @@ public class PeriodicQuestManager {
         boolean dailyBonus = playerDao.getPeriodicBonusClaimed(characterId, "DAILY").orElse(false);
         boolean weeklyBonus = playerDao.getPeriodicBonusClaimed(characterId, "WEEKLY").orElse(false);
         return new PeriodicProgress(daily, weekly, dailyBonus, weeklyBonus,
-                readSwaps(characterId, DAILY_REROLL), readSwaps(characterId, WEEKLY_REROLL));
+                readSwaps(playerDao, characterId, DAILY_REROLL), readSwaps(playerDao, characterId, WEEKLY_REROLL));
     }
 
-    private Map<String, String> readSwaps(UUID characterId, String type) {
+    private static Map<String, String> readSwaps(QPlayerDao playerDao, UUID characterId, String type) {
         Map<String, String> swaps = new HashMap<>();
-        for (var data : plugin.getDatabaseManager().getPlayerDao().getPeriodicQuestProgress(characterId, type)) {
+        for (var data : playerDao.getPeriodicQuestProgress(characterId, type)) {
             int split = data.questId.indexOf('>');
             if (split > 0) swaps.put(data.questId.substring(0, split), data.questId.substring(split + 1));
         }
         return swaps;
-    }
-
-    private CompletionUpdate completePeriodicQuest(UUID characterId, String questId, boolean daily, boolean weekly,
-                                                     Set<String> activeDaily, Set<String> activeWeekly) {
-        var playerDao = plugin.getDatabaseManager().getPlayerDao();
-        long completedAt = System.currentTimeMillis();
-        if (daily) playerDao.savePeriodicQuestProgress(characterId, "DAILY", questId, completedAt, false);
-        if (weekly) playerDao.savePeriodicQuestProgress(characterId, "WEEKLY", questId, completedAt, false);
-        PeriodicProgress progress = readProgress(characterId);
-        boolean grantDaily = daily && !progress.dailyBonusClaimed() && progress.daily().containsAll(activeDaily);
-        boolean grantWeekly = weekly && !progress.weeklyBonusClaimed() && progress.weekly().containsAll(activeWeekly);
-        if (grantDaily) {
-            playerDao.setPeriodicBonusClaimed(characterId, "DAILY", true);
-            progress = progress.withDaily(progress.daily(), true);
-        }
-        if (grantWeekly) {
-            playerDao.setPeriodicBonusClaimed(characterId, "WEEKLY", true);
-            progress = progress.withWeekly(progress.weekly(), true);
-        }
-        return new CompletionUpdate(progress, grantDaily, grantWeekly);
     }
 
     private Set<String> questIds(Collection<QQuest> quests) {
@@ -789,8 +819,6 @@ public class PeriodicQuestManager {
 
     private record PeriodicState(long lastDailyReset, long lastWeeklyReset,
                                  String dailyQuests, String weeklyQuests) { }
-
-    private record CompletionUpdate(PeriodicProgress progress, boolean grantDaily, boolean grantWeekly) { }
 
     private record PeriodicProgress(Set<String> daily, Set<String> weekly,
                                     boolean dailyBonusClaimed, boolean weeklyBonusClaimed,

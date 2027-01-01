@@ -66,6 +66,23 @@ class ContentCompilerTest {
     }
 
     @Test
+    void warnsAboutQuestObjectivesWithoutKey() {
+        String yaml = """
+                stages:
+                  - id: 1
+                    objectives:
+                      - 'message: Hello'
+                      - {key: talk, type: message, message: Hello}
+                """;
+        var compiler = new ContentCompiler(new ContentValidatorRegistry());
+        var result = compiler.compile(List.of(source(ContentKind.QUEST, "hunt", "quests/hunt.yml", yaml), source(ContentKind.EVENT, "hunt", "events/hunt.yml", yaml)));
+
+        assertTrue(result.valid(), () -> result.diagnostics().toString());
+        var found = result.diagnostics().stream().filter(diagnostic -> diagnostic.code().equals("QXL-OBJECTIVE-WITHOUT-KEY")).toList();
+        assertEquals(List.of("quests/hunt.yml stages.1.objectives[0] 4"), found.stream().map(d -> d.source() + " " + d.path() + " " + d.line()).toList());
+    }
+
+    @Test
     void validatesUnusedDeclarationsAtTheDefinition() {
         var compiler = new ContentCompiler(new ContentValidatorRegistry());
         var result = compiler.compile(List.of(source(ContentKind.MACRO, "common", "macros/common.yml", """
@@ -255,6 +272,32 @@ class ContentCompilerTest {
 
         ContentCompilation resolved = compiler.compile(List.of(interaction,
                 source(ContentKind.BLOCK_COLLECTION, "dwarvenruins", "blocks/dwarvenruins.yml", "world: Erethon\n")));
+        assertTrue(resolved.valid(), () -> resolved.diagnostics().toString());
+    }
+
+    @Test
+    void regionReferencesAreCheckedOnlyWithTheRegionFile() {
+        ContentValidatorRegistry registry = new ContentValidatorRegistry();
+        registry.registerComponent(new ComponentDescriptor("enter_region", List.of(
+                ComponentValidators.regionReference("region"))));
+        var compiler = new ContentCompiler(registry);
+        ContentSource interaction = source(ContentKind.INTERACTION, "gate", "interactions/gate.yml", """
+                onStart:
+                  - 'enter_region: region=Greel'
+                """);
+
+        ContentCompilation unknown = compiler.compile(List.of(interaction));
+        assertTrue(unknown.valid(), () -> unknown.diagnostics().toString());
+
+        ContentCompilation missing = compiler.compile(List.of(interaction,
+                source(ContentKind.REGION, "regions", "regions.yml", "arvisburg:\n  world: Erethon\n")));
+        ContentDiagnostic diagnostic = missing.diagnostics().stream()
+                .filter(value -> value.code().equals("QXL-UNKNOWN-REGION"))
+                .findFirst().orElseThrow();
+        assertEquals("onStart[0].region", diagnostic.path());
+
+        ContentCompilation resolved = compiler.compile(List.of(interaction,
+                source(ContentKind.REGION, "regions", "regions.yml", "greel:\n  world: Erethon\n")));
         assertTrue(resolved.valid(), () -> resolved.diagnostics().toString());
     }
 

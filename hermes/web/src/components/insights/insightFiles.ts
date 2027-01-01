@@ -17,9 +17,9 @@ const FOLDERS: Array<[string, string]> = [
 
 /** Types that are a single file. */
 const SINGLE_FILES: Record<string, string> = {
-  'Aether/mob-attribute-curves.yml': 'aetherCurves', 'Aether/mob-spawns.yml': 'aetherSpawns', 'Hephaestus/cosmetics.yml': 'hephaestusCosmetics', 'Hephaestus/silk_drops.yml': 'hephaestusSilkDrops', 'Hephaestus/refining.yml': 'hephaestusRefining',
+  'Aether/mob-attribute-curves.yml': 'aetherCurves', 'Aether/mob-spawns.yml': 'aetherSpawns', 'Hephaestus/cosmetics.yml': 'hephaestusCosmetics', 'Hephaestus/silk_drops.yml': 'hephaestusSilkDrops', 'Hephaestus/refining.yml': 'hephaestusRefining', 'Hephaestus/repair.yml': 'hephaestusRepair', 'Hephaestus/materials.yml': 'hephaestusMaterials',
   'Hecate/combat.yml': 'hecateCombat', 'Hecate/masteries.yml': 'hecateMasteries', 'Hecate/trials.yml': 'hecateTrials', 'Hecate/travelLooks.yml': 'hecateTravelLooks',
-  'QuestsXL/worldPoints.yml': 'worldPoints', 'Factions/buildingTags.yml': 'factionsBuildingTags', 'Factions/home/home.yml': 'factionsHome', 'Factions/titles.yml': 'factionsTitles',
+  'QuestsXL/worldPoints.yml': 'worldPoints', 'QuestsXL/eventChains.yml': 'eventChains', 'Factions/buildingTags.yml': 'factionsBuildingTags', 'Factions/home/home.yml': 'factionsHome', 'Factions/titles.yml': 'factionsTitles',
   'Factions/hunger.yml': 'factionsHunger', 'Ariadne/powers.yml': 'ariadnePowers', 'Ariadne/trials.yml': 'ariadneTrials', 'Factions/living/living.yml': 'factionsLiving', 'QuestsXL/incidents.yml': 'incidents',
   ...Object.fromEntries(['upgrades:WarUpgrades', 'logistics', 'campaign', 'scoring', 'edicts', 'population', 'gear', 'metas', 'landsturm', 'economy', 'charters', 'quarter'].map((entry) => {
     const [file, type = file[0].toUpperCase() + file.slice(1)] = entry.split(':');

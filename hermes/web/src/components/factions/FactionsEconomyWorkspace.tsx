@@ -1,7 +1,12 @@
 import { useMemo } from 'react';
-import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Tabs, Text, Title, TextInput } from '@mantine/core';
+import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, ScrollArea, Select, SimpleGrid, Stack, Switch, Table, Tabs, Text, Title } from '@mantine/core';
 import { parseDocument } from 'yaml';
+import type { AssetCatalog } from '../../api/types';
+import { humanize } from '../../model/labels';
+import { AssetMultiSelect, AssetSelect } from '../fields/AssetSelect';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
+import { craftingItems } from '../hephaestus/HephaestusWorkspace';
+import { deliveryItem, deliveryProblems } from './deliveries';
 import { RESOURCES, resourceProblem } from './factionsResources';
 import { projectProblems } from './projects';
 import { TownProjects } from './TownProjects';
@@ -12,14 +17,17 @@ type Data = Record<string, any>;
  * Editor for plugins/Factions/war/economy.yml: offline safety, territory upkeep, the member economy view and
  * the items members can deliver. Mirrors EconomyRules.validate.
  */
-export function FactionsEconomyWorkspace({ selectedPath, yaml, disabled, onYamlChange }: { selectedPath: string; yaml: string; disabled: boolean; onYamlChange: (yaml: string) => void }) {
+export function FactionsEconomyWorkspace({ selectedPath, yaml, assets, disabled, onYamlChange }: { selectedPath: string; yaml: string; assets: AssetCatalog; disabled: boolean; onYamlChange: (yaml: string) => void }) {
   const parsed = useMemo(() => parseYaml(yaml), [yaml]);
   const data = parsed.data;
   const upkeep: Data = data.upkeep && typeof data.upkeep === 'object' ? data.upkeep : {};
   const disbanding: Data = data.disbanding && typeof data.disbanding === 'object' ? data.disbanding : {};
   const town: Data = data.townContracts && typeof data.townContracts === 'object' ? data.townContracts : {};
   const deliveries: Data = data.deliveries && typeof data.deliveries === 'object' ? data.deliveries : {};
-  const hints = validate(data);
+  const items = craftingItems(assets);
+  const known = useMemo(() => new Set(items.map(({ value }) => value)), [items]);
+  const hidden = Array.isArray(data.hiddenResources) ? data.hiddenResources.map((resource: unknown) => String(resource).toUpperCase()) : [];
+  const hints = validate(data, known);
 
   const setIn = (path: Array<string>, value: unknown) => {
     const doc = parseDocument(yaml || '{}');
@@ -85,6 +93,13 @@ export function FactionsEconomyWorkspace({ selectedPath, yaml, disabled, onYamlC
                 </Paper>
                 <Paper p="md" withBorder className="slotBox">
                   <Stack gap="sm">
+                    <Text fw={700}>Unfinished goods</Text>
+                    <AssetMultiSelect label="Hidden from players" hint="Menus leave these goods out, unless a town still has some, and no building costs them. Take one out of the list when it is ready." placeholder="None" choices={RESOURCES.map((resource) => ({ value: resource, label: humanize(resource) }))} value={hidden} disabled={disabled}
+                      onChange={(next) => next.length > 0 ? setIn(['hiddenResources'], next) : deleteIn(['hiddenResources'])} />
+                  </Stack>
+                </Paper>
+                <Paper p="md" withBorder className="slotBox">
+                  <Stack gap="sm">
                     <Group gap="xs"><Text fw={700}>Territory upkeep</Text><Badge color={upkeep.enabled === true ? 'green' : 'gray'} variant="light">{upkeep.enabled === true ? 'on' : 'off'}</Badge></Group>
                     <Text size="sm" c="dimmed">Each economy cycle a town pays Herone for land beyond its free regions: cost per region × (regions − free regions) ^ growth. A town that cannot pay produces less in that cycle; nothing else is lost.</Text>
                     <Switch label="Charge upkeep" checked={upkeep.enabled === true} disabled={disabled} onChange={(event) => setIn(['upkeep', 'enabled'], event.currentTarget.checked)} />
@@ -123,16 +138,16 @@ export function FactionsEconomyWorkspace({ selectedPath, yaml, disabled, onYamlC
             </Tabs.Panel>
             <Tabs.Panel value="deliveries" pt="md">
               <Stack gap="sm">
-                <Text size="sm" c="dimmed">Items members can hand in for a town resource. The member view asks for the delivered resource with the largest shortage. Items with custom names or other data are never taken. Items from the builder's depot need at least as many per unit as the depot gives for it; the server raises lower numbers.</Text>
+                <Text size="sm" c="dimmed">Items members can hand in for a town resource. The member view asks for the delivered resource with the largest shortage. Items with a name of their own are taken as well. For our iron and copper ingots, the vanilla ones count too. Items from the builder's depot need at least as many per unit as the depot gives for it; the server raises lower numbers.</Text>
                 <Table withTableBorder>
-                  <Table.Thead><Table.Tr><Table.Th>Resource</Table.Th><Table.Th>Item (Minecraft material)</Table.Th><Table.Th>Items per unit</Table.Th><Table.Th /></Table.Tr></Table.Thead>
+                  <Table.Thead><Table.Tr><Table.Th>Resource</Table.Th><Table.Th>Item</Table.Th><Table.Th>Items per unit</Table.Th><Table.Th /></Table.Tr></Table.Thead>
                   <Table.Tbody>
                     {Object.keys(deliveries).map((key) => {
                       const entry: Data = deliveries[key] && typeof deliveries[key] === 'object' ? deliveries[key] : {};
                       return (
                         <Table.Tr key={key}>
                           <Table.Td><Select data={[key, ...unused]} value={key} disabled={disabled} searchable onChange={(value) => value && renameDelivery(key, value)} /></Table.Td>
-                          <Table.Td><TextInput value={String(entry.item ?? '')} disabled={disabled} onChange={(event) => setIn(['deliveries', key, 'item'], event.currentTarget.value.toUpperCase())} /></Table.Td>
+                          <Table.Td><AssetSelect label={`Item for ${humanize(key)}`} hideLabel opens="hephaestusItems" placeholder="Choose an item" choices={items} value={deliveryItem(entry.item)} disabled={disabled} onChange={(item) => item !== deliveryItem(entry.item) && setIn(['deliveries', key, 'item'], item)} /></Table.Td>
                           <Table.Td><NumberInput value={Number(entry.itemsPerUnit ?? 1)} min={1} max={2304} disabled={disabled} onChange={(value) => setIn(['deliveries', key, 'itemsPerUnit'], Math.floor(Number(value || 1)))} /></Table.Td>
                           <Table.Td><ActionIcon color="red" variant="subtle" disabled={disabled} onClick={() => deleteIn(['deliveries', key])} aria-label="Remove">✕</ActionIcon></Table.Td>
                         </Table.Tr>
@@ -176,7 +191,7 @@ function upkeepCost(upkeep: Data, regions: number): number {
   return taxed > 0 ? Math.round(Number(upkeep.heronePerRegion ?? 25) * Math.pow(taxed, Number(upkeep.growth ?? 1.3))) : 0;
 }
 
-function validate(data: Data): string[] {
+function validate(data: Data, known: ReadonlySet<string>): string[] {
   const problems: string[] = [];
   for (const key of ['offlineSafe', 'memberView']) {
     if (key in data && typeof data[key] !== 'boolean') problems.push(`${key} must be true or false.`);
@@ -213,23 +228,11 @@ function validate(data: Data): string[] {
     if (Number(dis.escalationPerWeek ?? 0.5) < 0) problems.push('disbanding.escalationPerWeek must be at least 0.');
     if (Number(dis.minimumUpkeep ?? 25) < 0) problems.push('disbanding.minimumUpkeep must be at least 0.');
   }
-  const deliveries = data.deliveries;
-  if (deliveries && typeof deliveries === 'object') {
-    const used = new Set<string>();
-    for (const [key, entry] of Object.entries<any>(deliveries)) {
-      const where = `deliveries.${key}: `;
-      const problem = resourceProblem(key);
-      if (problem) problems.push(`${where}${problem}.`);
-      if (!entry || typeof entry !== 'object') {
-        problems.push(`${where}must be a section with item and itemsPerUnit.`);
-        continue;
-      }
-      const item = String(entry.item ?? '').trim().toUpperCase().replace(/^MINECRAFT:/, '');
-      if (!/^[A-Z0-9_]+$/.test(item)) problems.push(`${where}item '${entry.item ?? ''}' is not an item.`);
-      else if (used.has(item)) problems.push(`${where}item ${item} is already used for another resource.`);
-      else used.add(item);
-      if ('itemsPerUnit' in entry && (!Number.isInteger(entry.itemsPerUnit) || entry.itemsPerUnit < 1)) problems.push(`${where}itemsPerUnit must be a whole number of at least 1.`);
-    }
+  problems.push(...deliveryProblems(data.deliveries, known));
+  if (data.hiddenResources != null && !Array.isArray(data.hiddenResources)) problems.push('hiddenResources must be a list.');
+  for (const key of Array.isArray(data.hiddenResources) ? data.hiddenResources : []) {
+    const problem = resourceProblem(String(key));
+    if (problem) problems.push(`hiddenResources: ${problem}.`);
   }
   return problems;
 }

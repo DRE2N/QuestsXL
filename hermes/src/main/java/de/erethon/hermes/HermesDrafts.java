@@ -85,9 +85,19 @@ final class HermesDrafts {
         Path file = file(type, relative), info = infoFile(type, relative);
         Files.createDirectories(file.getParent());
         Files.createDirectories(info.getParent());
-        Files.writeString(info, GSON.toJson(new Info(path, author, baseVersion)), StandardCharsets.UTF_8);
-        Files.writeString(file, yaml, StandardCharsets.UTF_8);
+        write(info, info, GSON.toJson(new Info(path, author, baseVersion)));
+        write(file, info, yaml);
         return null;
+    }
+
+    /**
+     * Writes the whole text or nothing, also if the server stops meanwhile. The unfinished file is beside the infos,
+     * because every file anywhere else counts as a draft.
+     */
+    private static void write(Path file, Path info, String text) throws IOException {
+        Path part = info.resolveSibling(file.getFileName() + ".part");
+        Files.writeString(part, text, StandardCharsets.UTF_8);
+        MapUpdateStore.replace(part, file);
     }
 
     /** Whether writing the text would drop a draft that its author has not seen. */
@@ -107,7 +117,7 @@ final class HermesDrafts {
         Path target = file(type, nextRelative), info = infoFile(type, nextRelative);
         Files.createDirectories(target.getParent());
         Files.createDirectories(info.getParent());
-        Files.writeString(info, GSON.toJson(new Info(nextPath, draft.author(), draft.baseVersion())), StandardCharsets.UTF_8);
+        write(info, info, GSON.toJson(new Info(nextPath, draft.author(), draft.baseVersion())));
         Files.move(file(type, relative), target, StandardCopyOption.REPLACE_EXISTING);
         Files.deleteIfExists(infoFile(type, relative));
     }

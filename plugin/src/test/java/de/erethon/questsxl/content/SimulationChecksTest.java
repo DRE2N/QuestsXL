@@ -33,12 +33,12 @@ class SimulationChecksTest {
     @Test
     void playsQuests() {
         assertEquals(List.of("QXL-SIMULATION stages.0"), check(ContentKind.QUEST, "stages: [{id: 0}]"));
-        assertEquals(List.of(), check(ContentKind.QUEST, "stages: [{id: 0, objectives: ['kill_mob: mobs=Wolf; goal=5']}]"));
+        assertEquals(List.of(), check(ContentKind.QUEST, "stages: [{id: 0, objectives: [{key: hunt, type: kill_mob, mobs: Wolf, goal: 5}]}]"));
     }
 
     @Test
     void decidesWhereOnlyOptionsEndTheStage() {
-        String decision = "stages: [{id: 0, objectives: {decide: {type: impossible}, keep: {type: interact_mob, mob: Wolf, optional: true%s}}}, {id: 1, objectives: ['wait: duration=5']}]";
+        String decision = "stages: [{id: 0, objectives: {decide: {type: impossible}, keep: {type: interact_mob, mob: Wolf, optional: true%s}}}, {id: 1, objectives: {rest: {type: wait, duration: 5}}}]";
         assertEquals(List.of(), check(ContentKind.QUEST, decision.formatted(", onComplete: {next: {type: stage, stage: 1}}")));
         assertEquals(List.of("QXL-SIMULATION stages.0.objectives.decide"), check(ContentKind.QUEST, decision.formatted("")));
     }

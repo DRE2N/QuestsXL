@@ -154,6 +154,17 @@ public final class NamedLocationRegistry {
         }
     }
 
+    /** @return brings back the locations as they are now, without writing them */
+    public synchronized Runnable remember() {
+        Map<String, NamedLocation> before = new LinkedHashMap<>(locations);
+        return () -> {
+            synchronized (this) {
+                locations.clear();
+                locations.putAll(before);
+            }
+        };
+    }
+
     public File getFile() {
         return file;
     }

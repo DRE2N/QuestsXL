@@ -3,7 +3,6 @@ package de.erethon.questsxl.livingworld.region;
 
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.quest.QQuest;
-import de.erethon.questsxl.quest.QuestManager;
 import org.bukkit.Location;
 import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.MemoryConfiguration;
@@ -17,13 +16,13 @@ import java.util.Set;
 public class QRegion {
 
     QuestsXL plugin = QuestsXL.get();
-    QuestManager questManager = plugin.getQuestManager();
     public long lastAccessed;
 
     private String id;
     private Location pos1;
     private Location pos2;
-    private QQuest linkedQuest;
+    /** By name, because the quest can be loaded later or be replaced. */
+    private String linkedQuest;
     private final Set<RegionFlag> questFlags = new HashSet<>();
     private final Set<RegionFlag> publicFlags = new HashSet<>();
 
@@ -69,11 +68,11 @@ public class QRegion {
     }
 
     public QQuest getLinkedQuest() {
-        return linkedQuest;
+        return plugin.getQuestManager() == null ? null : plugin.getQuestManager().getByName(linkedQuest);
     }
 
     public void setLinkedQuest(QQuest linkedQuest) {
-        this.linkedQuest = linkedQuest;
+        this.linkedQuest = linkedQuest == null ? null : linkedQuest.getName();
     }
 
     public String getId() {
@@ -135,14 +134,14 @@ public class QRegion {
         if(obj == null) { return false; }
         if(!(obj instanceof QRegion)) { return false; }
         QRegion other = (QRegion) obj;
-        return other.getPos1().equals(this.getPos1()) && other.getPos2().equals(this.getPos2()) && other.getLinkedQuest() == this.getLinkedQuest();
+        return other.getPos1().equals(this.getPos1()) && other.getPos2().equals(this.getPos2()) && java.util.Objects.equals(other.linkedQuest, linkedQuest);
     }
 
     public void load(ConfigurationSection section) {
         pos1 = section.getLocation("pos1");
         pos2 = section.getLocation("pos2");
         if (section.contains("quest")) {
-            linkedQuest = questManager.getByName(section.getString("quest"));
+            linkedQuest = section.getString("quest");
         }
         if (section.contains("publicFlags")) {
             for (String s : section.getStringList("publicFlags")) {
@@ -172,7 +171,7 @@ public class QRegion {
         config.set("pos1", pos1);
         config.set("pos2", pos2);
         if (linkedQuest != null) {
-            config.set("quest", linkedQuest.getName());
+            config.set("quest", linkedQuest);
         }
         List<String> list = new ArrayList<>();
         for (RegionFlag s : publicFlags) {

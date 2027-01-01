@@ -74,6 +74,11 @@ public class TutorialListener implements Listener {
     @EventHandler
     public void onPlaceChanged(NamedLocationChangedEvent event) {
         if (!event.getLocationId().toLowerCase(Locale.ROOT).startsWith(TutorialPlaces.GROUP + ".")) return;
+        reload();
+    }
+
+    /** Takes the places from the named locations again. */
+    public void reload() {
         loadPlaces();
         InstanceManager instances = plugin.getInstanceManager();
         if (instances == null) return;

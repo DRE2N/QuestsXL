@@ -27,6 +27,8 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
+import java.util.logging.Level;
+import java.util.logging.Logger;
 
 public class HermesModelFileService {
 
@@ -43,6 +45,11 @@ public class HermesModelFileService {
         this.plugin = plugin;
         this.maxUploadBytes = maxUploadBytes;
         this.backupRoot = plugin.getDataFolder().toPath().resolve("web-backups").resolve("daedalusModels");
+    }
+
+    /** One byte more than a model may have: enough to notice one that is too large without reading all of it. */
+    public int mostBytesToRead() {
+        return (int) Math.min(maxUploadBytes + 1, Integer.MAX_VALUE - 8);
     }
 
     public List<Map<String, Object>> listModels() throws IOException {
@@ -375,20 +382,8 @@ public class HermesModelFileService {
         dto.put("message", throwable.getMessage() == null ? throwable.toString() : throwable.getMessage());
         dto.put("location", location == null ? "" : location);
         dto.put("hint", "");
-        dto.put("stacktrace", stacktrace(throwable, 32));
-        dto.put("stackPreview", stacktrace(throwable, 3));
+        // The trace is for whoever runs the server, not for the browser.
+        Logger.getLogger("Hermes").log(Level.WARNING, dto.get("title") + " (" + dto.get("location") + ")", throwable);
         return dto;
-    }
-
-    private static String stacktrace(Throwable throwable, int maxLines) {
-        StringBuilder builder = new StringBuilder();
-        StackTraceElement[] trace = throwable.getStackTrace();
-        for (int i = 0; i < Math.min(trace.length, maxLines); i++) {
-            if (!builder.isEmpty()) {
-                builder.append('\n');
-            }
-            builder.append(trace[i]);
-        }
-        return builder.toString();
     }
 }
