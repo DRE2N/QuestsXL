@@ -1,3 +1,8 @@
+# What skills and mobs are measured against: a player with the usual equipment of the level, and a normal mob of it.
+# Hermes multiplies coefficients with the attributes of the caster. The targets are for reading.
+# Level 1 is without equipment. In a real fight a player deals about 1.5 x attack per second, before resistance.
+# Fights alone should take 7-10 s against trash, 10-15 s in dungeons, 16-23 s against veterans and 30-45 s against elites.
+# The mob of pve is rank trash of Aether/mob-attribute-curves.yml. Change both together.
 version: 1
 profiles:
   level_1:
@@ -6,84 +11,142 @@ profiles:
     pvp:
       caster:
         attributes:
-          minecraft:advantage_physical: 10
-          minecraft:advantage_magical: 10
+          minecraft:advantage_physical: 37
+          minecraft:advantage_magical: 37
           minecraft:stat_healingpower: 10
           minecraft:stat_healing_power: 10
-          minecraft:max_health: 100
+          minecraft:max_health: 398
       target:
         attributes:
-          minecraft:max_health: 100
-          minecraft:resistance_physical: 5
-          minecraft:resistance_magical: 5
+          minecraft:max_health: 398
+          minecraft:resistance_physical: 37
+          minecraft:resistance_magical: 37
     pve:
       caster:
         attributes:
-          minecraft:advantage_physical: 10
-          minecraft:advantage_magical: 10
+          minecraft:advantage_physical: 37
+          minecraft:advantage_magical: 37
           minecraft:stat_healingpower: 10
           minecraft:stat_healing_power: 10
-          minecraft:max_health: 100
+          minecraft:max_health: 398
       target:
         attributes:
-          minecraft:max_health: 35
-          minecraft:resistance_physical: 2
-          minecraft:resistance_magical: 2
+          minecraft:max_health: 300
+          minecraft:resistance_physical: 37
+          minecraft:resistance_magical: 37
+  level_5:
+    label: Level 5
+    level: 5
+    pvp:
+      caster:
+        attributes:
+          minecraft:advantage_physical: 89
+          minecraft:advantage_magical: 89
+          minecraft:stat_healingpower: 20
+          minecraft:stat_healing_power: 20
+          minecraft:max_health: 930
+      target:
+        attributes:
+          minecraft:max_health: 930
+          minecraft:resistance_physical: 109
+          minecraft:resistance_magical: 109
+    pve:
+      caster:
+        attributes:
+          minecraft:advantage_physical: 89
+          minecraft:advantage_magical: 89
+          minecraft:stat_healingpower: 20
+          minecraft:stat_healing_power: 20
+          minecraft:max_health: 930
+      target:
+        attributes:
+          minecraft:max_health: 989
+          minecraft:resistance_physical: 64
+          minecraft:resistance_magical: 64
   level_10:
     label: Level 10
     level: 10
     pvp:
       caster:
         attributes:
-          minecraft:advantage_physical: 80
-          minecraft:advantage_magical: 80
-          minecraft:stat_healingpower: 80
-          minecraft:stat_healing_power: 80
-          minecraft:max_health: 600
+          minecraft:advantage_physical: 254
+          minecraft:advantage_magical: 254
+          minecraft:stat_healingpower: 30
+          minecraft:stat_healing_power: 30
+          minecraft:max_health: 2217
       target:
         attributes:
-          minecraft:max_health: 600
-          minecraft:resistance_physical: 50
-          minecraft:resistance_magical: 50
+          minecraft:max_health: 2217
+          minecraft:resistance_physical: 282
+          minecraft:resistance_magical: 282
     pve:
       caster:
         attributes:
-          minecraft:advantage_physical: 80
-          minecraft:advantage_magical: 80
-          minecraft:stat_healingpower: 80
-          minecraft:stat_healing_power: 80
-          minecraft:max_health: 600
+          minecraft:advantage_physical: 254
+          minecraft:advantage_magical: 254
+          minecraft:stat_healingpower: 30
+          minecraft:stat_healing_power: 30
+          minecraft:max_health: 2217
       target:
         attributes:
-          minecraft:max_health: 650
-          minecraft:resistance_physical: 35
-          minecraft:resistance_magical: 35
+          minecraft:max_health: 2426
+          minecraft:resistance_physical: 109
+          minecraft:resistance_magical: 109
+  level_15:
+    label: Level 15
+    level: 15
+    pvp:
+      caster:
+        attributes:
+          minecraft:advantage_physical: 357
+          minecraft:advantage_magical: 357
+          minecraft:stat_healingpower: 40
+          minecraft:stat_healing_power: 40
+          minecraft:max_health: 3222
+      target:
+        attributes:
+          minecraft:max_health: 3222
+          minecraft:resistance_physical: 341
+          minecraft:resistance_magical: 341
+    pve:
+      caster:
+        attributes:
+          minecraft:advantage_physical: 357
+          minecraft:advantage_magical: 357
+          minecraft:stat_healingpower: 40
+          minecraft:stat_healing_power: 40
+          minecraft:max_health: 3222
+      target:
+        attributes:
+          minecraft:max_health: 4509
+          minecraft:resistance_physical: 168
+          minecraft:resistance_magical: 168
   level_20:
     label: Level 20
     level: 20
     pvp:
       caster:
         attributes:
-          minecraft:advantage_physical: 220
-          minecraft:advantage_magical: 220
-          minecraft:stat_healingpower: 220
-          minecraft:stat_healing_power: 220
-          minecraft:max_health: 1800
+          minecraft:advantage_physical: 739
+          minecraft:advantage_magical: 739
+          minecraft:stat_healingpower: 50
+          minecraft:stat_healing_power: 50
+          minecraft:max_health: 5452
       target:
         attributes:
-          minecraft:max_health: 1800
-          minecraft:resistance_physical: 160
-          minecraft:resistance_magical: 160
+          minecraft:max_health: 5452
+          minecraft:resistance_physical: 683
+          minecraft:resistance_magical: 683
     pve:
       caster:
         attributes:
-          minecraft:advantage_physical: 220
-          minecraft:advantage_magical: 220
-          minecraft:stat_healingpower: 220
-          minecraft:stat_healing_power: 220
-          minecraft:max_health: 1800
+          minecraft:advantage_physical: 739
+          minecraft:advantage_magical: 739
+          minecraft:stat_healingpower: 50
+          minecraft:stat_healing_power: 50
+          minecraft:max_health: 5452
       target:
         attributes:
-          minecraft:max_health: 1900
-          minecraft:resistance_physical: 120
-          minecraft:resistance_magical: 120
+          minecraft:max_health: 7245
+          minecraft:resistance_physical: 241
+          minecraft:resistance_magical: 241

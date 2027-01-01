@@ -516,16 +516,16 @@ public final class HermesBalanceService {
     }
 
     private static List<Map<String, Object>> defaultProfiles() {
-        return List.of(profile("level_1", 1, 10, 100), profile("level_10", 10, 80, 600),
-                profile("level_20", 20, 220, 1800));
+        return List.of(profile("level_1", 1, 37, 10, 398), profile("level_5", 5, 89, 20, 930), profile("level_10", 10, 254, 30, 2217),
+                profile("level_15", 15, 357, 40, 3222), profile("level_20", 20, 739, 50, 5452));
     }
 
-    private static Map<String, Object> profile(String id, int level, double power, double health) {
+    private static Map<String, Object> profile(String id, int level, double attack, double healing, double health) {
         Map<String, Object> attributes = Map.of(
-                "minecraft:advantage_physical", power,
-                "minecraft:advantage_magical", power,
-                "minecraft:stat_healingpower", power,
-                "minecraft:stat_healing_power", power,
+                "minecraft:advantage_physical", attack,
+                "minecraft:advantage_magical", attack,
+                "minecraft:stat_healingpower", healing,
+                "minecraft:stat_healing_power", healing,
                 "minecraft:max_health", health
         );
         return Map.of(

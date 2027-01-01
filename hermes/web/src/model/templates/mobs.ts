@@ -19,7 +19,7 @@ const look = (value: string): Question => ({ id: 'look', label: 'Looks like', ki
 const weapon = (value: string): Question => ({ id: 'weapon', label: 'Weapon', kind: 'item', value, optional: true });
 const spell = (value: string, label = 'Special attack', id = 'spell'): Question => ({ id, label, kind: 'spell', value });
 const LEVEL: Question = { id: 'level', label: 'Usual level', kind: 'number', value: 5 };
-const RANK: Question = { id: 'rank', label: 'How strong', kind: 'choice', value: 'trash', options: [{ value: 'trash', label: 'Weak, comes in groups' }, { value: 'veteran', label: 'Strong' }, { value: 'elite', label: 'Very strong' }] };
+const RANK: Question = { id: 'rank', label: 'How strong', kind: 'choice', value: 'trash', options: [{ value: 'minion', label: 'Very weak, comes in swarms' }, { value: 'trash', label: 'Normal' }, { value: 'dungeon', label: 'Normal in a dungeon' }, { value: 'veteran', label: 'Strong' }, { value: 'elite', label: 'Very strong' }] };
 const TEAM: Question = { id: 'team', label: 'Team, does not fight each other', kind: 'text', value: 'bandits' };
 const LOOT: Question[] = [{ id: 'drop', label: 'Drops', kind: 'item', optional: true }, { id: 'chance', label: 'Chance in percent', kind: 'number', value: 20 }];
 const STRENGTH = 'The rank and the level decide how strong it is.';

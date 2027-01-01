@@ -65,7 +65,7 @@ function CalledBy({ id, assets }: { id: string; assets: AssetCatalog }) {
 }
 
 const ELEMENTS = [{ value: 'fire', label: 'Fire' }, { value: 'water', label: 'Water' }, { value: 'earth', label: 'Earth' }, { value: 'air', label: 'Air' }];
-const RANKS = ['trash', 'veteran', 'elite', 'boss'];
+const RANKS = ['minion', 'trash', 'dungeon', 'veteran', 'elite', 'boss'];
 
 function AboutSection({ data, assets, disabled, update, replace, patch }: SectionProps) {
   const look = (fields: Record<string, unknown>) => patch({ ...fields, class: mobClass({ ...data, ...fields }) });

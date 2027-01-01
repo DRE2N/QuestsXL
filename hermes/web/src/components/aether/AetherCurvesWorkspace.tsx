@@ -4,13 +4,18 @@ import { IconPlus, IconTrash } from '@tabler/icons-react';
 import { parseDocument } from 'yaml';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 import { CurveComparison, StatCurveEditor } from '../fields/StatCurveEditor';
-import { MAX_LEVEL, attributeLabel, curveProblems, readCurve, setCurveInYaml } from '../../lib/statCurve';
+import { MAX_LEVEL, attributeLabel, curveProblems, curveValue, readCurve, setCurveInYaml } from '../../lib/statCurve';
 
 type Data = Record<string, any>;
 
 const CURVE_ATTRIBUTES = ['max_health', 'advantage_physical', 'advantage_magical', 'resistance_physical', 'resistance_magical'];
-/** The curve's health is sized for about this many unmitigated Paladin base attacks. */
-const CURVE_BASE_ATTACKS = 12;
+/** Players with the usual equipment of their level, as in docs/balance.yml. */
+const PLAYERS = [
+  { level: 5, attack: 89, health: 930, resistance: 109 }, { level: 10, attack: 254, health: 2217, resistance: 282 },
+  { level: 15, attack: 357, health: 3222, resistance: 341 }, { level: 20, attack: 739, health: 5452, resistance: 683 }
+];
+/** Damage per second of a player in a real fight, as a share of the attack and before resistance. */
+const PLAYER_OUTPUT = 1.5;
 
 /**
  * Editor for plugins/Aether/mob-attribute-curves.yml: level curves and mob ranks. Mirrors MobRanks.validate.
@@ -36,6 +41,18 @@ export function AetherCurvesWorkspace({ selectedPath, yaml, disabled, onYamlChan
   const multiplier = (rank: string, attribute: string) => {
     const value = asRecord(ranks[rank])[attribute];
     return typeof value === 'number' ? value : 1;
+  };
+
+  /** How long one player fights a mob of the rank, and what part of the health one blow takes. */
+  const strength = (rank: string) => {
+    const stat = (attribute: string, level: number) => {
+      const curve = readCurve(curves[attribute]);
+      return curve ? curveValue(curve, level) * multiplier(rank, attribute) : NaN;
+    };
+    return {
+      seconds: PLAYERS.map(({ level, attack }) => stat('max_health', level) * (1 + stat('resistance_physical', level) / 1000) / (PLAYER_OUTPUT * attack)),
+      hit: PLAYERS.map(({ level, health, resistance }) => 100 * stat('advantage_physical', level) / (1 + resistance / 1000) / health)
+    };
   };
 
   return (
@@ -73,7 +90,7 @@ export function AetherCurvesWorkspace({ selectedPath, yaml, disabled, onYamlChan
                 <Paper p="md" withBorder className="slotBox">
                   <Stack gap="sm">
                     <Text fw={700}>Ranks</Text>
-                    <Text size="sm" c="dimmed">Multipliers on the curve value; empty means 1. Time-to-kill targets, solo at the same level: trash 3–6 s, veteran 15–25 s.</Text>
+                    <Text size="sm" c="dimmed">Multipliers on the curve value; empty means 1. Targets for a fight alone at the same level: minion 2–4 s, trash 7–10 s, dungeon 10–15 s, veteran 16–23 s, elite 30–45 s. Bosses are made for groups.</Text>
                     <Select label="Default rank" description="Used by mobs without a rank." data={rankIds} value={rankIds.includes(String(data.defaultRank)) ? String(data.defaultRank) : null} clearable disabled={disabled}
                       onChange={(value) => setIn(['defaultRank'], value || undefined)} />
                     <Table>
@@ -81,7 +98,8 @@ export function AetherCurvesWorkspace({ selectedPath, yaml, disabled, onYamlChan
                         <Table.Tr>
                           <Table.Th>Rank</Table.Th>
                           {CURVE_ATTRIBUTES.map((attribute) => <Table.Th key={attribute}>{attribute}</Table.Th>)}
-                          <Table.Th>Base attacks to kill</Table.Th>
+                          <Table.Th>Fight alone</Table.Th>
+                          <Table.Th>One hit</Table.Th>
                           <Table.Th />
                         </Table.Tr>
                       </Table.Thead>
@@ -95,7 +113,8 @@ export function AetherCurvesWorkspace({ selectedPath, yaml, disabled, onYamlChan
                                   onChange={(value) => setIn(['ranks', rank, attribute], value === '' ? undefined : Number(value))} />
                               </Table.Td>
                             ))}
-                            <Table.Td><Text size="sm">≈ {fmt(CURVE_BASE_ATTACKS * multiplier(rank, 'max_health'))}</Text></Table.Td>
+                            <Table.Td><Text size="sm">{range(strength(rank).seconds)} s</Text></Table.Td>
+                            <Table.Td><Text size="sm">{range(strength(rank).hit)} %</Text></Table.Td>
                             <Table.Td>
                               <ActionIcon variant="subtle" color="red" disabled={disabled} aria-label={`Remove ${rank}`} onClick={() => setIn(['ranks', rank], undefined)}><IconTrash size={16} /></ActionIcon>
                             </Table.Td>
@@ -108,7 +127,7 @@ export function AetherCurvesWorkspace({ selectedPath, yaml, disabled, onYamlChan
                       <Button leftSection={<IconPlus size={16} />} variant="light" disabled={disabled || !/^[a-z0-9_]+$/.test(newRank) || rankIds.includes(newRank)}
                         onClick={() => { setIn(['ranks', newRank], { max_health: 1 }); setNewRank(''); }}>Add rank</Button>
                     </Group>
-                    <Text size="xs" c="dimmed">Base attacks to kill assumes unmitigated Paladin base attacks against the curve health alone.</Text>
+                    <Text size="xs" c="dimmed">For players of level 5 to 20 with the usual equipment, without special attacks of the mob. A hit is in percent of their health, after resistance.</Text>
                   </Stack>
                 </Paper>
                 <Paper p="md" withBorder className="slotBox">
@@ -159,8 +178,10 @@ function asRecord(value: unknown): Data {
   return value && typeof value === 'object' && !Array.isArray(value) ? value as Data : {};
 }
 
-function fmt(value: number) {
-  return Number.isFinite(value) ? (Math.round(value * 10) / 10).toString() : '—';
+function range(values: number[]) {
+  if (!values.every(Number.isFinite)) return '—';
+  const low = Math.round(Math.min(...values)), high = Math.round(Math.max(...values));
+  return low === high ? String(low) : `${low}–${high}`;
 }
 
 function parseYaml(yaml: string): { data: Data; error?: string } {
