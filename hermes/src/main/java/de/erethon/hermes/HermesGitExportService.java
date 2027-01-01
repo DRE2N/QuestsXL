@@ -9,8 +9,6 @@ import org.eclipse.jgit.lib.ObjectId;
 import org.eclipse.jgit.transport.UsernamePasswordCredentialsProvider;
 
 import java.io.File;
-import java.io.PrintWriter;
-import java.io.StringWriter;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -25,6 +23,7 @@ import java.util.Objects;
 import java.util.concurrent.CompletableFuture;
 import java.util.function.Consumer;
 import java.util.logging.Level;
+import java.util.logging.Logger;
 
 public class HermesGitExportService {
 
@@ -607,23 +606,9 @@ public class HermesGitExportService {
         dto.put("message", throwable.getMessage() == null ? throwable.toString() : throwable.getMessage());
         dto.put("location", location == null ? "" : location);
         dto.put("hint", "");
-        dto.put("stacktrace", stacktrace(throwable, 32));
-        dto.put("stackPreview", stacktrace(throwable, 3));
+        // The trace is for whoever runs the server, not for the browser.
+        Logger.getLogger("Hermes").log(Level.WARNING, title + " (" + dto.get("location") + ")", throwable);
         return dto;
-    }
-
-    private static String stacktrace(Throwable throwable, int maxLines) {
-        StringWriter writer = new StringWriter();
-        throwable.printStackTrace(new PrintWriter(writer));
-        String[] lines = writer.toString().split("\\R");
-        StringBuilder builder = new StringBuilder();
-        for (int i = 0; i < Math.min(lines.length, maxLines); i++) {
-            if (!builder.isEmpty()) {
-                builder.append('\n');
-            }
-            builder.append(lines[i]);
-        }
-        return builder.toString();
     }
 
     private static class DirtyQueue {

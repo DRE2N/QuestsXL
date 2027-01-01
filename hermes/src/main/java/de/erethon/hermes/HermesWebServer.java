@@ -25,7 +25,6 @@ import org.bukkit.entity.Player;
 import javax.crypto.Mac;
 import javax.crypto.spec.SecretKeySpec;
 import java.io.IOException;
-import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.io.File;
 import java.lang.management.ManagementFactory;
@@ -56,6 +55,11 @@ public class HermesWebServer {
     private static final Gson GSON = new GsonBuilder().disableHtmlEscaping().create();
     private static final long STATUS_NANOS = TimeUnit.SECONDS.toNanos(2);
     private static final int STATUS_TIMEOUT_SECONDS = 10;
+    /** Far above any real content. Keeps a broken client from filling the memory of the game server. */
+    private static final int MAX_JSON_BYTES = 64 * 1024 * 1024;
+
+    /** @param modified when the file had this secret */
+    private record SessionSecret(long modified, String secret) {}
 
     private final Hermes plugin;
     private final HermesContentService contentService;
@@ -68,6 +72,7 @@ public class HermesWebServer {
     private Rehearsals rehearsals;
     private final EventTelemetryService telemetryService = new EventTelemetryService();
     private final BalanceSnapshotPager balanceSnapshotPager;
+    private final SpellbookHints spellbookHints;
     private final Path staticRoot;
     private final boolean allowLoopbackAuthoring;
     private final HermesReviewService reviewService;
@@ -75,6 +80,7 @@ public class HermesWebServer {
     private HttpServer server;
     private CompletableFuture<Map<String, Object>> serverStatus;
     private long serverStatusAt;
+    private volatile SessionSecret sessionSecret;
 
     public HermesWebServer(Hermes plugin, ConfigurationSection config) {
         this.plugin = plugin;
@@ -85,6 +91,7 @@ public class HermesWebServer {
         this.balanceSchemaService = new BalanceSchemaService(plugin);
         this.balanceService = new HermesBalanceService(plugin, contentService, balanceSchemaService);
         this.balanceSnapshotPager = new BalanceSnapshotPager(contentService, balanceSchemaService, balanceService);
+        this.spellbookHints = new SpellbookHints(plugin);
         this.allowLoopbackAuthoring = config.getBoolean("allowLoopbackAuthoring", false);
         this.reviewService = new HermesReviewService(plugin, contentService, config);
         this.debugLogin = HermesDebugLogin.fromConfig(config, plugin.getLogger());
@@ -114,6 +121,10 @@ public class HermesWebServer {
         try {
             String path = exchange.getRequestURI().getPath();
             if (path.startsWith("/api/")) {
+                if (changesFromAnotherSite(exchange)) {
+                    sendJson(exchange, 403, Map.of("error", "This request came from another website."));
+                    return;
+                }
                 handleApi(exchange, path);
                 return;
             }
@@ -125,6 +136,19 @@ public class HermesWebServer {
             e.printStackTrace();
             sendJson(exchange, 500, Map.of("error", "Internal server error"));
         }
+    }
+
+    /**
+     * Browsers say where a request comes from, so that a page of another website can't change anything for somebody
+     * who is logged in. Scripts and proxies don't send the header and are let through.
+     */
+    private static boolean changesFromAnotherSite(HttpExchange exchange) {
+        String method = exchange.getRequestMethod();
+        if (method.equalsIgnoreCase("GET") || method.equalsIgnoreCase("HEAD") || method.equalsIgnoreCase("OPTIONS")) {
+            return false;
+        }
+        String site = exchange.getRequestHeaders().getFirst("Sec-Fetch-Site");
+        return site != null && !site.equalsIgnoreCase("same-origin") && !site.equalsIgnoreCase("none");
     }
 
     private void handleApi(HttpExchange exchange, String path) throws IOException {
@@ -248,6 +272,11 @@ public class HermesWebServer {
         if (path.equals("/api/balance/catalog")) {
             requireMethod(exchange, "GET",
                     () -> requireViewerOrLoopback(exchange, () -> sendJson(exchange, 200, balanceService.catalog())));
+            return;
+        }
+        if (path.equals("/api/spellbook/hints")) {
+            requireMethod(exchange, "GET",
+                    () -> requireViewerOrLoopback(exchange, () -> sendJson(exchange, 200, spellbookHints.hints())));
             return;
         }
         if (path.equals("/api/balance/snapshot")) {
@@ -471,6 +500,7 @@ public class HermesWebServer {
         routes.put("publishBundle", "/api/content/batch/publish");
         routes.put("namedLocations", "/api/locations");
         routes.put("balanceCatalog", "/api/balance/catalog");
+        routes.put("spellbookHints", "/api/spellbook/hints");
         routes.put("balanceSnapshot", "/api/balance/snapshot?profile={profile}");
         routes.put("balancePreview", "/api/balance/preview");
         routes.put("incidents", "/api/incidents");
@@ -1149,12 +1179,12 @@ public class HermesWebServer {
                 Map<String, String> query = query(exchange);
                 String itemPath = query.getOrDefault("path", "");
                 boolean overwrite = Boolean.parseBoolean(query.getOrDefault("overwrite", "false"));
-                sendJson(exchange, 200, modelFileService.upload(itemPath, exchange.getRequestBody().readAllBytes(), overwrite).join());
+                sendJson(exchange, 200, modelFileService.upload(itemPath, exchange.getRequestBody().readNBytes(modelFileService.mostBytesToRead()), overwrite).join());
             }));
             case "validate" -> requireMethod(exchange, "POST", () -> requireUser(exchange, HermesWebRole.VIEWER, user -> {
                 Map<String, String> query = query(exchange);
                 String itemPath = query.getOrDefault("path", "");
-                byte[] bytes = exchange.getRequestBody().readAllBytes();
+                byte[] bytes = exchange.getRequestBody().readNBytes(modelFileService.mostBytesToRead());
                 if (bytes.length == 0 && !itemPath.isBlank()) {
                     bytes = modelFileService.read(itemPath);
                 }
@@ -1277,7 +1307,14 @@ public class HermesWebServer {
 
     private String hecateSessionSecret() {
         File webConfigFile = new File(Hecate.getInstance().getDataFolder(), "web.yml");
-        return YamlConfiguration.loadConfiguration(webConfigFile).getString("sessionSecret", "");
+        // Every request that comes through the proxy asks for it, so the file is only read again after it changed.
+        long modified = webConfigFile.lastModified();
+        SessionSecret known = sessionSecret;
+        if (known == null || known.modified() != modified) {
+            known = new SessionSecret(modified, YamlConfiguration.loadConfiguration(webConfigFile).getString("sessionSecret", ""));
+            sessionSecret = known;
+        }
+        return known.secret();
     }
 
     private String firstHeader(HttpExchange exchange, String name) {
@@ -1357,9 +1394,11 @@ public class HermesWebServer {
     }
 
     private static JsonObject readJson(HttpExchange exchange) throws IOException {
-        try (InputStreamReader reader = new InputStreamReader(exchange.getRequestBody(), StandardCharsets.UTF_8)) {
-            return JsonParser.parseReader(reader).getAsJsonObject();
+        byte[] body = exchange.getRequestBody().readNBytes(MAX_JSON_BYTES + 1);
+        if (body.length > MAX_JSON_BYTES) {
+            throw new IllegalArgumentException("This is too much to send at once.");
         }
+        return JsonParser.parseString(new String(body, StandardCharsets.UTF_8)).getAsJsonObject();
     }
 
     private static String requiredString(JsonObject object, String key) {

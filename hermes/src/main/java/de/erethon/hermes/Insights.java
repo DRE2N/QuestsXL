@@ -42,6 +42,8 @@ final class Insights {
     private static final int THREADS = 3;
     private static final long KEEP_MINUTES = 5;
     private static final int LONGEST_DAYS = 14;
+    /** Who comes back after a month only shows over a longer time, and these lists are small. */
+    private static final int LONGEST_PLAYER_DAYS = 90;
     private static final long CACHE_MILLIS = 60_000;
     private static final Set<String> CONTEXTS = Set.of("PVE", "PVP", "ARENA", "DUNGEON");
     private static final Map<String, Map<String, String>> DETAILS = Map.of("skill", InsightQueries.SKILL, "quest", InsightQueries.QUEST, "event", InsightQueries.EVENT);
@@ -70,7 +72,7 @@ final class Insights {
         static Filter read(Map<String, String> query) {
             String context = query.getOrDefault("context", ""), name = query.getOrDefault("name", "");
             Integer days = number(query.get("days")), version = number(query.get("version"));
-            return new Filter(days == null || days == 0 ? 7 : Math.clamp(days, 1, LONGEST_DAYS), version == null || version == 0 ? null : version,
+            return new Filter(days == null || days == 0 ? 7 : Math.clamp(days, 1, LONGEST_PLAYER_DAYS), version == null || version == 0 ? null : version,
                     CONTEXTS.contains(context) ? context : null, "1".equals(query.get("marked")), name.substring(0, Math.min(100, name.length())));
         }
 
@@ -147,6 +149,9 @@ final class Insights {
     CompletableFuture<String> read(String name, Filter filter) {
         long now = System.currentTimeMillis();
         cache.values().removeIf(answer -> now - answer.time() > CACHE_MILLIS || answer.json().isCompletedExceptionally());
+        if (filter.days() > LONGEST_DAYS && !InsightQueries.PLAYERS.contains(name)) {
+            filter = new Filter(LONGEST_DAYS, filter.version(), filter.context(), filter.marked(), filter.name());
+        }
         // The name only matters for a single thing.
         Question question = new Question(name, DETAILS.containsKey(name) || name.equals(RUN) ? filter : new Filter(filter.days(), filter.version(), filter.context(), filter.marked(), ""));
         return cache.computeIfAbsent(question, key -> new Answer(now, CompletableFuture.supplyAsync(() -> load(name, key.filter()), threads))).json();
@@ -171,6 +176,14 @@ final class Insights {
             try (ResultSet found = statement.executeQuery()) {
                 return found.next() && found.getBoolean(1);
             }
+        }
+    }
+
+    /** Argus only records the times online since a later version, so a database from before has no tables for them. */
+    private static boolean hasPlayers(Connection connection) throws SQLException {
+        try (PreparedStatement statement = connection.prepareStatement("select to_regclass('insights.sessions') is not null and to_regclass('insights.returns') is not null");
+             ResultSet found = statement.executeQuery()) {
+            return found.next() && found.getBoolean(1);
         }
     }
 
@@ -217,7 +230,7 @@ final class Insights {
             case RUN -> hasRuns(connection, "insights.dungeon_recordings") ? GSON.toJson(DungeonRuns.read(connection, filter.name())) : "null";
             default -> {
                 Map<String, String> parts = DETAILS.get(name);
-                if (parts == null) yield rows(connection, InsightQueries.LISTS.get(name), values);
+                if (parts == null) yield InsightQueries.PLAYERS.contains(name) && !hasPlayers(connection) ? "[]" : rows(connection, InsightQueries.LISTS.get(name), values);
                 JsonObject all = new JsonObject();
                 for (Map.Entry<String, String> part : parts.entrySet()) all.add(part.getKey(), JsonParser.parseString(rows(connection, part.getValue(), values)));
                 yield all.toString();

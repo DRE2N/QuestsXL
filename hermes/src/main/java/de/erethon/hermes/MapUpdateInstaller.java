@@ -30,6 +30,13 @@ final class MapUpdateInstaller {
         void restore(Update update, Path backup, Path chunks, Path out) throws IOException, InterruptedException;
     }
 
+    /** Some files were replaced and could not be put back. */
+    private static final class HalfReplaced extends IOException {
+        HalfReplaced(Throwable cause) {
+            super("The world could not be put back as it was", cause);
+        }
+    }
+
     private static final List<String> KINDS = List.of("region", "entities", "poi");
     private static final String DIMENSION = "world/dimensions/minecraft/overworld";
 
@@ -91,6 +98,9 @@ final class MapUpdateInstaller {
             store.save(update);
             store.save(origin);
             logger.info("The map of " + String.join(", ", update.names) + " is up to date.");
+        } catch (HalfReplaced e) {
+            halfReplaced(update);
+            throw e;
         } catch (IOException | InterruptedException | RuntimeException e) {
             logger.log(Level.WARNING, "The map update was not applied, the world is as before", e);
             fail(update, State.READY, "This could not be applied, the world is as before. " + e.getMessage());
@@ -129,6 +139,9 @@ final class MapUpdateInstaller {
             if (update.outsideMap != null) origin.outside = update.outsideMap;
             store.save(update);
             store.save(origin);
+        } catch (HalfReplaced e) {
+            halfReplaced(update);
+            throw e;
         } catch (IOException | InterruptedException | RuntimeException e) {
             logger.log(Level.WARNING, "The map update was not undone", e);
             fail(update, State.APPLIED, "This could not be undone. " + e.getMessage());
@@ -156,6 +169,17 @@ final class MapUpdateInstaller {
         update.state = state;
         update.message = message;
         update.replacing = false;
+        store.save(update);
+    }
+
+    /**
+     * The update stays as it is: like after a stop in the middle, the next start puts the saved files back, and until
+     * then nothing else can be done with it. No other update goes on top of such a world either.
+     */
+    private void halfReplaced(Update update) throws IOException {
+        logger.severe("The map update of " + String.join(", ", update.names) + " failed and the world could not be put back as it was. "
+                + "Parts of it may be replaced and parts not. The next start tries again.");
+        update.message = "This failed, and the world could not be put back as it was. Parts of it may be replaced and parts not. Restart the server, it tries again then.";
         store.save(update);
     }
 
@@ -187,7 +211,12 @@ final class MapUpdateInstaller {
         try {
             for (Path[] file : files) put(file[0], file[1]);
         } catch (IOException | RuntimeException e) {
-            putBack(update, backupName);
+            try {
+                putBack(update, backupName);
+            } catch (IOException | RuntimeException again) {
+                e.addSuppressed(again);
+                throw new HalfReplaced(e);
+            }
             throw e;
         }
         update.replacing = false;

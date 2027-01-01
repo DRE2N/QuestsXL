@@ -4,6 +4,7 @@ import { ActionIcon, Alert, Badge, Box, Button, Group, NumberInput, Paper, Scrol
 import { IconArrowDown, IconArrowUp, IconPlus, IconTrash } from '@tabler/icons-react';
 import type { AssetCatalog, Catalog, QxlEntry, VariableOption } from '../../api/types';
 import { allVariableOptions } from '../../catalog/variables';
+import { AssetSelect, assetChoices } from '../fields/AssetSelect';
 import { ValueField } from '../fields/ValueField';
 import { RawYamlEditor } from '../fields/RawYamlEditor';
 import { createNames, describeEntry, plainText, type Names } from '../../model/describe';
@@ -12,7 +13,7 @@ import { StepIcon } from '../qxl/graph/stepIcons';
 import { QxlSlotEditor } from '../qxl/QxlSlotEditor';
 import { NamedTemplateEditor } from '../qxl/NamedTemplateEditor';
 import {
-  parseDialogueDocument, serializeDialogueDocument, validateDialogue, addStage, deleteStage, renameStage, addMessage, deleteMessage, moveMessage, addOption, deleteOption, moveOption, normalizeSelection, cloneDialogue, findStage, stageLabel, dialogueNpcOptionLabel, uniqueAssetOptions, translatableFrom, translatableMap, asRecord,
+  parseDialogueDocument, serializeDialogueDocument, validateDialogue, addStage, deleteStage, renameStage, addMessage, deleteMessage, moveMessage, addOption, deleteOption, moveOption, normalizeSelection, cloneDialogue, findStage, stageLabel, translatableFrom, translatableMap, asRecord,
   type DialogueDocument, type DialogueMessage, type DialogueOption, type DialogueSelection, type DialogueStage
 } from '../../model/dialogue';
 import { DialogueTalk } from './DialogueTalk';
@@ -217,25 +218,7 @@ function MessageInspector({ stage, message, index, variables, disabled, onMutate
 }
 
 function DialogueNpcIdField({ value, assets, disabled, onChange }: { value: unknown; assets: AssetCatalog; disabled: boolean; onChange: (value: unknown) => void }) {
-  const options = uniqueAssetOptions(assets.mobs || []);
-  return (
-    <>
-      <TextInput
-        label="NPC"
-        description="Players start the dialogue by talking to this mob."
-        value={value == null ? '' : String(value)}
-        disabled={disabled}
-        list="dialogue-npc-id-options"
-        placeholder="Choose or type an ID"
-        onChange={(event) => onChange(event.currentTarget.value)}
-      />
-      <datalist id="dialogue-npc-id-options">
-        {options.map((option) => (
-          <option key={option.id} value={option.id} label={dialogueNpcOptionLabel(option)} />
-        ))}
-      </datalist>
-    </>
-  );
+  return <AssetSelect label="NPC" hint="Players start the dialogue by talking to this mob. For one that is not published yet, type its ID and choose it." placeholder="None" choices={assetChoices(assets.mobs)} value={value} allowOther disabled={disabled} onChange={onChange} />;
 }
 
 function OptionInspector({ stage, option, index, doc, catalog, assets, variables, disabled, onMutate }: { stage: DialogueStage; option: DialogueOption; index: number; doc: DialogueDocument; catalog: Catalog; assets: AssetCatalog; variables: VariableOption[]; disabled: boolean; onMutate: (mutator: (draft: DialogueDocument) => DialogueSelection | void) => void }) {

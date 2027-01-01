@@ -784,6 +784,7 @@ public class HermesContentService {
         List<PublishedBundles.Change> changes = new ArrayList<>();
         List<HermesDrafts.Draft> dropped = new ArrayList<>();
         Set<String> reloadGroups = new LinkedHashSet<>();
+        String bundle;
         try {
             for (BatchItem item : items) {
                 String before = liveYaml(item.type(), item.path());
@@ -804,12 +805,13 @@ public class HermesContentService {
                 reloadGroups.add(reloadKey(type, deletion.path()));
                 fileResults.add(fileResult(type.id(), displayPathSafe(type, deletion.path()), true, List.of()));
             }
+            // Without its entry in the published changes nobody could take this back, so it fails as a whole.
+            bundle = bundles.save(author, restored, changes);
         } catch (Throwable failure) {
             undo(changes, dropped);
             String path = changes.isEmpty() ? "Hermes" : changes.getLast().path();
             return Map.of("success", false, "files", List.of(), "reloads", List.of(), "errors", List.of(exceptionError("Publish failed, nothing was changed", failure, path)));
         }
-        String bundle = bundles.save(author, restored, changes);
         Map<String, Object> result = new LinkedHashMap<>();
         List<Map<String, Object>> errors = new ArrayList<>(fileResults.stream().flatMap(file -> validationMessages(file, "errors").stream()).toList());
         List<Map<String, Object>> reloadResults = new ArrayList<>();
@@ -1282,15 +1284,38 @@ public class HermesContentService {
         Set<String> replaced = overlays.stream().map(item -> qxlSourcePath(item.type(), item.path()))
                 .collect(java.util.stream.Collectors.toSet());
         ContentCompilation baseline = overlays.stream().anyMatch(item -> item.type() == HermesContentType.MACROS)
-                ? qxlCompiler.compile(sources) : null;
+                ? compileQxl(sources) : null;
         sources.removeIf(source -> replaced.contains(source.path()));
         for (BatchItem item : overlays) {
             sources.add(new ContentSource(qxlKind(item.type()), idFromPath(item.path()),
                     qxlSourcePath(item.type(), item.path()), item.yaml()));
         }
-        ContentCompilation candidate = qxlCompiler.compile(sources);
+        ContentCompilation candidate = compileQxl(sources);
         return new QxlOverlay(candidate, baseline == null ? List.of()
                 : QxlOverlay.newDependentErrors(baseline, candidate, replaced));
+    }
+
+    /** On a server that has no region yet, every region that content names is unknown. That does not stop a publish. */
+    private ContentCompilation compileQxl(List<ContentSource> sources) {
+        ContentCompilation compilation = qxlCompiler.compile(sources);
+        if (sources.stream().noneMatch(source -> source.kind() == ContentKind.REGION && declaresNothing(source.yaml()))) {
+            return compilation;
+        }
+        return new ContentCompilation(compilation.snapshot(), compilation.diagnostics().stream()
+                .map(found -> !found.code().equals("QXL-UNKNOWN-REGION") ? found : new ContentDiagnostic(found.code(),
+                        DiagnosticSeverity.WARNING, found.message(), found.hint(), found.contentType(), found.contentId(),
+                        found.source(), found.path(), found.line(), found.column(), found.componentType(),
+                        found.referenceTarget())).toList());
+    }
+
+    private static boolean declaresNothing(String yaml) {
+        try {
+            YamlConfiguration file = new YamlConfiguration();
+            file.loadFromString(yaml);
+            return file.getKeys(false).isEmpty();
+        } catch (InvalidConfigurationException e) {
+            return false;
+        }
     }
 
     private static List<Map<String, Object>> qxlOverlayErrors(QxlOverlay overlay, HermesContentType type, String itemPath) {
@@ -1317,6 +1342,10 @@ public class HermesContentService {
         var locationFile = QuestsXL.LOCATIONS.toPath();
         if (Files.isRegularFile(locationFile)) sources.add(new ContentSource(ContentKind.NAMED_LOCATION,
                 "locations", "locations.yml", Files.readString(locationFile, StandardCharsets.UTF_8)));
+        // Only for the regions that content may name. The file is not edited here, regions are set up in game.
+        var regionFile = QuestsXL.REGIONS.toPath();
+        if (Files.isRegularFile(regionFile)) sources.add(new ContentSource(ContentKind.REGION,
+                "regions", "regions.yml", Files.readString(regionFile, StandardCharsets.UTF_8)));
         for (HermesContentType type : List.of(HermesContentType.QUESTS, HermesContentType.EVENTS,
                 HermesContentType.DIALOGUES, HermesContentType.INTERACTIONS, HermesContentType.MACROS,
                 HermesContentType.BLOCKS, HermesContentType.EXPLORABLES, HermesContentType.EXPLORATION_SETS,
@@ -2394,8 +2423,6 @@ public class HermesContentService {
         dto.put("message", blankToDefault(error.getException(), error.getMessage()));
         dto.put("location", blankToDefault(error.getLocation(), ""));
         dto.put("hint", blankToDefault(error.getHint(), ""));
-        dto.put("stacktrace", cleanStacktrace(error.getStacktrace()));
-        dto.put("stackPreview", blankToDefault(error.getConsoleStackPreview(), ""));
         return dto;
     }
 
@@ -3335,28 +3362,9 @@ public class HermesContentService {
         dto.put("message", throwable.getMessage() == null ? throwable.toString() : throwable.getMessage());
         dto.put("location", location == null ? "" : location);
         dto.put("hint", "");
-        dto.put("stacktrace", stacktrace(throwable, 32));
-        dto.put("stackPreview", stacktrace(throwable, 3));
+        // The trace is for whoever runs the server, not for the browser.
+        java.util.logging.Logger.getLogger("Hermes").log(java.util.logging.Level.WARNING, dto.get("title") + " (" + dto.get("location") + ")", throwable);
         return dto;
-    }
-
-    private static String stacktrace(Throwable throwable, int maxLines) {
-        StringBuilder builder = new StringBuilder();
-        StackTraceElement[] trace = throwable.getStackTrace();
-        for (int i = 0; i < Math.min(trace.length, maxLines); i++) {
-            if (!builder.isEmpty()) {
-                builder.append('\n');
-            }
-            builder.append(trace[i]);
-        }
-        return builder.toString();
-    }
-
-    private static String cleanStacktrace(String stacktrace) {
-        if (stacktrace == null) {
-            return "";
-        }
-        return stacktrace.replace("<gray>", "").trim();
     }
 
     private static String blankToDefault(String value, String fallback) {

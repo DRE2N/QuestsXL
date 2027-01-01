@@ -1,6 +1,7 @@
 package de.erethon.hermes;
 
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -27,7 +28,32 @@ final class InsightQueries {
             "created", """
                 coalesce(sum(amount) filter (where amount > 0 and not transfer), 0)::float as created, coalesce(-sum(amount) filter (where amount < 0 and not transfer), 0)::float as removed""",
             "own", """
-                own as (select * from jsonb_to_recordset($6::text::jsonb) as own(name text, since timestamptz, until timestamptz))""");
+                own as (select * from jsonb_to_recordset($6::text::jsonb) as own(name text, since timestamptz, until timestamptz))""",
+            // Accounts are counted by days in UTC, so their period begins with a day.
+            "since", """
+                ((now() at time zone 'UTC')::date - $1)""",
+            // The days that Argus has summed up, and the ones after them from the sessions themselves, counted the same way.
+            "daily", """
+                newest as (select max(day) as summed from insights.returns),
+                daily as (select r.day, r.first_day, coalesce(r.source, '') as source, coalesce(r.language, '') as language, coalesce(r.platform, '') as platform, r.accounts, r.seconds
+                from insights.returns r where r.day >= {since} and r.first_day >= {since} and ($4 or r.tagged is not true)
+                union all select o.day, o.first_day, o.source, o.language, o.platform, count(*)::int, sum(o.seconds)::real from (
+                select (s.time at time zone 'UTC')::date as day, min(s.first_day) as first_day, coalesce(min(s.source), '') as source, coalesce(min(s.language), '') as language,
+                coalesce(min(s.platform), '') as platform, bool_or(s.tag is not null) as tagged, sum(s.seconds) as seconds
+                from insights.sessions s where s.time >= (greatest({since}, (select summed + 1 from newest))::timestamp at time zone 'UTC') group by 1, s.server, s.account) o
+                where o.first_day >= {since} and ($4 or not o.tagged) group by 1, 2, 3, 4, 5)""",
+            // Each new account with what it did on its first day and afterwards.
+            "firsts", """
+                mine as (select s.*, (s.time at time zone 'UTC')::date = s.first_day as early, coalesce(s.pack, '') as status from insights.sessions s
+                where s.first_day >= {since} and s.time >= ({since}::timestamp at time zone 'UTC') and ($4 or s.tag is null)),
+                firsts as (select account, coalesce(min(source), '') as source, coalesce(min(language) filter (where early), '') as language, coalesce(min(platform) filter (where early), '') as platform,
+                bool_or(early and status <> '') as asked, bool_or(early and status = 'SUCCESSFULLY_LOADED') as loaded, coalesce(sum(seconds) filter (where early), 0) >= 600 as stayed,
+                coalesce(max(level) filter (where early), 0) >= 2 as level2, coalesce(max(level), 0) >= 5 as level5, bool_or(not early) as back,
+                (array_agg(pack_seconds order by time) filter (where early and status = 'SUCCESSFULLY_LOADED' and pack_seconds is not null))[1] as pack_seconds
+                from mine group by 1 having bool_or(early))""");
+
+    /** These read tables that an older database does not have. */
+    static final Set<String> PLAYERS = Set.of("players", "playersources", "playerkinds", "playersteps");
 
     static final Map<String, String> LISTS = Map.ofEntries(
             Map.entry("summary", sql("""
@@ -123,7 +149,18 @@ final class InsightQueries {
                 played as (select level / 5 * 5 as level, sum(seconds) / 3600 as hours, count(distinct character) as characters from insights.positions where {where} and activity <> 'IDLE' group by 1)
                 select level, coalesce(created, 0) as created, coalesce(removed, 0) as removed, hours::float, characters::int from played left join earned using (level) where level is not null and hours > 0 order by 1""")),
             Map.entry("traded", sql("""
-                select item, source, count(*)::int as trades, abs(sum(amount))::float as money, count(distinct character)::int as characters from {paid} and item is not null group by 1, 2 order by money desc limit 300""")));
+                select item, source, count(*)::int as trades, abs(sum(amount))::float as money, count(distinct character)::int as characters from {paid} and item is not null group by 1, 2 order by money desc limit 300""")),
+            Map.entry("players", sql("""
+                with {daily} select first_day, sum(accounts) filter (where day = first_day)::int as accounts,
+                coalesce(sum(seconds) filter (where day = first_day) / nullif(sum(accounts) filter (where day = first_day), 0) / 60, 0)::float as minutes,
+                {back:1}, {back:3}, {back:7}, {back:14}, {back:30}
+                from daily cross join newest group by first_day, summed having sum(accounts) filter (where day = first_day) > 0 order by 1 desc""")),
+            Map.entry("playersources", newAccounts("source")),
+            Map.entry("playerkinds", newAccounts("language, platform")),
+            Map.entry("playersteps", sql("""
+                with {firsts} select count(*)::int as joined, count(*) filter (where asked)::int as asked, count(*) filter (where loaded)::int as loaded, count(*) filter (where stayed)::int as stayed,
+                count(*) filter (where level2)::int as level2, count(*) filter (where level5)::int as level5, count(*) filter (where back)::int as back,
+                (percentile_cont(0.5) within group (order by pack_seconds))::float as pack_seconds from firsts""")));
 
     static final Map<String, String> QUEST = Map.ofEntries(
             Map.entry("stages", sql("""
@@ -272,6 +309,20 @@ final class InsightQueries {
     private InsightQueries() {
     }
 
+    /** New accounts by what they share. Who came back only counts among those whose day for it is over. */
+    private static String newAccounts(String columns) {
+        return sql("""
+                with {daily}, cohorts as (select first_day, COLUMNS, sum(accounts) filter (where day = first_day) as size,
+                coalesce(sum(accounts) filter (where day = first_day + 1), 0) as after1, coalesce(sum(accounts) filter (where day = first_day + 7), 0) as after7
+                from daily group by first_day, COLUMNS having sum(accounts) filter (where day = first_day) > 0),
+                {firsts}, packs as (select COLUMNS, count(*) as joined, count(*) filter (where loaded) as loaded from firsts group by COLUMNS)
+                select COLUMNS, sum(size)::int as accounts,
+                coalesce(sum(size) filter (where first_day + 1 <= summed), 0)::int as of1, coalesce(sum(after1) filter (where first_day + 1 <= summed), 0)::int as back1,
+                coalesce(sum(size) filter (where first_day + 7 <= summed), 0)::int as of7, coalesce(sum(after7) filter (where first_day + 7 <= summed), 0)::int as back7,
+                coalesce(max(joined), 0)::int as joined, coalesce(max(loaded), 0)::int as loaded
+                from cohorts cross join newest left join packs using (COLUMNS) group by COLUMNS order by accounts desc limit 200""".replace("COLUMNS", columns));
+    }
+
     /** Fills in the parts that several queries share. */
     private static String sql(String text) {
         String filled = PART.matcher(text).replaceAll(match -> Matcher.quoteReplacement(part(match.group(1), match.group(2), match.group(3))));
@@ -290,6 +341,8 @@ final class InsightQueries {
                     + "time < coalesce(own.until, $1::timestamptz + $2 * interval '1 day') and ($3::text is null or " + of + "context = $3) and ($4 or " + of
                     + "tag is null) and " + of + "server = $5";
             case "stuck" -> "1200";
+            // Who came back after so many days is only known once that day is summed up. Until then there is no value.
+            case "back" -> "case when first_day + DAYS <= summed then coalesce(sum(accounts) filter (where day = first_day + DAYS), 0)::int end as backDAYS".replace("DAYS", table);
             default -> {
                 String part = PARTS.get(name);
                 if (part == null) throw new IllegalStateException("Unknown part " + name);

@@ -19,7 +19,7 @@ import './fields.css';
 
 const UNSET_PLACEHOLDER = 'Not set';
 
-type ValueFieldProps = { /** Decides the kind of field if the label is a readable one. */ name?: string; /** A location of a block, not of a spot to stand on. */ block?: boolean; label: string; value: unknown; description?: string; error?: string; kind?: EditorKind; param?: ComponentParam; disabled: boolean; onChange: (value: unknown) => void; assets?: AssetCatalog; variables?: VariableOption[] };
+type ValueFieldProps = { /** Decides the kind of field if the label is a readable one. */ name?: string; /** A location of a block, not of a spot to stand on. */ block?: boolean; label: string; value: unknown; description?: string; /** Shown beside a number. The value stays as it is. */ unit?: string; error?: string; kind?: EditorKind; param?: ComponentParam; disabled: boolean; onChange: (value: unknown) => void; assets?: AssetCatalog; variables?: VariableOption[] };
 
 /** A field for any kind of value. Technical names such as `displayName` are shown as words. */
 export function ValueField({ label, name, ...props }: ValueFieldProps) {
@@ -27,7 +27,7 @@ export function ValueField({ label, name, ...props }: ValueFieldProps) {
 }
 
 function TypedField(props: ValueFieldProps) {
-  const { name, block, label, value, description, error, kind, param, disabled, onChange, assets = emptyAssets(), variables = [] } = props;
+  const { name, block, label, value, description, unit, error, kind, param, disabled, onChange, assets = emptyAssets(), variables = [] } = props;
   const incident = useIncidentFields();
   const lower = (param?.name ?? name ?? label).toLowerCase();
   const currentValue = value ?? defaultDisplayValue(param);
@@ -39,7 +39,7 @@ function TypedField(props: ValueFieldProps) {
   if (inferred === 'location') return <LocationField label={label} block={block} turned={lower === 'target'} value={currentValue} description={description} error={error} disabled={disabled} assets={assets} onChange={onChange} />;
   const plainField = (kind: string) => kind === 'boolean'
     ? <Checkbox label={label} description={description} error={error} checked={Boolean(currentValue)} disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />
-    : <NumberInput label={label} description={description} error={error} value={currentValue == null || currentValue === '' ? '' : Number(currentValue)} placeholder={UNSET_PLACEHOLDER} disabled={disabled} onChange={(next) => onChange(next === '' ? undefined : Number(next))} />;
+    : <NumberInput label={label} description={description} error={error} value={currentValue == null || currentValue === '' ? '' : Number(currentValue)} placeholder={UNSET_PLACEHOLDER} suffix={unit ? ` ${unit}` : undefined} disabled={disabled} onChange={(next) => onChange(next === '' ? undefined : Number(next))} />;
   const binding = assetBinding(assets, inferred, param?.optionsSource, param?.multiple);
   if (binding) {
     if (binding.multiple) return <AssetMultiSelect label={label} hint={description} error={error} disabled={disabled} choices={assetChoices(binding.options)} value={listValue(currentValue)}
@@ -55,7 +55,7 @@ function TypedField(props: ValueFieldProps) {
   // A number or a switch can also hold an expression with variables.
   if (param?.supportsVariables && ['boolean', 'number'].includes(inferred)) return <ExpressionField label={label} description={description} error={error} value={currentValue} disabled={disabled} variables={variables} onChange={onChange}>{plainField(inferred)}</ExpressionField>;
   if (inferred === 'boolean' || inferred === 'number') return plainField(inferred);
-  if (inferred === 'raw' || isPlainObject(currentValue) || Array.isArray(currentValue)) return <StructuredValueField label={label} value={currentValue} disabled={disabled} onChange={onChange} />;
+  if (inferred === 'raw' || isPlainObject(currentValue) || Array.isArray(currentValue)) return <StructuredValueField label={label} description={description} value={currentValue} disabled={disabled} onChange={onChange} />;
   if (param?.supportsVariables) return <TextWithVariables label={label} description={description} error={error} value={currentValue} disabled={disabled} variables={variables} onChange={(next) => onChange(parseScalar(next))} />;
   return <TextInput label={label} description={description} error={error} value={currentValue == null ? '' : String(currentValue)} disabled={disabled} onChange={(event) => onChange(parseScalar(event.currentTarget.value))} />;
 }

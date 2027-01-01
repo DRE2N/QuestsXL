@@ -1,9 +1,9 @@
 import { HeatMap } from './heatmap.js'
 import { dungeonPages, dungeonsMarkup } from './runs.js'
 
-const markup = `<nav aria-label="Views"><a href="#overview">Overview</a><a href="#skills">Skills</a><a href="#disciplines">Disciplines</a><a href="#enemies">Enemies</a><a href="#quests">Quests</a><a href="#events">Events</a><a href="#dungeons">Dungeons</a><a href="#economy">Economy</a><a href="#map">Map</a><a href="#versions">Versions</a></nav>
+const markup = `<nav aria-label="Views"><a href="#overview">Overview</a><a href="#skills">Skills</a><a href="#disciplines">Disciplines</a><a href="#enemies">Enemies</a><a href="#quests">Quests</a><a href="#events">Events</a><a href="#dungeons">Dungeons</a><a href="#economy">Economy</a><a href="#players">Players</a><a href="#map">Map</a><a href="#versions">Versions</a></nav>
 <form id="filter" autocomplete="off">
-  <label>Period <select name="days"><option value="1">Last 24 hours<option value="7" selected>Last 7 days<option value="14">Last 14 days</select></label>
+  <label>Period <select name="days"><option value="1">Last 24 hours<option value="7" selected>Last 7 days<option value="14">Last 14 days<option value="30" hidden disabled>Last 30 days<option value="90" hidden disabled>Last 90 days</select></label>
   <label>Where <select name="context"><option value="">Everywhere<option value="PVE">Open world<option value="PVP">Open PvP<option value="ARENA">Arena<option value="DUNGEON">Dungeons</select></label>
   <label>Version <select name="version"><option value="">All versions</select></label>
   <label class="check" title="Includes creative mode"><input type="checkbox" name="marked" value="1"> <span>Team and bots <span id="hidden"></span></span></label>
@@ -109,6 +109,18 @@ const markup = `<nav aria-label="Views"><a href="#overview">Overview</a><a href=
       <details><summary>All values</summary><div id="money-all" class="table wide"></div></details></div>
     <div class="part"><h3>By level</h3><div id="levels" class="table"></div></div>
     <div class="part"><h3>Traded items</h3><div id="traded" class="table"></div></div>
+  </section>
+
+  <section data-view="players" hidden>
+    <h2 tabindex="-1">Players</h2>
+    <p id="players-stats" class="lead"></p>
+    <div class="part"><h3>By first day</h3><div id="players-days" class="table compare"></div>
+      <p class="key">After n days: online again on exactly that day. Days in UTC, empty until the day is over</p></div>
+    <div class="part"><h3>By source</h3><div id="players-sources" class="table"></div>
+      <p class="key">Source: address of the first join</p></div>
+    <div class="part"><h3>By language and platform</h3><div id="players-kinds" class="table"></div></div>
+    <div class="part"><h3>First session</h3><div id="players-steps" class="table"></div>
+      <p class="key">Share of the accounts that joined. Only from sessions that are still kept, 30 days unless Argus is set otherwise</p></div>
   </section>
 
   <section data-view="change" hidden>
@@ -769,9 +781,42 @@ export function showInsights(root, {findFile, findChangedFile, openFile}) {
     table($('traded'), traded, [['Item', row => readable(row.item.replace(/^erethon:/, '')), row => fileLink('items', row.item, readable(row.item.replace(/^erethon:/, '')))], ['Type', row => label(row.source), row => label(row.source)], ['Trades', row => row.trades], ['Characters', row => row.characters], ['Money', row => row.money]], {sorted:4, limit:10, things:'items'})
   }
 
+  // Players
+
+  const fewAccounts = row => row.accounts < enoughCharacters
+  const languages = new Intl.DisplayNames('en', {type:'language'})
+  function language(code) {
+    try {
+      return languages.of(code) || code
+    } catch {
+      return code
+    }
+  }
+
+  function players({players:cohorts, playersources:sources, playerkinds:clients, playersteps:[steps]}) {
+    const all = sum(cohorts, row => row.accounts), joined = steps?.joined || 0
+    // Only the first days that are old enough say who came back.
+    const returned = after => { const known = cohorts.filter(row => row[after] !== null); return partOf(sum(known, row => row[after]), sum(known, row => row.accounts)) }
+    $('players-stats').textContent = all || joined ? facts(`New accounts ${number(all)}`, `Back after 1 day ${returned('back1')}`, `After 7 days ${returned('back7')}`, `After 14 days ${returned('back14')}`,
+      `Pack loaded ${partOf(steps?.loaded, joined)}`, `Median pack time ${duration(steps?.pack_seconds ?? null)}`, all < enoughCharacters && 'Little data') : 'No data'
+    const back = days => [`After ${count(days, 'day')}`, row => row['back' + days] === null ? -1 : row['back' + days] / row.accounts, row => row['back' + days] === null ? '' : percent(row['back' + days] / row.accounts)]
+    table($('players-days'), cohorts, [['First day', row => new Date(row.first_day).getTime(), row => day(row.first_day)], ['New accounts', row => row.accounts], ...[1, 3, 7, 14, 30].map(back),
+      ['Minutes on first day', row => row.minutes, row => rough(row.minutes)]], {weak:fewAccounts, sorted:0, limit:14, things:'days'})
+    const ratio = (title, some, of) => [title, row => row[of] ? row[some] / row[of] : -1, row => partOf(row[some], row[of])]
+    const groups = (target, rows, name, things) => table(target, rows, [name, measure('New accounts', rows, row => row.accounts, row => number(row.accounts)), ratio('After 1 day', 'back1', 'of1'), ratio('After 7 days', 'back7', 'of7'),
+      ratio('Pack loaded', 'loaded', 'joined')], {weak:fewAccounts, limit:10, things})
+    const source = row => row.source || 'unknown', client = row => facts(row.language ? language(row.language) : 'unknown', row.platform && label(row.platform))
+    groups($('players-sources'), sources, ['Source', source, source], 'sources')
+    groups($('players-kinds'), clients, ['Language and platform', client, client], 'groups')
+    const way = joined ? [['Joined', joined], ['Asked for the pack', steps.asked], ['Pack loaded', steps.loaded], ['10 minutes on the first day', steps.stayed], ['Level 2 on the first day', steps.level2],
+      ['Level 5 at any time', steps.level5], ['Back on a later day', steps.back]] : []
+    table($('players-steps'), way, [['Step', row => -way.indexOf(row), row => row[0]], measure('Accounts', way, row => row[1], row => number(row[1]), {most:joined}), ['Share', row => row[1] / joined, row => percent(row[1] / joined)]],
+      {weak:() => joined < enoughCharacters, sorted:0})
+  }
+
   // Before and after
 
-  const relative = (before, now) => before ? now / before - 1 : now ? Infinity : 0
+  const relative =(before, now) => before ? now / before - 1 : now ? Infinity : 0
   /** The change in words, like "12 → 15 (+25%)". A share has no percentage of its own. */
   function difference(before, now, text = rough) {
     const by = text === percent ? 0 : relative(before, now)
@@ -891,6 +936,7 @@ export function showInsights(root, {findFile, findChangedFile, openFile}) {
     dungeons:{needs:() => ['dungeonruns'], draw:dungeons.overview, own:true, whole:true},
     dungeonrun:{needs:() => ['dungeonruns', 'dungeonrun'], draw:dungeons.single, title:readable, under:'dungeons', own:true, whole:true},
     economy:{needs:() => ['money', 'moneydays', 'moneylevels', 'traded'], draw:economy},
+    players:{needs:() => ['players', 'playersources', 'playerkinds', 'playersteps'], draw:players, own:true, accounts:true},
     change:{needs:() => ['change'], draw:change, title:id => `Version ${id}`, under:'versions', own:true},
     map:{needs:() => [layer], draw:data => places(data[layer])},
     versions:{needs:() => [], draw:timeline, own:true}
@@ -929,7 +975,7 @@ export function showInsights(root, {findFile, findChangedFile, openFile}) {
   const widest = () => form.days.value === '14' && !form.context.value && !form.version.value
 
   async function load() {
-    const current = ++round, {view, name} = route(), {needs, draw, title, under, own, whole} = views[view], key = view + '=' + name
+    const current = ++round, {view, name} = route(), {needs, draw, title, under, own, whole, accounts = false} = views[view], key = view + '=' + name
     tip.hidden = true
     root.querySelectorAll('nav a').forEach(entry => entry.hash === '#' + (under || view) ? entry.setAttribute('aria-current', 'page') : entry.removeAttribute('aria-current'))
     // On a phone the views do not fit next to each other.
@@ -937,14 +983,19 @@ export function showInsights(root, {findFile, findChangedFile, openFile}) {
     nav.scrollLeft = here.offsetLeft - nav.offsetLeft - (nav.clientWidth - here.offsetWidth) / 2
     // These have filters of their own or none.
     form.hidden = whole || view === 'versions'
-    form.version.parentElement.hidden = view === 'change'
+    form.version.parentElement.hidden = view === 'change' || accounts
+    // Accounts are not recorded by place or version.
+    form.context.parentElement.hidden = accounts
+    // Who comes back after 30 days needs first days that are older than everything else is kept.
+    for (const option of form.days.options) if (Number(option.value) > 14) option.hidden = option.disabled = !accounts
+    if (!accounts && Number(form.days.value) > 14) form.days.value = '14'
     // The old values stay visible while the filter changes, but never those of another view.
     root.querySelector('.views').setAttribute('aria-busy', 'true')
     if (drawn !== key) show('loading')
     $('note').hidden = true
     try {
       const names = ['summary', 'state', 'versions', ...needs()]
-      const answers = await Promise.all(names.map(each => get(each, each === 'change' ? {version:name} : each === view && title ? {name} : {})))
+      const answers = await Promise.all(names.map(each => get(each, each === 'change' ? {version:name} : each === view && title ? {name} : accounts ? {context:'', version:''} : {})))
       // Something else was chosen in the meantime.
       if (current !== round) return
       const data = Object.fromEntries(names.map((each, index) => [each, answers[index]]))
