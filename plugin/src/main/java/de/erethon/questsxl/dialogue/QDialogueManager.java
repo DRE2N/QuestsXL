@@ -35,6 +35,8 @@ public class QDialogueManager extends Registry<String, QDialogue> {
     public void load() {
         for (File file : FileUtil.getFilesForFolder(folder)) {
             QDialogue dialogue = new QDialogue(file);
+            // Left out: a click on its NPC would fail on the stages that are not there
+            if (!dialogue.isLoaded()) continue;
             add(dialogue.getName(), dialogue);
             // Only register NPC mapping if dialogue has an NPC ID
             if (dialogue.getNPCId() != null && !dialogue.getNPCId().trim().isEmpty()) {

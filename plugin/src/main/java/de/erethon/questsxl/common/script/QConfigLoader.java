@@ -54,6 +54,6 @@ public final class QConfigLoader {
 
     private static void report(String path, String source, RuntimeException exception) {
         QuestsXL.get().addRuntimeError(new FriendlyError(path, "Failed to load " + path,
-                exception.getMessage(), source + " · " + path).addStacktrace(exception.getStackTrace()));
+                exception, source + " · " + path));
     }
 }

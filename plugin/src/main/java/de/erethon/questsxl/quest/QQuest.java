@@ -52,7 +52,7 @@ public class QQuest implements Completable, QComponent {
         try {
             load();
         } catch (Exception e) {
-            QuestsXL.get().getErrors().add(new FriendlyError(fileName, "Failed to load quest", e.getMessage(), "Format invalid?").addStacktrace(e.getStackTrace()));
+            QuestsXL.get().getErrors().add(new FriendlyError(fileName, "Failed to load quest", e, "Format invalid?"));
             throw new IllegalArgumentException("Failed to load quest " + fileName, e);
         }
     }

@@ -7,7 +7,6 @@ import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.Quester;
 import de.erethon.questsxl.player.QPlayer;
 import de.erethon.questsxl.quest.QQuest;
-import de.erethon.questsxl.quest.QuestManager;
 
 @QLoadableDoc(
         value = "active_quest",
@@ -20,15 +19,15 @@ import de.erethon.questsxl.quest.QuestManager;
 )
 public class ActiveQuestCondition extends QBaseCondition {
 
-    QuestManager questManager = QuestsXL.get().getQuestManager();
-
     @QParamDoc(name = "quest", description = "The ID of the quest.", required = true)
-    QQuest quest;
+    String questName;
 
     @Override
     public boolean checkInternal(Quester quester) {
         if (quester instanceof QPlayer player) {
-            if (player.hasQuest(quest)) {
+            // Looked up now: dialogues load before quests, and a quest can name one from a later file.
+            QQuest quest = QuestsXL.get().getQuestManager().getByName(questName);
+            if (quest != null && player.hasQuest(quest)) {
                 return success(quester);
             }
         }
@@ -38,7 +37,7 @@ public class ActiveQuestCondition extends QBaseCondition {
     @Override
     public void load(QConfig cfg) {
         super.load(cfg);
-        quest = questManager.getByName(cfg.getString("quest"));
+        questName = cfg.getString("quest");
     }
 
 }

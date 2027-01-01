@@ -82,10 +82,11 @@ public final class NpcHighlights {
     }
 
     private void tick() {
-        boolean search = looks++ % SEARCH_LOOKS == 0;
-        if (search) shown.keySet().removeIf(id -> Bukkit.getPlayer(id) == null);
+        int look = looks++ % SEARCH_LOOKS;
+        if (look == 0) shown.keySet().removeIf(id -> Bukkit.getPlayer(id) == null);
         for (Player player : Bukkit.getOnlinePlayers()) {
-            if (search) search(player);
+            // Not everyone in the same tick: a search goes through the entities around the player
+            if (Math.floorMod(player.getUniqueId().hashCode(), SEARCH_LOOKS) == look) search(player);
             Map<Integer, Highlight> highlights = shown.get(player.getUniqueId());
             if (highlights != null) look(player, highlights);
         }
@@ -174,7 +175,9 @@ public final class NpcHighlights {
                 if (!interaction.isCompleted(character, active)) objectives.add(active);
             }
         }
-        objectives.removeIf(active -> !active.isRunning() || active.isCompleted() || active.getObjective().isHidden());
+        // Most objectives never outline an NPC. Without one that does, the entities are not looked through.
+        objectives.removeIf(active -> !active.isRunning() || active.isCompleted() || active.getObjective().isHidden()
+                || !active.getObjective().canHighlight());
         return objectives;
     }
 

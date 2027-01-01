@@ -259,6 +259,32 @@ class ContentCompilerTest {
     }
 
     @Test
+    void regionReferencesAreCheckedOnlyWithTheRegionFile() {
+        ContentValidatorRegistry registry = new ContentValidatorRegistry();
+        registry.registerComponent(new ComponentDescriptor("enter_region", List.of(
+                ComponentValidators.regionReference("region"))));
+        var compiler = new ContentCompiler(registry);
+        ContentSource interaction = source(ContentKind.INTERACTION, "gate", "interactions/gate.yml", """
+                onStart:
+                  - 'enter_region: region=Greel'
+                """);
+
+        ContentCompilation unknown = compiler.compile(List.of(interaction));
+        assertTrue(unknown.valid(), () -> unknown.diagnostics().toString());
+
+        ContentCompilation missing = compiler.compile(List.of(interaction,
+                source(ContentKind.REGION, "regions", "regions.yml", "arvisburg:\n  world: Erethon\n")));
+        ContentDiagnostic diagnostic = missing.diagnostics().stream()
+                .filter(value -> value.code().equals("QXL-UNKNOWN-REGION"))
+                .findFirst().orElseThrow();
+        assertEquals("onStart[0].region", diagnostic.path());
+
+        ContentCompilation resolved = compiler.compile(List.of(interaction,
+                source(ContentKind.REGION, "regions", "regions.yml", "greel:\n  world: Erethon\n")));
+        assertTrue(resolved.valid(), () -> resolved.diagnostics().toString());
+    }
+
+    @Test
     void componentMetadataProvidesRequiredNumericAndEnumChecks() {
         ContentValidatorRegistry registry = new ContentValidatorRegistry();
         registry.registerComponent(new ComponentDescriptor("metadata_probe",

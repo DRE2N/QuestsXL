@@ -39,6 +39,17 @@ public class FriendlyError {
         logToConsole();
     }
 
+    /** For a caught exception. Its class is part of the text: a NullPointerException and others have no message. */
+    public FriendlyError(String location, String title, Throwable cause, String hint) {
+        this(location, title, describe(cause), hint);
+        addStacktrace(cause.getStackTrace());
+    }
+
+    private static String describe(Throwable cause) {
+        String message = cause.getMessage();
+        return cause.getClass().getSimpleName() + (message == null || message.isBlank() ? "" : ": " + message);
+    }
+
     private void logToConsole() {
         String path = location == null || location.isBlank() ? "unknown" : location;
         StringBuilder message = new StringBuilder(title).append(" [").append(path).append("]");
@@ -49,13 +60,17 @@ public class FriendlyError {
             message.append(" | Hint: ").append(hint);
         }
         QuestsXL.get().getLogger().warning(message.toString());
+    }
 
-        if (consoleStackPreview != null && !consoleStackPreview.isBlank() && QuestsXL.get().isShowStacktraces()) {
-            QuestsXL.log("[QXL]   Stacktrace (first " + CONSOLE_STACKTRACE_LINES + " lines):");
-            for (String line : consoleStackPreview.split("\\n")) {
-                if (!line.isBlank()) {
-                    QuestsXL.log("[QXL]     at " + line);
-                }
+    /** The stacktrace arrives after the constructor has written the line above, so it is written from here. */
+    private void logStacktraceToConsole() {
+        if (consoleStackPreview == null || consoleStackPreview.isBlank() || !QuestsXL.get().isShowStacktraces()) {
+            return;
+        }
+        QuestsXL.log("[QXL]   Stacktrace (first " + CONSOLE_STACKTRACE_LINES + " lines):");
+        for (String line : consoleStackPreview.split("\\n")) {
+            if (!line.isBlank()) {
+                QuestsXL.log("[QXL]     at " + line);
             }
         }
     }
@@ -115,6 +130,7 @@ public class FriendlyError {
 
         stacktrace = hoverMessage.toString();
         consoleStackPreview = consoleMessage.toString();
+        logStacktraceToConsole();
         return this;
     }
 
@@ -128,7 +144,7 @@ public class FriendlyError {
         // Add the time, so player screenshots can be matched with errors in the console, because players are dumb sometimes
         Date currentTime = Date.from(Instant.now());
         String formatted = new SimpleDateFormat("HH:mm:ss - dd.MM").format(currentTime);
-        MessageUtil.sendMessage(player.getPlayer(), Component.translatable("qxl.error", Component.text(exception), Component.text(formatted)));
+        MessageUtil.sendMessage(player.getPlayer(), Component.translatable("qxl.error", Component.text(exception == null ? "" : exception), Component.text(formatted)));
         return this;
     }
 }

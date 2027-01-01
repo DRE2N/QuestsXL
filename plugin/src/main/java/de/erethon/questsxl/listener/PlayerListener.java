@@ -1,6 +1,5 @@
 package de.erethon.questsxl.listener;
 
-import de.erethon.bedrock.chat.MessageUtil;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.animation.ClientSync;
 import de.erethon.hecate.events.MasteryOverflowEvent;
@@ -37,6 +36,7 @@ import org.bukkit.event.player.PlayerJoinEvent;
 import org.bukkit.event.player.PlayerMoveEvent;
 import org.bukkit.event.player.PlayerQuitEvent;
 import org.bukkit.event.player.PlayerRespawnEvent;
+import org.bukkit.event.player.PlayerTeleportEvent;
 
 import java.util.HashMap;
 import java.util.HashSet;
@@ -137,9 +137,6 @@ public class PlayerListener extends AbstractListener {
 
     @EventHandler
     public void onMove(PlayerMoveEvent event) {
-        if (event.getFrom() == event.getTo()) {
-            return;
-        }
         Player player = event.getPlayer();
         QPlayer qp = databaseManager.getCurrentPlayer(player);
         if (qp == null) {
@@ -167,16 +164,6 @@ public class PlayerListener extends AbstractListener {
         if (!event.hasChangedPosition()) {
             return; // Everything below depends on the position, looking around changes none
         }
-        QRegion regionFrom = regionManager.getByLocation(event.getFrom());
-        QRegion regionTo = regionManager.getByLocation(event.getTo());
-        if (regionFrom != null && regionTo == null) {
-            Bukkit.getPluginManager().callEvent(new QRegionLeaveEvent(player, regionFrom));
-            qp.getRegions().remove(regionFrom);
-        }
-        if (regionFrom == null && regionTo != null) {
-            Bukkit.getPluginManager().callEvent(new QRegionEnterEvent(player, regionTo));
-            qp.getRegions().add(regionTo);
-        }
         boolean changedChunk = event.getFrom().getBlockX() >> 4 != event.getTo().getBlockX() >> 4
                 || event.getFrom().getBlockZ() >> 4 != event.getTo().getBlockZ() >> 4;
         if (changedChunk) {
@@ -192,7 +179,35 @@ public class PlayerListener extends AbstractListener {
                 || event.getFrom().getBlockY() != event.getTo().getBlockY()
                 || event.getFrom().getBlockZ() != event.getTo().getBlockZ();
         if (changedBlock) {
+            trackRegions(player, qp, event.getFrom(), event.getTo());
             qp.getExplorer().checkProximityDiscoveries();
+        }
+    }
+
+    /** Teleports are no moves for Bukkit, so regions entered through a portal, a command or a respawn point count here. */
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
+    public void onTeleport(PlayerTeleportEvent event) {
+        Player player = event.getPlayer();
+        // The camera of a cutscene flies through regions the player never visits
+        if (plugin.getAnimationManager().isPlaying(player)) return;
+        QPlayer qp = databaseManager.getCachedCurrentPlayer(player);
+        if (qp != null) trackRegions(player, qp, event.getFrom(), event.getTo());
+    }
+
+    private void trackRegions(Player player, QPlayer qp, Location from, Location to) {
+        // By block, as for placing and breaking: a region reaches from corner block to corner block, and a step
+        // inside a block changes nothing. Moves are only looked at when the block changes.
+        QRegion regionFrom = regionManager.getByLocation(from.toBlockLocation());
+        QRegion regionTo = regionManager.getByLocation(to.toBlockLocation());
+        if (regionFrom == regionTo) return;
+        // Also from one region straight into the next
+        if (regionFrom != null) {
+            Bukkit.getPluginManager().callEvent(new QRegionLeaveEvent(player, regionFrom));
+            qp.getRegions().remove(regionFrom);
+        }
+        if (regionTo != null) {
+            Bukkit.getPluginManager().callEvent(new QRegionEnterEvent(player, regionTo));
+            qp.getRegions().add(regionTo);
         }
     }
 
@@ -204,8 +219,7 @@ public class PlayerListener extends AbstractListener {
         }
         if (player.isInConversation()) {
             event.setCancelled(true); // TODO: Aergia seems to ignore this
-            Bukkit.getScheduler().runTask(plugin, () -> MessageUtil.sendActionBarMessage(
-                    player.getPlayer(), QuestsXL.ERROR + "Du kannst den Chat jetzt nicht nutzen."));
+            Bukkit.getScheduler().runTask(plugin, () -> player.getPlayer().sendActionBar(Component.translatable("qxl.chat.blocked")));
         }
     }
 

@@ -126,7 +126,7 @@ public class RegionCommand extends ECommand {
             QRegion region = new QRegion(args[2]);
             region.setPos1(pos1);
             region.setPos2(pos2);
-            manager.getRegions().add(region);
+            manager.add(region);
             manager.save();
 
             // Clear the player's selection

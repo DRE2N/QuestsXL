@@ -74,6 +74,18 @@ public final class ContentCompiler {
             }
         }
 
+        // The region file only declares ids, none of it is a script. Without the file nothing is known about
+        // regions, and references to them are not checked.
+        List<CompiledContent> regions = documents.stream().filter(document -> document.source().kind() == ContentKind.REGION).toList();
+        documents.removeAll(regions);
+        symbols.remove(ContentKind.REGION);
+        for (CompiledContent document : regions) {
+            Map<String, ContentSymbol> declared = symbols.computeIfAbsent(ContentKind.REGION, ignored -> new LinkedHashMap<>());
+            for (String id : document.document().getKeys(false)) {
+                declared.putIfAbsent(normalize(id), new ContentSymbol(ContentKind.REGION, id, document.source().path()));
+            }
+        }
+
         // Patterns are only read through the recipes that they become.
         List<CompiledContent> patterns = documents.stream().filter(document -> document.source().kind() == ContentKind.INCIDENT_PATTERNS).toList();
         documents.removeAll(patterns);
@@ -151,6 +163,7 @@ public final class ContentCompiler {
         }
 
         documents.addAll(patterns);
+        documents.addAll(regions);
         Map<String, SourceMarks> marks = new LinkedHashMap<>();
         for (CompiledContent document : documents) {
             if (diagnostics.stream().anyMatch(diagnostic -> diagnostic.line() == null
@@ -186,6 +199,7 @@ public final class ContentCompiler {
                     if (rootName.equals("explorables.yml")) kind = ContentKind.EXPLORABLE;
                     if (rootName.equals("explorationsets.yml")) kind = ContentKind.EXPLORATION_SET;
                     if (rootName.equals("locations.yml")) kind = ContentKind.NAMED_LOCATION;
+                    if (rootName.equals("regions.yml")) kind = ContentKind.REGION;
                     if (rootName.equals("periodicquests.yml")) kind = ContentKind.QUEST;
                     ContentKind worldKind = worldConfigKind(rootName);
                     if (worldKind != ContentKind.OTHER) kind = worldKind;

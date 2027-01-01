@@ -81,7 +81,8 @@ public final class ComponentValidationIntrospector {
 
     private static ContentValidator<ComponentNode> requiredParameter(String parameter) {
         return (node, context, diagnostics) -> {
-            if (node.hasParameter(parameter)) return;
+            // A value that is there but empty, such as quest: "", loads like a missing one.
+            if (node.hasMeaningfulParameter(parameter) || parameter.equals("location") && node.hasFlatCoordinates()) return;
             diagnostics.accept(new ContentDiagnostic("QXL-MISSING-PARAMETER", DiagnosticSeverity.ERROR,
                     "Missing required parameter '" + parameter + "' for '" + node.type() + "'.",
                     "Set the required '" + parameter + "' value.", node.source().kind(), node.source().id(),

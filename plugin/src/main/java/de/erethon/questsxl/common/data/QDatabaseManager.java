@@ -882,7 +882,11 @@ public class QDatabaseManager extends EDatabaseManager {
                 .toList();
         for (UUID characterId : ownedCharacters) {
             QPlayer removed = uuidqPlayerMap.remove(characterId);
-            if (removed != null) de.erethon.questsxl.runtime.MainThreadExecutor.execute(removed::close);
+            if (removed != null) de.erethon.questsxl.runtime.MainThreadExecutor.execute(() -> {
+                // Otherwise the interactions next to the player stay active with nobody there.
+                if (QuestsXL.get().getInteractionManager() != null) QuestsXL.get().getInteractionManager().onPlayerLeave(removed);
+                removed.close();
+            });
         }
     }
 

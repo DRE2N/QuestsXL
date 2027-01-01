@@ -44,6 +44,8 @@ final class CutscenePlayback {
     private int tick;
     private boolean closed;
     private QCutscene.Subtitle displayedSubtitle;
+    /** Its text, parsed once: it is sent again every tick. */
+    private Component displayedText;
     /** Longest wait for the chunks in sight before the camera moves anyway. With the fade it is three seconds. */
     private static final int MAX_PRELOAD_TICKS = 60 - CutsceneFade.FADE_TICKS;
     /** Without its camera there is no cutscene, so this can take longer. */
@@ -285,10 +287,13 @@ final class CutscenePlayback {
         if (subtitle == null) {
             if (displayedSubtitle != null) player.sendActionBar(Component.empty());
         } else {
+            if (!subtitle.equals(displayedSubtitle)) {
+                Component text = QTranslatable.fromString(subtitle.text()).get();
+                if (scene.hasCameraOverlay() && SidebarFont.available(player)) text = CutsceneSubtitle.onBar(text, player.locale());
+                displayedText = text;
+            }
             // Resend each tick so the client's action bar does not fade between cues.
-            Component text = QTranslatable.fromString(subtitle.text()).get();
-            if (scene.hasCameraOverlay() && SidebarFont.available(player)) text = CutsceneSubtitle.onBar(text, player.locale());
-            player.sendActionBar(text);
+            player.sendActionBar(displayedText);
         }
         displayedSubtitle = subtitle;
     }

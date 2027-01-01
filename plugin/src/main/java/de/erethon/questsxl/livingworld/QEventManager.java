@@ -20,6 +20,8 @@ import java.util.Set;
 public class QEventManager {
 
     Set<QEvent> events = new LinkedHashSet<>();
+    /** The first event of each id, for {@link #getByID}. */
+    private final Map<String, QEvent> byId = new HashMap<>();
     private EventUpdater updater;
     private final EventRunMetrics metrics = new EventRunMetrics(
             QuestsXL.get().getDataFolder().toPath().resolve("event-runs.tsv"), QuestsXL.get().getLogger());
@@ -55,13 +57,16 @@ public class QEventManager {
         if (id == null || id.isEmpty()) {
             return null;
         }
-        return events.stream().filter(event -> id.equals(event.getId())).findFirst().orElse(null);
+        QEvent known = byId.get(id);
+        // The set is handed out by getEvents(), so one that is not known here is looked for in it
+        return known != null ? known : events.stream().filter(event -> id.equals(event.getId())).findFirst().orElse(null);
     }
 
     public void load(File file)  {
         incidents.shutdown();
         events.forEach(QEvent::retire);
         events.clear();
+        byId.clear();
         File root = QuestsXL.get().getDataFolder();
         loadProfiles(new File(root, "participationProfiles.yml"));
         loadDirectory(file);
@@ -102,13 +107,13 @@ public class QEventManager {
             } catch (Throwable e) {
                 QuestsXL.log("Failed to load event from " + file.getName());
                 e.printStackTrace();
-                FriendlyError error = new FriendlyError(file.getName(), "Failed to load event " + file.getName(), e.getMessage(), "").addStacktrace(e.getStackTrace());
+                FriendlyError error = new FriendlyError(file.getName(), "Failed to load event " + file.getName(), e, "");
                 QuestsXL.get().addRuntimeError(error);
                 continue;
             }
             for (QEvent event : loaded) {
                 if (event.isValid()) {
-                    events.add(event);
+                    addEvent(event);
                 }
             }
         }
@@ -131,7 +136,7 @@ public class QEventManager {
     }
 
     public void addEvent(QEvent event) {
-        events.add(event);
+        if (events.add(event)) byId.putIfAbsent(event.getId(), event);
     }
 
     private void loadProfiles(File file) {
@@ -183,6 +188,7 @@ public class QEventManager {
 
     public void removeIncident(QEvent event) {
         if (event.isIncident() && events.remove(event)) {
+            byId.remove(event.getId(), event);
             event.retire();
         }
     }

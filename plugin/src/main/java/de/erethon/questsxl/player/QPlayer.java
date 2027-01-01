@@ -454,7 +454,9 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     }
 
     public boolean isInRegion(@NotNull QRegion region) {
-        return currentRegions.contains(region);
+        // Asked from the position: the set only follows moves, and misses a login or a reload inside a region.
+        // By block, like the enter and leave events
+        return region.isInRegion(player.getLocation().toBlockLocation());
     }
 
     public @NotNull Set<QRegion> getRegions() {

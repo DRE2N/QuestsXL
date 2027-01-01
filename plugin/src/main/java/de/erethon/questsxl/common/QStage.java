@@ -154,7 +154,7 @@ public class QStage implements QComponent {
 
     private void reportError(ObjectiveHolder holder, String title, RuntimeException exception) {
         QuestsXL.get().addRuntimeError(new FriendlyError(holder.getName() + ".stages." + id,
-                title, exception.getMessage(), "").addStacktrace(exception.getStackTrace()));
+                title, exception, ""));
     }
 
     public boolean hasObjective(QObjective obj) {
