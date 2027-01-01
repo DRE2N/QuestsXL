@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import java.util.regex.Matcher;
+import java.util.regex.MatchResult;
 import java.util.regex.Pattern;
 
 /** Reads what Argus has recorded. It has connections and threads of its own, so a slow page never keeps players waiting. */
@@ -46,8 +47,9 @@ final class Insights {
     private static final int LONGEST_PLAYER_DAYS = 90;
     private static final long CACHE_MILLIS = 60_000;
     private static final Set<String> CONTEXTS = Set.of("PVE", "PVP", "ARENA", "DUNGEON");
-    private static final Map<String, Map<String, String>> DETAILS = Map.of("skill", InsightQueries.SKILL, "quest", InsightQueries.QUEST, "event", InsightQueries.EVENT);
+    private static final Map<String, Map<String, String>> DETAILS = Map.of("skill", InsightQueries.SKILL, "enemy", InsightQueries.ENEMY, "quest", InsightQueries.QUEST, "event", InsightQueries.EVENT);
     private static final Pattern VALUE = Pattern.compile("\\$(\\d)");
+    private static final Pattern TABLE = Pattern.compile("insights\\.\\w+");
     private static final Gson GSON = new GsonBuilder().serializeNulls().create();
 
     private static final String VERSIONS = """
@@ -179,12 +181,19 @@ final class Insights {
         }
     }
 
-    /** Argus only records the times online since a later version, so a database from before has no tables for them. */
-    private static boolean hasPlayers(Connection connection) throws SQLException {
-        try (PreparedStatement statement = connection.prepareStatement("select to_regclass('insights.sessions') is not null and to_regclass('insights.returns') is not null");
-             ResultSet found = statement.executeQuery()) {
-            return found.next() && found.getBoolean(1);
+    /** Argus creates its tables when it starts, so an older one does not have all of them yet. */
+    private static boolean isRecorded(Connection connection, String query) throws SQLException {
+        String[] tables = TABLE.matcher(query).results().map(MatchResult::group).distinct().toArray(String[]::new);
+        try (PreparedStatement statement = connection.prepareStatement("select coalesce(bool_and(to_regclass(name) is not null), true) from unnest(?) as name")) {
+            statement.setArray(1, connection.createArrayOf("text", tables));
+            try (ResultSet found = statement.executeQuery()) {
+                return found.next() && found.getBoolean(1);
+            }
         }
+    }
+
+    private static String recorded(Connection connection, String query, Object... values) throws SQLException {
+        return isRecorded(connection, query) ? rows(connection, query, values) : "[]";
     }
 
     void close() {
@@ -230,9 +239,9 @@ final class Insights {
             case RUN -> hasRuns(connection, "insights.dungeon_recordings") ? GSON.toJson(DungeonRuns.read(connection, filter.name())) : "null";
             default -> {
                 Map<String, String> parts = DETAILS.get(name);
-                if (parts == null) yield InsightQueries.PLAYERS.contains(name) && !hasPlayers(connection) ? "[]" : rows(connection, InsightQueries.LISTS.get(name), values);
+                if (parts == null) yield recorded(connection, InsightQueries.LISTS.get(name), values);
                 JsonObject all = new JsonObject();
-                for (Map.Entry<String, String> part : parts.entrySet()) all.add(part.getKey(), JsonParser.parseString(rows(connection, part.getValue(), values)));
+                for (Map.Entry<String, String> part : parts.entrySet()) all.add(part.getKey(), JsonParser.parseString(recorded(connection, part.getValue(), values)));
                 yield all.toString();
             }
         };

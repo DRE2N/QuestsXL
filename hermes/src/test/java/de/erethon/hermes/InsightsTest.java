@@ -31,7 +31,7 @@ class InsightsTest {
 
     @Test
     void fillsInAllSharedParts() {
-        Stream.of(InsightQueries.LISTS, InsightQueries.QUEST, InsightQueries.EVENT, InsightQueries.SKILL, InsightQueries.CHANGE).flatMap(queries -> queries.entrySet().stream())
+        Stream.of(InsightQueries.LISTS, InsightQueries.QUEST, InsightQueries.EVENT, InsightQueries.ENEMY, InsightQueries.SKILL, InsightQueries.CHANGE).flatMap(queries -> queries.entrySet().stream())
                 .forEach(query -> assertFalse(query.getValue().contains("{"), query.getKey()));
         assertTrue(InsightQueries.LISTS.get("disciplines").contains("f.time > now() - $1"));
         assertTrue(InsightQueries.CHANGE.get("skills").contains("h.server = $5"));

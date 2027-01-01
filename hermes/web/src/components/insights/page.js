@@ -45,6 +45,11 @@ const markup = `<nav aria-label="Views"><a href="#overview">Overview</a><a href=
       <div id="duels" class="table"></div>
       <details id="duels-more"><summary>All values</summary><div id="duels-all" class="table wide"></div></details>
     </div>
+    <div class="part">
+      <h3>Dodges</h3>
+      <div id="dodges" class="table"></div>
+      <p class="key">In fights. Left an area: stood in a marked area that was about to hit, and no hit was avoided</p>
+    </div>
   </section>
 
   <section data-view="enemies" hidden>
@@ -60,6 +65,11 @@ const markup = `<nav aria-label="Views"><a href="#overview">Overview</a><a href=
     <p id="enemy-stats" class="lead"></p>
     <div id="enemy" class="table"></div>
     <details id="enemy-more"><summary>All values</summary><div id="enemy-all" class="table wide"></div></details>
+    <div class="part" id="enemy-attacks-part"><h3>Attacks</h3><div id="enemy-attacks" class="table"></div><p class="key">Per hit: share of the full health, after armor</p></div>
+    <div class="part" id="enemy-tries-part"><h3>Tries</h3><div id="enemy-tries" class="table"></div></div>
+    <div class="part" id="enemy-phases-part"><h3>Phases</h3><div id="enemy-phases" class="table"></div></div>
+    <div class="part" id="enemy-scenes-part"><h3>Can be stopped</h3><div id="enemy-scenes" class="table"></div><p class="key">By control: the rest came from damage. Without success: how far the group got</p></div>
+    <div class="part" id="enemy-helpers-part"><h3>Helpers</h3><div id="enemy-helpers" class="table"></div><p class="key">Not killed: hatched, burst or gone with the boss</p></div>
   </section>
 
   <section data-view="quests" hidden>
@@ -179,7 +189,9 @@ export function showInsights(root, {findFile, findChangedFile, openFile}) {
   /** The team says Vanguard, not Warrior Vanguard. */
   const discipline = id => readable(id.replace(/^(Warrior|Assassin|Paladin|Ranger|Warlock)(?=[A-Z])/, ''))
   const reasons = {COOLDOWN:'Cooldown', NO_ENERGY:'No energy', NO_TARGET:'No target', REQUIREMENT:'Condition', HURT_IMMUNITY:'Hurt immunity', INVULNERABLE:'Invulnerable'}
-  const label = id => { const text = readable(id.toLowerCase()); return text[0].toUpperCase() + text.slice(1) }
+  const label = id => { const text = readable(id.replace(/([a-z])([A-Z])/g, '$1 $2').toLowerCase()); return text[0].toUpperCase() + text.slice(1) }
+  // Attacks of a boss have names from its code, e.g. sealOwn. Spells, effects and creatures have those of their files
+  const attackName = id => /^[a-z]/.test(id) ? label(id) : readable(id)
   const reason = id => reasons[id] || label(id)
   const day = time => new Date(time).toLocaleDateString('en-GB', {day:'numeric', month:'short'})
   const moment = time => new Date(time).toLocaleString('en-GB', {day:'numeric', month:'short', hour:'2-digit', minute:'2-digit'})
@@ -617,7 +629,13 @@ export function showInsights(root, {findFile, findChangedFile, openFile}) {
       ['Damage dealt', row => row.damage], ['Damage taken', row => row.taken], ['Pairs of characters', row => row.characters]], {weak:row => row.kills + row.lost < enoughKills, sorted:2})
   }
 
-  function disciplines({disciplines:rows, duels:fought}) {
+  function dodges(rows) {
+    const share = (title, part) => measure(title, rows, row => part(row) / row.dodges, row => percent(part(row) / row.dodges), {most:1}), pace = row => row.dodges / row.seconds * 60
+    table($('dodges'), rows, [['Discipline', row => discipline(row.discipline), row => fileLink('disciplines', row.discipline, discipline(row.discipline))], measure('Per minute', rows, pace, row => number(pace(row), 1)),
+      share('Avoided a hit', row => row.avoided), share('Left an area', row => row.escaped), share('Neither', row => row.dodges - row.avoided - row.escaped), ['By skill', row => row.skills], ['Dodges', row => row.dodges]], {weak:row => row.dodges < enough || row.characters < enoughCharacters})
+  }
+
+  function disciplines({disciplines:rows, duels:fought, dodges:rolled}) {
     const known = sure.disciplines(rows), normal = value => usual(known.map(value)), most = Math.max(highest(rows, row => row.dealt), highest(rows, row => row.healed))
     $('disciplines-key').hidden = known.length < 3
     table($('disciplines'), rows, [['Discipline', row => discipline(row.discipline), row => fileLink('disciplines', row.discipline, discipline(row.discipline))],
@@ -627,6 +645,7 @@ export function showInsights(root, {findFile, findChangedFile, openFile}) {
     table($('disciplines-all'), rows, [['Discipline', row => readable(row.discipline), row => fileLink('disciplines', row.discipline)], ['Damage per second', row => row.dealt, row => number(row.dealt, 1)], ['Damage taken per second', row => row.taken, row => number(row.taken, 1)],
       ['Healing per second', row => row.healed, row => number(row.healed, 1)], ['Fights lost', row => row.falls, row => percent(row.falls)], ['Fights', row => row.fights], ['Characters', row => row.characters]], {weak:fewFights})
     duels(fought)
+    dodges(rolled)
   }
 
   // Enemies
@@ -649,10 +668,24 @@ export function showInsights(root, {findFile, findChangedFile, openFile}) {
     table($('hunts-all'), hunts, [['Enemy', row => readable(row.enemy), row => enemyLink(row.enemy)], against, ...huntColumns], {weak:fewHunts, sorted:6})
   }
 
-  function enemy({enemies:rows, hunts}, name) {
+  function enemyDetails({attacks, tries, phases, scenes, helpers}) {
+    for (const [part, rows] of Object.entries({attacks, tries, phases, scenes, helpers})) $(`enemy-${part}-part`).hidden = !rows.length
+    const few = of => row => row[of] < enoughRuns, time = (title, of) => [title, row => row[of] ?? -1, row => duration(row[of])], part = (title, one, all) => [title, row => row[all] ? row[one] / row[all] : -1, row => partOf(row[one], row[all])]
+    const tried = row => row.hits + row.dodged
+    if (attacks.length) table($('enemy-attacks'), attacks, [['Attack', row => attackName(row.attack), row => fileLink('skills', row.attack, attackName(row.attack))], measure('Per hit', attacks, row => row.share ?? 0, row => row.share === null ? '–' : percent(row.share), {has:row => row.share !== null}),
+      ['Hits', row => row.hits], ['Dodged', row => row.dodged / tried(row), row => partOf(row.dodged, tried(row))], ['Last hit', row => row.kills], ['Damage', row => row.damage]], {weak:row => tried(row) < enoughRuns, sorted:5, limit:25, things:'attacks'})
+    if (tries.length) table($('enemy-tries'), tries, [['Players', row => -row.players, row => String(row.players)], part('Won', 'won', 'tries'), time('Time to win', 'seconds'), time('Time to lose', 'lasted'), ['Health left', row => row.health ?? -1, row => row.health === null ? '–' : percent(row.health)]], {weak:few('tries'), sorted:0})
+    if (phases.length) table($('enemy-phases'), phases, [['Phase', row => -row.phase, row => String(row.phase + 1)], ['Reached', row => row.reached], part('Passed', 'passed', 'reached'), time('Usual time', 'seconds'), ['Kneels', row => row.kneels / row.reached, row => number(row.kneels / row.reached, 1)]], {weak:few('reached'), sorted:0})
+    if (scenes.length) table($('enemy-scenes'), scenes, [['Scene', row => attackName(row.name), row => attackName(row.name)], part('Stopped', 'stopped', 'times'), time('After', 'seconds'), ['By control', row => row.control ?? -1, row => row.control === null ? '–' : percent(row.control)],
+      ['Without success', row => row.progress ?? -1, row => row.progress === null ? '–' : percent(row.progress)]], {weak:few('times')})
+    if (helpers.length) table($('enemy-helpers'), helpers, [['Helper', row => readable(row.name), row => enemyLink(row.name)], part('Killed', 'killed', 'amount'), time('Killed after', 'seconds'), time('Otherwise gone after', 'lasted')], {weak:few('amount')})
+  }
+
+  function enemy({enemies:rows, hunts, enemy:details}, name) {
     const known = rows.find(row => row.name === name), met = hunts.filter(row => row.enemy === name), sureOnes = met.filter(row => !fewHunts(row)), taken = each(row => row.taken), lost = each(row => row.deaths)
     heading('enemy-name', 'enemies', name)
     $('enemy').hidden = $('enemy-more').hidden = !met.length
+    enemyDetails(details)
     $('enemy-stats').textContent = known ? facts(`Player deaths ${number(known.deaths)}`, `Killed ${number(known.kills)}`) : 'No data'
     if (!met.length) return
     table($('enemy'), met, [against, measure('Damage taken per fight', met, taken, row => rough(taken(row)), {normal:usual(sureOnes.map(taken))}), measure('Fights lost', met, lost, row => lost(row) ? percent(lost(row)) : 'None', {has:row => row.deaths > 0})], {weak:fewHunts})
@@ -921,14 +954,14 @@ export function showInsights(root, {findFile, findChangedFile, openFile}) {
 
   // Loading
 
-  const dungeons = dungeonPages(root, {element, table, measure, part, explain, showTip, hideTip:() => tip.hidden = true, facts, number, rough, percent, count, readable, discipline, duration, moment, day, fileLink, skillLink, enemyLink, sum, highest})
+  const dungeons = dungeonPages(root, {element, table, measure, part, explain, showTip, hideTip:() => tip.hidden = true, facts, number, rough, percent, count, readable, attackName, discipline, duration, moment, day, fileLink, skillLink, enemyLink, sum, highest})
   const views = {
     overview:{needs:() => ['skills', 'disciplines', 'enemies', 'duels', 'quests', 'events'], draw:overview},
     skills:{needs:() => ['skills'], draw:skills},
     skill:{needs:() => ['skill'], draw:(data, name) => skillDetails(name, data.skill), title:readable, under:'skills'},
-    disciplines:{needs:() => ['disciplines', 'duels'], draw:disciplines},
+    disciplines:{needs:() => ['disciplines', 'duels', 'dodges'], draw:disciplines},
     enemies:{needs:() => ['enemies', 'hunts'], draw:enemies},
-    enemy:{needs:() => ['enemies', 'hunts'], draw:enemy, title:readable, under:'enemies'},
+    enemy:{needs:() => ['enemies', 'hunts', 'enemy'], draw:enemy, title:readable, under:'enemies'},
     quests:{needs:() => ['quests'], draw:quests},
     quest:{needs:() => ['quest'], draw:quest, title:readable, under:'quests'},
     events:{needs:() => ['events'], draw:events},

@@ -32,7 +32,7 @@ const enoughRuns = 5
 
 /** The pages about dungeons. The kit has the building blocks of the other pages. */
 export function dungeonPages(root, kit) {
-  const {element, table, measure, part, explain, showTip, hideTip, facts, number, rough, percent, count, readable, discipline, duration, moment, day, fileLink, skillLink, enemyLink, sum, highest} = kit
+  const {element, table, measure, part, explain, showTip, hideTip, facts, number, rough, percent, count, readable, attackName:enemyAttack, discipline, duration, moment, day, fileLink, skillLink, enemyLink, sum, highest} = kit
   const $ = id => root.querySelector('#' + id)
   const title = text => text && text[0].toUpperCase() + text.slice(1)
   const kindOf = kind => kinds[kind] || title(readable(kind || 'fight'))
@@ -40,7 +40,7 @@ export function dungeonPages(root, kit) {
   const wait = milliseconds => number(milliseconds / 1000, 1) + ' s'
   const share = (value, all) => all ? value / all : 0
   const plain = (name, value, text) => [name, value, text || (row => rough(value(row)))]
-  const attackName = row => row.enemy ? readable(row.attack) : title(readable(row.attack === 'null' ? 'unknown' : row.attack))
+  const attackName = row => row.enemy ? enemyAttack(row.attack) : title(readable(row.attack === 'null' ? 'unknown' : row.attack))
   const enemyName = row => row.enemy ? enemyLink(row.enemy) : 'Surroundings'
   const attackColumns = [['Attack', row => row.attack, attackName], ['Enemy', row => row.enemy, enemyName]]
   const block = (heading, parent, wide = false) => element('div', null, part(heading, parent), {class:wide ? 'table wide' : 'table'})

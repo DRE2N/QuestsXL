@@ -52,7 +52,7 @@ final class InsightQueries {
                 (array_agg(pack_seconds order by time) filter (where early and status = 'SUCCESSFULLY_LOADED' and pack_seconds is not null))[1] as pack_seconds
                 from mine group by 1 having bool_or(early))""");
 
-    /** These read tables that an older database does not have. */
+    /** These look farther back than everything else. */
     static final Set<String> PLAYERS = Set.of("players", "playersources", "playerkinds", "playersteps");
 
     static final Map<String, String> LISTS = Map.ofEntries(
@@ -89,6 +89,13 @@ final class InsightQueries {
                 select discipline, count(*)::int as characters, sum(fights)::int as fights, avg(dealt / seconds)::float as dealt, avg(taken / seconds)::float as taken,
                 avg(healed / seconds)::float as healed, (sum(falls) / sum(fights))::float as falls
                 from each group by 1 order by dealt desc""")),
+            // Whether a dodge was worth it: it has avoided a hit, or it began in a marked area that was about to hit.
+            Map.entry("dodges", sql("""
+                with rolled as (select b.discipline, count(*) as dodges, count(*) filter (where skill) as skills, count(*) filter (where avoided > 0) as avoided,
+                count(*) filter (where avoided = 0 and threatened) as escaped, count(distinct d.character) as characters
+                from insights.dodges d join insights.builds b on b.id = d.build where {where:d} and d.fight is not null group by 1),
+                fought as (select b.discipline, sum(f.seconds) as seconds from insights.fights f join insights.builds b on b.id = f.build where {where:f} and f.dodges is not null group by 1)
+                select discipline, dodges::int, skills::int, avoided::int, escaped::int, characters::int, seconds::float from rolled join fought using (discipline) where seconds > 0 order by dodges desc""")),
             Map.entry("enemies", sql("""
                 with fought as (
                 select target as name, count(*) filter (where result = 'KILL') as kills, 0 as deaths, 0::float as damage
@@ -235,6 +242,39 @@ final class InsightQueries {
                 'points', v.points, 'tasks', v.tasks, 'kills', v.kills, 'interactions', v.interactions, 'support', v.support, 'paid', v.paid, 'experience', v.experience, 'herone', v.herone, 'team', v.tag is not null) order by v.time), '[]')
                 from insights.event_visits v where v.run = e.run) as visits
                 from insights.events e where {where:e} and e.event = $5 order by e.time desc limit 25""")));
+
+    /** Attacks are known for every enemy, the rest only for bosses. */
+    static final Map<String, String> ENEMY = Map.ofEntries(
+            Map.entry("attacks", sql("""
+                select coalesce(h.spell, h.source) as attack, count(*) filter (where {counts})::int as hits, count(*) filter (where h.result = 'DODGED')::int as dodged,
+                count(*) filter (where h.result = 'KILL')::int as kills, coalesce(sum(h.applied), 0)::float as damage,
+                (percentile_cont(0.5) within group (order by h.applied / nullif((f.attributes->>'max_health')::float, 0)) filter (where {counts}))::float as share
+                from insights.hits h left join insights.fights f on f.id = h.fight
+                where {where:h} and h.attacker = $5 and h.target = 'player' and h.result in ('HIT', 'KILL', 'DODGED') group by 1 order by damage desc limit 100""")),
+            Map.entry("tries", sql("""
+                select players, count(*)::int as tries, count(*) filter (where outcome = 'DEFEATED')::int as won,
+                (percentile_cont(0.5) within group (order by seconds) filter (where outcome = 'DEFEATED'))::float as seconds,
+                (percentile_cont(0.5) within group (order by seconds) filter (where outcome <> 'DEFEATED'))::float as lasted,
+                (percentile_cont(0.5) within group (order by health) filter (where outcome <> 'DEFEATED'))::float as health
+                from insights.boss_moments where {where} and boss = $5 and kind = 'END' group by 1 order by 1""")),
+            Map.entry("phases", sql("""
+                with steps as (select *, lead(seconds) over run as until, lead(kind) over run as next, lead(outcome) over run as ending from insights.boss_moments
+                where {where} and boss = $5 and kind in ('START', 'PHASE', 'END') window run as (partition by try order by seconds, kind = 'END', phase)),
+                knelt as (select phase, count(*) as kneels from insights.boss_moments where {where} and boss = $5 and kind = 'KNEELS' group by 1)
+                select phase, count(*)::int as reached, count(*) filter (where next = 'PHASE' or ending = 'DEFEATED')::int as passed,
+                (percentile_cont(0.5) within group (order by until - seconds) filter (where next = 'PHASE' or ending = 'DEFEATED'))::float as seconds,
+                coalesce(max(kneels), 0)::int as kneels from steps left join knelt using (phase) where kind <> 'END' group by 1 order by 1""")),
+            Map.entry("scenes", sql("""
+                select name, count(*)::int as times, count(*) filter (where outcome = 'STOPPED')::int as stopped, count(*) filter (where outcome = 'COMPLETED')::int as completed,
+                (percentile_cont(0.5) within group (order by seconds) filter (where outcome = 'STOPPED'))::float as seconds,
+                (avg(control / nullif(damage + control, 0)) filter (where outcome = 'STOPPED'))::float as control,
+                (percentile_cont(0.5) within group (order by damage + control) filter (where outcome = 'COMPLETED'))::float as progress
+                from insights.boss_moments where {where} and boss = $5 and kind = 'SCENE' group by 1 order by 2 desc""")),
+            Map.entry("helpers", sql("""
+                select name, count(*)::int as amount, count(*) filter (where outcome = 'KILLED')::int as killed,
+                (percentile_cont(0.5) within group (order by seconds) filter (where outcome = 'KILLED'))::float as seconds,
+                (percentile_cont(0.5) within group (order by seconds) filter (where outcome <> 'KILLED'))::float as lasted
+                from insights.boss_moments where {where} and boss = $5 and kind = 'HELPER' group by 1 order by 2 desc""")));
 
     static final Map<String, String> SKILL = Map.ofEntries(
             Map.entry("uses", sql("""
