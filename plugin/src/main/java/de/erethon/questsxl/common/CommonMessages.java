@@ -247,6 +247,20 @@ public class CommonMessages {
         registerMessage("chronicle.notEnough", Locale.GERMAN, "<red>Du hast nicht genug Chronikmarken.");
         registerMessage("chronicle.bought", Locale.ENGLISH, "<green>You received <arg:0><green>.");
         registerMessage("chronicle.bought", Locale.GERMAN, "<green>Du hast <arg:0><green> erhalten.");
+        registerMessage("chronicle.wardrobe.title", Locale.ENGLISH, "Looks and titles");
+        registerMessage("chronicle.wardrobe.title", Locale.GERMAN, "Aussehen und Titel");
+        registerMessage("chronicle.wardrobe.empty", Locale.ENGLISH, "<gray>You own everything there is.");
+        registerMessage("chronicle.wardrobe.empty", Locale.GERMAN, "<gray>Du besitzt schon alles.");
+        registerMessage("chronicle.wardrobe.owned", Locale.ENGLISH, "<gray>Owned: <white><arg:0>");
+        registerMessage("chronicle.wardrobe.owned", Locale.GERMAN, "<gray>Im Besitz: <white><arg:0>");
+        registerMessage("chronicle.wardrobe.already", Locale.ENGLISH, "<gray>You already own <arg:0><gray>.");
+        registerMessage("chronicle.wardrobe.already", Locale.GERMAN, "<gray>Du besitzt <arg:0><gray> bereits.");
+        registerMessage("chronicle.wardrobe.failed", Locale.ENGLISH, "<red><arg:0><red> could not be bought.");
+        registerMessage("chronicle.wardrobe.failed", Locale.GERMAN, "<red><arg:0><red> konnte nicht gekauft werden.");
+        registerMessage("chronicle.wardrobe.unknown", Locale.ENGLISH, "<red>It is unclear whether <arg:0><red> was bought. Please ask the team.");
+        registerMessage("chronicle.wardrobe.unknown", Locale.GERMAN, "<red>Es ist unklar, ob <arg:0><red> gekauft wurde. Bitte frag das Team.");
+        registerMessage("chronicle.refund", Locale.ENGLISH, "<gold><arg:0> chronicle marks returned");
+        registerMessage("chronicle.refund", Locale.GERMAN, "<gold><arg:0> Chronikmarken zurück");
         registerMessage("chronicle.reroll.success", Locale.ENGLISH, "<green><arg:0><green> was replaced by a new quest.");
         registerMessage("chronicle.reroll.success", Locale.GERMAN, "<green><arg:0><green> wurde durch eine neue Quest ersetzt.");
         registerMessage("chronicle.reroll.notEnough", Locale.ENGLISH, "<red>You do not have enough chronicle marks to reroll.");
@@ -258,6 +272,11 @@ public class CommonMessages {
 
         registerMessage("chat.blocked", Locale.ENGLISH, QuestsXL.ERROR + "You cannot use the chat right now.");
         registerMessage("chat.blocked", Locale.GERMAN, QuestsXL.ERROR + "Du kannst den Chat jetzt nicht nutzen.");
+
+        registerMessage("quest.changed", Locale.ENGLISH, "<gray>The quest <green><arg:0><gray> has changed.");
+        registerMessage("quest.changed", Locale.GERMAN, "<gray>Die Quest <green><arg:0><gray> wurde geändert.");
+        registerMessage("event.left", Locale.ENGLISH, "<gray>Reduced reward for <yellow><arg:0><gray>: <gold><arg:1> Herone<gray>, <aqua><arg:2> XP");
+        registerMessage("event.left", Locale.GERMAN, "<gray>Verringerte Belohnung für <yellow><arg:0><gray>: <gold><arg:1> Herone<gray>, <aqua><arg:2> XP");
 
         registerMessage("quest.command.missing", Locale.ENGLISH, QuestsXL.ERROR + "Please name a quest.");
         registerMessage("quest.command.missing", Locale.GERMAN, QuestsXL.ERROR + "Bitte gib eine Quest an.");

@@ -274,11 +274,26 @@ public final class ContentCompiler {
                     diagnostics.add(ContentDiagnostic.error("QXL-INVALID-STAGE-ID",
                             "Stage id must be an integer: '" + key + "'", content.source(), "stages." + key));
                 }
+                if (content.source().kind() == ContentKind.QUEST) checkObjectiveKeys(content.source(), stage, key, diagnostics);
                 if (content.source().kind() == ContentKind.DIALOGUE) {
                     validateDialogueStage(content.source(), stages, stage, key, diagnostics);
                 }
             }
             if (content.source().kind() == ContentKind.DIALOGUE) DialogueChecks.validate(content.source(), stages, diagnostics);
+        }
+    }
+
+    /** The progress of players is saved by the key. Without one it is the position, and the next change can mix it up. */
+    private void checkObjectiveKeys(ContentSource source, ConfigurationSection stage, String stageKey, List<ContentDiagnostic> diagnostics) {
+        ConfigurationSection objectives = stage.getConfigurationSection("objectives");
+        if (objectives == null) return;
+        for (String key : objectives.getKeys(false)) {
+            if (!key.matches(".*@\\d+")) continue;
+            String path = "stages." + stageKey + ".objectives" + (key.startsWith("@") ? key : "." + key).replaceAll("@(\\d+)", "[$1]");
+            diagnostics.add(new ContentDiagnostic("QXL-OBJECTIVE-WITHOUT-KEY", DiagnosticSeverity.WARNING,
+                    "This objective has no key. Players can lose their progress in it when the list changes.",
+                    "Give it a 'key' that is unique in its stage and stays the same.", source.kind(), source.id(), source.path(),
+                    path, null, null, objectives.getString(key + ".type"), null));
         }
     }
 

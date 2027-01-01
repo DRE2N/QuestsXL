@@ -66,6 +66,23 @@ class ContentCompilerTest {
     }
 
     @Test
+    void warnsAboutQuestObjectivesWithoutKey() {
+        String yaml = """
+                stages:
+                  - id: 1
+                    objectives:
+                      - 'message: Hello'
+                      - {key: talk, type: message, message: Hello}
+                """;
+        var compiler = new ContentCompiler(new ContentValidatorRegistry());
+        var result = compiler.compile(List.of(source(ContentKind.QUEST, "hunt", "quests/hunt.yml", yaml), source(ContentKind.EVENT, "hunt", "events/hunt.yml", yaml)));
+
+        assertTrue(result.valid(), () -> result.diagnostics().toString());
+        var found = result.diagnostics().stream().filter(diagnostic -> diagnostic.code().equals("QXL-OBJECTIVE-WITHOUT-KEY")).toList();
+        assertEquals(List.of("quests/hunt.yml stages.1.objectives[0] 4"), found.stream().map(d -> d.source() + " " + d.path() + " " + d.line()).toList());
+    }
+
+    @Test
     void validatesUnusedDeclarationsAtTheDefinition() {
         var compiler = new ContentCompiler(new ContentValidatorRegistry());
         var result = compiler.compile(List.of(source(ContentKind.MACRO, "common", "macros/common.yml", """

@@ -7,6 +7,7 @@ import org.bukkit.Location;
 import org.bukkit.Particle;
 import org.bukkit.entity.Player;
 import org.bukkit.util.Vector;
+import de.erethon.spellbook.spells.vfx.PlainParticles;
 
 public abstract class AbstractLocationBasedObjective extends QBaseObjective {
 
@@ -125,7 +126,7 @@ public abstract class AbstractLocationBasedObjective extends QBaseObjective {
         Location partLoc = fromLoc.clone().add(partVector);
         partLoc = partLoc.getWorld().getHighestBlockAt(partLoc).getLocation();
         partLoc = partLoc.add(0, 1.05,0);
-        player.spawnParticle(Particle.HAPPY_VILLAGER, partLoc, 1);
+        if (PlainParticles.wantedBy(player)) player.spawnParticle(Particle.HAPPY_VILLAGER, partLoc, 1);
         lineProgress = lineProgress + 2;
     }
 

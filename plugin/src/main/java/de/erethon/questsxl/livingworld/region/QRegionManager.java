@@ -128,13 +128,51 @@ public class QRegionManager {
     }
 
     public void load() {
+        read().forEach(this::add);
+        QuestsXL.log("Loaded " + regions.size() + " regions.");
+    }
+
+    private List<QRegion> read() {
+        List<QRegion> result = new ArrayList<>();
         YamlConfiguration configuration = YamlConfiguration.loadConfiguration(regionData);
         for (String string : configuration.getKeys(false)) {
             QRegion region = new QRegion(string);
             region.load(configuration.getConfigurationSection(string));
-            add(region);
+            result.add(region);
         }
-        QuestsXL.log("Loaded " + regions.size() + " regions.");
+        return result;
+    }
+
+    /**
+     * Takes the regions from the file. Regions that are the same there stay.
+     *
+     * @return brings back the regions as they were
+     */
+    public Runnable reload() {
+        List<QRegion> before = List.copyOf(regions);
+        List<QRegion> next = new ArrayList<>();
+        for (QRegion region : read()) {
+            QRegion known = getByID(region.getId());
+            boolean same = known != null && known.save().getValues(true).equals(region.save().getValues(true));
+            next.add(same ? known : region);
+        }
+        use(next);
+        return () -> use(before);
+    }
+
+    private void use(List<QRegion> next) {
+        regions.clear();
+        byId.clear();
+        cache.clear();
+        next.forEach(this::add);
+        for (QPlayer player : QuestsXL.get().getDatabaseManager().getPlayers()) {
+            List<QRegion> entered = List.copyOf(player.getRegions());
+            player.getRegions().clear();
+            for (QRegion region : entered) {
+                QRegion current = getByID(region.getId());
+                if (current != null) player.getRegions().add(current);
+            }
+        }
     }
 
     // Selection management methods

@@ -103,6 +103,7 @@ final class CutsceneFade {
                 if (!player.isOnline()) {
                     sync.reset();
                     cancel();
+                    onFinish.run();
                     return;
                 }
                 // The next cutscene has its own black screen
@@ -116,7 +117,7 @@ final class CutsceneFade {
                 if (!replaced && ++revealed <= FADE_TICKS) return;
                 sync.reset();
                 cancel();
-                if (onFinish != null) onFinish.run();
+                onFinish.run();
             }
         }.runTaskTimer(QuestsXL.get(), 1L, 1L);
     }

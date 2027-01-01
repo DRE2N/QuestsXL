@@ -3,6 +3,7 @@ package de.erethon.questsxl.quest;
 import de.erethon.bedrock.chat.MessageUtil;
 import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.error.FriendlyError;
+import de.erethon.questsxl.player.QPlayer;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -74,6 +75,28 @@ public class QuestManager {
                         "Failed to load quest " + file.getName(), exception.getMessage(),
                         "The remaining quests will continue loading.").addStacktrace(exception.getStackTrace()));
             }
+        }
+    }
+
+    /**
+     * Puts the new version of a quest in the place of the old one, also for everybody who is doing it.
+     *
+     * @param old         null if it is new
+     * @param replacement null if it is gone
+     */
+    public void replace(QQuest old, QQuest replacement) {
+        if (old != null) {
+            quests.remove(old);
+            questsByName.remove(old.getName().toLowerCase(Locale.ROOT), old);
+        }
+        if (replacement != null) {
+            quests.add(replacement);
+            questsByName.put(replacement.getName().toLowerCase(Locale.ROOT), replacement);
+        }
+        if (old == null) return;
+        plugin.getPeriodicQuestManager().replaceQuest(old, replacement);
+        for (QPlayer player : plugin.getDatabaseManager().getPlayers()) {
+            if (!player.isClosed()) player.replaceQuest(old, replacement);
         }
     }
 

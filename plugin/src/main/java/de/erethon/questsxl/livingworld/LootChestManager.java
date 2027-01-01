@@ -107,7 +107,7 @@ public class LootChestManager {
             return;
         }
 
-        dropLootNicely(lootChest, qPlayer.getPlayer());
+        dropLootNicely(lootChest, qPlayer);
 
         qPlayer.getLootedChests().add(lootChest.id());
         plugin.getDatabaseManager().markChestLooted(qPlayer.getCharacterId(), lootChest.id());
@@ -117,9 +117,10 @@ public class LootChestManager {
         QuestsXL.get().debug("Player " + qPlayer.getPlayer().getName() + " looted chest " + lootChest.id());
     }
 
-    private void dropLootNicely(LootChest lootChest, Player player) {
+    private void dropLootNicely(LootChest lootChest, QPlayer qPlayer) {
+        Player player = qPlayer.getPlayer();
         List<ItemStack> items = new ArrayList<>(lootChest.getLootItems());
-        items.addAll(lootChest.rollHermesLootItems());
+        items.addAll(lootChest.rollHermesLootItems(qPlayer));
         for (ItemStack item : items) {
             Item droppedItem = lootChest.location().getWorld().dropItemNaturally(lootChest.location().clone().add(0, 1, 0), item, item1 -> {
                 item1.setVelocity(item1.getVelocity().multiply(0.5));

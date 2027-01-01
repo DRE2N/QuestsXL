@@ -7,6 +7,7 @@ import de.erethon.questsxl.QuestsXL;
 import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.entity.Entity;
 import org.bukkit.entity.Player;
+import org.jetbrains.annotations.Nullable;
 
 import java.io.File;
 import java.util.ArrayList;
@@ -36,16 +37,37 @@ public class QDialogueManager extends Registry<String, QDialogue> {
         for (File file : FileUtil.getFilesForFolder(folder)) {
             QDialogue dialogue = new QDialogue(file);
             // Left out: a click on its NPC would fail on the stages that are not there
-            if (!dialogue.isLoaded()) continue;
-            add(dialogue.getName(), dialogue);
-            // Only register NPC mapping if dialogue has an NPC ID
-            if (dialogue.getNPCId() != null && !dialogue.getNPCId().trim().isEmpty()) {
-                npcRegistry.add(dialogue.getNPCId(), dialogue.getName());
-                npcDialogues.computeIfAbsent(dialogue.getNPCId(), ignored -> new ArrayList<>())
-                        .add(dialogue.getName());
-            }
+            if (dialogue.isLoaded()) register(dialogue);
         }
         QuestsXL.log("Loaded " + size() + " dialogues.");
+        QuestsXL.get().getServer().getScheduler().runTaskAsynchronously(QuestsXL.get(), DialoguePanel::prepare);
+    }
+
+    private void register(QDialogue dialogue) {
+        add(dialogue.getName(), dialogue);
+        // Only register NPC mapping if dialogue has an NPC ID
+        if (dialogue.getNPCId() != null && !dialogue.getNPCId().trim().isEmpty()) {
+            npcRegistry.add(dialogue.getNPCId(), dialogue.getName());
+            npcDialogues.computeIfAbsent(dialogue.getNPCId(), ignored -> new ArrayList<>())
+                    .add(dialogue.getName());
+        }
+    }
+
+    /**
+     * Whoever is in the old version of the dialogue finishes it.
+     *
+     * @param replacement null if the dialogue is gone
+     */
+    public void replace(String name, @Nullable QDialogue replacement) {
+        QDialogue old = get(name);
+        if (old != null) {
+            removeKey(name);
+            npcRegistry.remove(name);
+            List<String> sameNpc = npcDialogues.get(old.getNPCId());
+            if (sameNpc != null) sameNpc.remove(name);
+        }
+        if (replacement == null) return;
+        register(replacement);
         QuestsXL.get().getServer().getScheduler().runTaskAsynchronously(QuestsXL.get(), DialoguePanel::prepare);
     }
 

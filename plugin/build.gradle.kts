@@ -30,6 +30,10 @@ dependencies {
     implementation("de.erethon.rhea:Rhea:0.1.0-SNAPSHOT")
     testRuntimeOnly("de.erethon.hecate:Hecate:1.3-SNAPSHOT") { isTransitive = false }
     testImplementation("org.junit.jupiter:junit-jupiter-api:5.11.0-M2")
+    testImplementation("org.jdbi:jdbi3-core:3.49.1")
+    testImplementation("org.jdbi:jdbi3-sqlobject:3.49.1")
+    testImplementation("org.jdbi:jdbi3-postgres:3.49.1")
+    testRuntimeOnly("org.postgresql:postgresql:42.7.5")
     testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.11.0-M2")
     testRuntimeOnly("org.junit.platform:junit-platform-launcher:1.11.0-M2")
 }

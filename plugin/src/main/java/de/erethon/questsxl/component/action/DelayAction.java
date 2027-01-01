@@ -6,6 +6,8 @@ import de.erethon.questsxl.common.script.QConfig;
 import de.erethon.questsxl.common.doc.QLoadableDoc;
 import de.erethon.questsxl.common.doc.QParamDoc;
 import de.erethon.questsxl.common.Quester;
+import de.erethon.questsxl.quest.HeldActions;
+import de.erethon.questsxl.quest.QQuest;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -22,7 +24,7 @@ import java.util.Set;
                 "    - 'message: message=Hello world'"
         }
 )
-public class DelayAction extends QBaseAction {
+public class DelayAction extends QBaseAction implements ResumableAction {
 
     private final QuestsXL plugin = QuestsXL.get();
 
@@ -41,6 +43,11 @@ public class DelayAction extends QBaseAction {
         var event = eventContext(quester);
         var scope = event == null ? null : event.getStageTasks();
         if (event != null && (scope == null || scope.isClosed())) return;
+        HeldActions held = event == null ? HeldActions.of(quester, this) : null;
+        if (held != null) {
+            held.holdFor(this, Math.max(0, delay));
+            return;
+        }
         var variables = ExecutionContext.snapshotVariables();
         Runnable delayed = () -> {
             try (var frame = ExecutionContext.rebind(quester, this)) {
@@ -56,6 +63,12 @@ public class DelayAction extends QBaseAction {
         else scope.later(delayed, Math.max(0, delay) * 20);
     }
 
+    @Override
+    public void resume(Quester quester) {
+        for (QAction action : actions) action.play(quester);
+        onFinish(quester);
+    }
+
     private static long parseLong(String s) {
         try { return Long.parseLong(s); } catch (NumberFormatException e) { return 0; }
     }
@@ -68,5 +81,6 @@ public class DelayAction extends QBaseAction {
         if (actions.isEmpty()) {
             throw new RuntimeException("Action list is empty.");
         }
+        if (findTopParent() instanceof QQuest quest) quest.addResumable(this);
     }
 }

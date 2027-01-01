@@ -20,6 +20,7 @@ import de.erethon.questsxl.component.objective.QObjective;
 import de.erethon.questsxl.event.QQuestProgressEvent;
 import de.erethon.questsxl.quest.ActiveQuest;
 import de.erethon.questsxl.quest.QQuest;
+import de.erethon.questsxl.quest.QuestRestore;
 import de.erethon.questsxl.livingworld.region.QRegion;
 import io.papermc.paper.adventure.PaperAdventure;
 import net.kyori.adventure.text.Component;
@@ -190,13 +191,11 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
                     if (plugin.getPeriodicQuestManager() != null) {
                         plugin.getPeriodicQuestManager().syncActiveQuests(this);
                     }
-                    for (ActiveQuest quest : List.copyOf(activeQuests.keySet())) {
-                        if (quest.hasCompletedStage()) quest.retryStageTransition();
-                        else quest.getCurrentStage().checkCompleted(this);
-                    }
+                    for (ActiveQuest quest : List.copyOf(activeQuests.keySet())) quest.resume();
                     if (trackedQuest == null && activeQuests.size() == 1) {
                         setTrackedQuest(activeQuests.keySet().iterator().next().getQuest(), 0);
                     }
+                    plugin.getPendingRewards().settle(this);
                 }, task -> Bukkit.getScheduler().runTask(plugin, task))
                 .whenComplete((ignored, error) -> {
                     if (error == null || isClosed()) return;
@@ -341,28 +340,75 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
     }
 
     public void removeActive(@NotNull ActiveQuest quest) {
-        endQuest(quest, null);
+        endQuest(quest, null, false);
     }
 
-    public boolean finishQuest(@NotNull ActiveQuest quest) {
-        return endQuest(quest, System.currentTimeMillis());
+    public boolean finishQuest(@NotNull ActiveQuest quest, boolean rewarded) {
+        return endQuest(quest, System.currentTimeMillis(), rewarded);
     }
 
-    private boolean endQuest(ActiveQuest quest, Long completedAt) {
+    private boolean endQuest(ActiveQuest quest, Long completedAt, boolean rewarded) {
         Long startedAt = activeQuests.remove(quest);
         if (startedAt == null) return false;
         refreshQuestWaypoints();
         if (trackedQuest == quest) setTrackedQuest(null, 99);
-        for (ActiveObjective objective : new ArrayList<>(currentObjectives)) {
-            if (objective.getCompletable() == quest.getQuest()) {
-                plugin.getObjectiveEventManager().unregister(objective);
-                currentObjectives.remove(objective);
-            }
-        }
+        stopObjectives(quest.getQuest());
+        if (completedAt == null) quest.getHeld().clear();
         if (completedAt != null) completedQuests.put(quest.getQuest(), completedAt);
-        plugin.getDatabaseManager().endQuest(characterId, quest.getQuest(), completedAt);
+        if (rewarded) plugin.getPendingRewards().completeQuest(this, quest.getQuest(), completedAt);
+        else plugin.getDatabaseManager().endQuest(characterId, quest.getQuest(), completedAt);
         quest.report(completedAt == null ? QQuestProgressEvent.Step.DROPPED : QQuestProgressEvent.Step.COMPLETED, startedAt);
         return true;
+    }
+
+    private void stopObjectives(Completable owner) {
+        for (ActiveObjective objective : new ArrayList<>(currentObjectives)) {
+            if (objective.getCompletable() != owner) continue;
+            plugin.getObjectiveEventManager().unregister(objective);
+            currentObjectives.remove(objective);
+        }
+    }
+
+    /**
+     * Goes on with the new version of a quest.
+     *
+     * @param replacement null if the quest is gone. The progress stays saved in case that it comes back
+     */
+    public void replaceQuest(@NotNull QQuest old, @Nullable QQuest replacement) {
+        Long completedAt = completedQuests.remove(old);
+        if (completedAt != null && replacement != null) completedQuests.put(replacement, completedAt);
+        ActiveQuest before = getActiveQuest(old);
+        if (before == null) return;
+        List<QuestRestore.Progress> progress = QuestRestore.capture(before);
+        stopObjectives(old);
+        Long startedAt = activeQuests.remove(before);
+        ActiveQuest next = replacement == null ? null
+                : new ActiveQuest(this, replacement, before.getCurrentStage().getId(), before.hasCompletedStage());
+        if (trackedQuest == before) trackedQuest = next;
+        if (displayed == before) displayed = next;
+        if (next == null) {
+            before.getHeld().clear();
+            before.tellChanged();
+        } else {
+            activeQuests.put(next, startedAt);
+            next.takeOver(before);
+            QuestRestore.apply(next, progress);
+            // Otherwise the end of the loading does it
+            if (dataLoaded) next.resume();
+        }
+        refreshQuestWaypoints();
+    }
+
+    /** Takes the objectives that everybody has, after they have changed. */
+    public void replaceGlobalObjectives(@Nullable GlobalObjectives old) {
+        if (!dataLoaded || closed) return;
+        if (old != null) stopObjectives(old);
+        activateGlobalObjectives();
+    }
+
+    /** @param replacement null if the event is gone */
+    public void replaceTrackedEvent(@NotNull QEvent old, @Nullable QEvent replacement) {
+        if (trackedEvent == old) setTrackedEvent(replacement, replacement == null ? 0 : currentTrackedEventPriority);
     }
 
     private void refreshQuestWaypoints() {
@@ -394,7 +440,7 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
      */
     public boolean resetQuest(@NotNull QQuest quest) {
         ActiveQuest active = getActiveQuest(quest);
-        if (active != null) endQuest(active, null);
+        if (active != null) endQuest(active, null, false);
         boolean wasCompleted = completedQuests.remove(quest) != null;
         plugin.getDatabaseManager().resetQuest(characterId, quest);
         return active != null || wasCompleted;
@@ -618,6 +664,11 @@ public class QPlayer implements ObjectiveHolder, Scorable, Quester {
         if ("xp_alliance".equals(currency)) de.erethon.hecate.progression.LevelUtil.giveAllianceXp(account, amount);
         else de.erethon.hecate.progression.LevelUtil.giveWorldSeekerXp(account, amount);
         return true;
+    }
+
+    public int getCharacterLevel() {
+        var character = de.erethon.hecate.Hecate.getInstance().getDatabaseManager().getCurrentCharacter(getPlayer());
+        return character == null ? 1 : character.getLevel();
     }
 
     public UUID getCharacterId() {

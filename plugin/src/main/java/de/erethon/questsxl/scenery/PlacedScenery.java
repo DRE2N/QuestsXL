@@ -16,12 +16,15 @@ import org.bukkit.entity.Interaction;
 import org.bukkit.entity.Player;
 import org.bukkit.entity.TextDisplay;
 import org.bukkit.util.Transformation;
+import org.bukkit.util.Vector;
 import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
 import java.util.ArrayList;
 import java.util.List;
+import de.erethon.spellbook.spells.vfx.GuideLines;
+import de.erethon.spellbook.spells.vfx.PlainParticles;
 
 /** Scenery of an event or quest at a place. It is not saved and comes back when its chunk is loaded again. */
 public final class PlacedScenery {
@@ -151,6 +154,12 @@ public final class PlacedScenery {
 
     private void showBeam(Player player) {
         if (!player.getWorld().equals(point.getWorld()) || player.getLocation().distanceSquared(point) < BEAM_FROM * BEAM_FROM) return;
+        if (!PlainParticles.wantedBy(player)) {
+            Vector foot = point.toVector().add(new Vector(0, height + 1.2, 0));
+            GuideLines.show(player, "scenery:" + point.getBlockX() + ":" + point.getBlockY() + ":" + point.getBlockZ(),
+                    List.of(new GuideLines.Line(foot, foot.clone().add(new Vector(0, BEAM_HEIGHT, 0)), Material.YELLOW_CONCRETE, 0.25f)), CHECK_TICKS + 10);
+            return;
+        }
         for (int step = 0; step < BEAM_HEIGHT; step++) {
             player.spawnParticle(Particle.DUST, point.getX(), point.getY() + height + 1.2 + step, point.getZ(), 1, 0.04, 0.3, 0.04, 0, BEAM, true);
         }

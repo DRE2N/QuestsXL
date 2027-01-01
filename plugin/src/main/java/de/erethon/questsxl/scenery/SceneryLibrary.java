@@ -16,6 +16,7 @@ import java.io.File;
 import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -46,14 +47,18 @@ public final class SceneryLibrary {
     }
 
     public synchronized void reload() {
-        all.clear();
         built.clear();
-        for (BuiltInScenery scenery : BuiltInScenery.values()) all.put(scenery.id(), new Scenery(scenery.id(), scenery.shape(), false));
-        readFolder();
+        Set<String> there = new HashSet<>();
+        for (BuiltInScenery scenery : BuiltInScenery.values()) {
+            put(scenery.id(), scenery.shape());
+            there.add(scenery.id());
+        }
+        readFolder(there);
+        all.keySet().retainAll(there);
         share();
     }
 
-    private void readFolder() {
+    private void readFolder(Set<String> there) {
         File[] files = folder.listFiles((directory, name) -> name.endsWith(".yml"));
         if (files == null) return;
         for (File file : files) {
@@ -62,6 +67,7 @@ public final class SceneryLibrary {
                 YamlConfiguration saved = new YamlConfiguration();
                 saved.load(file);
                 put(id, new Scenery.Shape(saved.getDouble("width", 1), saved.getDouble("height", 1), saved.getStringList("blocks").stream().map(Scenery.Part::read).toList()));
+                there.add(id);
                 built.put(id, saved.getLocation("built"));
             } catch (IOException | InvalidConfigurationException | IllegalArgumentException exception) {
                 QuestsXL.get().getLogger().log(Level.WARNING, "The scenery " + file.getName() + " cannot be read.", exception);

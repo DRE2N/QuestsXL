@@ -5,11 +5,14 @@ import de.erethon.questsxl.component.action.QAction;
 import de.erethon.questsxl.error.FriendlyError;
 import de.erethon.questsxl.player.QPlayer;
 import de.erethon.questsxl.quest.ChronicleSettings;
+import de.erethon.questsxl.quest.MarkOffers;
+import de.erethon.questsxl.quest.PendingReward;
 import de.erethon.questsxl.quest.PeriodicQuestManager;
 import de.erethon.questsxl.quest.QQuest;
 import de.erethon.rhea.Rhea;
 import de.erethon.rhea.RheaPrompt;
 import net.kyori.adventure.text.Component;
+import net.kyori.adventure.text.JoinConfiguration;
 import net.kyori.adventure.text.TextComponent;
 import net.kyori.adventure.text.TextReplacementConfig;
 import net.kyori.adventure.text.TranslatableComponent;
@@ -18,7 +21,10 @@ import net.kyori.adventure.translation.GlobalTranslator;
 import org.bukkit.entity.Player;
 
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
+import java.util.UUID;
 import java.util.function.Consumer;
 
 /**
@@ -27,6 +33,8 @@ import java.util.function.Consumer;
 public final class ChronicleDialog {
 
     private static RheaPrompt prompt;
+    /** Accounts that wait for the result of a purchase. */
+    private static final Set<UUID> buying = new HashSet<>();
 
     private ChronicleDialog() {
     }
@@ -49,6 +57,9 @@ public final class ChronicleDialog {
                         Component.text(settings.rerollCost())));
         List<RheaPrompt.Choice> buttons = new ArrayList<>();
         buttons.add(button(player, Component.translatable("qxl.chronicle.button.shop"), p -> openShop(qPlayer)));
+        if (MarkOffers.SELLERS.stream().anyMatch(seller -> !seller.offers(qPlayer).isEmpty())) {
+            buttons.add(button(player, Component.translatable("qxl.chronicle.wardrobe.title"), p -> openWardrobe(qPlayer)));
+        }
         for (QQuest quest : manager.getRerollable(qPlayer, true)) {
             buttons.add(button(player, Component.translatable("qxl.chronicle.button.reroll.daily", questName(quest)),
                     p -> reroll(qPlayer, quest, true)));
@@ -75,6 +86,72 @@ public final class ChronicleDialog {
                     Component.text(offer.price())), p -> buy(qPlayer, offer)));
         }
         show(player, Component.translatable("qxl.chronicle.shop.title"), body, buttons, p -> openShop(qPlayer));
+    }
+
+    /** What is always for sale. */
+    private static void openWardrobe(QPlayer qPlayer) {
+        PeriodicQuestManager manager = QuestsXL.get().getPeriodicQuestManager();
+        Player player = qPlayer.getPlayer();
+        if (manager == null || player == null || qPlayer.isClosed()) return;
+        List<Component> body = new ArrayList<>();
+        body.add(Component.translatable("qxl.chronicle.balance", Component.text(manager.getMarks(qPlayer))));
+        List<RheaPrompt.Choice> buttons = new ArrayList<>();
+        List<Component> owned = new ArrayList<>();
+        for (MarkOffers seller : MarkOffers.SELLERS) {
+            for (MarkOffers.Offer offer : seller.offers(qPlayer)) {
+                if (offer.owned()) {
+                    owned.add(localize(player, offer.name()));
+                    continue;
+                }
+                buttons.add(button(player, Component.translatable("qxl.chronicle.button.offer", offer.name(), Component.text(offer.marks())),
+                        p -> buy(qPlayer, seller, offer)));
+            }
+        }
+        if (buttons.isEmpty()) body.add(Component.translatable("qxl.chronicle.wardrobe.empty"));
+        if (!owned.isEmpty()) body.add(Component.translatable("qxl.chronicle.wardrobe.owned", Component.join(JoinConfiguration.commas(true), owned)));
+        show(player, Component.translatable("qxl.chronicle.wardrobe.title"), body, buttons, p -> openWardrobe(qPlayer));
+    }
+
+    private static void buy(QPlayer qPlayer, MarkOffers seller, MarkOffers.Offer offer) {
+        PeriodicQuestManager manager = QuestsXL.get().getPeriodicQuestManager();
+        Player player = qPlayer.getPlayer();
+        if (manager == null || player == null || qPlayer.isClosed()) return;
+        // The price may have changed since the window opened, or the player has bought it in another one
+        if (buying.contains(qPlayer.getUUID()) || !seller.offers(qPlayer).contains(offer)) {
+            openWardrobe(qPlayer);
+            return;
+        }
+        if (manager.getMarks(qPlayer) < offer.marks()) {
+            player.sendMessage(Component.translatable("qxl.chronicle.notEnough"));
+            openWardrobe(qPlayer);
+            return;
+        }
+        buying.add(qPlayer.getUUID());
+        String score = manager.getChronicle().markScore();
+        qPlayer.removeScore(score, offer.marks());
+        try {
+            seller.grant(qPlayer, offer, result -> bought(qPlayer, offer, score, result));
+        } catch (RuntimeException exception) {
+            QuestsXL.get().addRuntimeError(new FriendlyError("Chronicle", "Failed to sell " + offer.id(), exception, "Player: " + qPlayer.getName()));
+            bought(qPlayer, offer, score, MarkOffers.Result.FAILED);
+        }
+    }
+
+    private static void bought(QPlayer qPlayer, MarkOffers.Offer offer, String score, MarkOffers.Result result) {
+        if (!buying.remove(qPlayer.getUUID())) return;
+        // Noted in the database, because the player may have left or changed the character
+        if (result == MarkOffers.Result.OWNED || result == MarkOffers.Result.FAILED) {
+            QuestsXL.get().getPendingRewards().add(PendingReward.of(qPlayer.getCharacterId(), PendingReward.Kind.MARKS, score, String.valueOf(offer.marks()), null));
+        }
+        Player player = qPlayer.getPlayer();
+        if (qPlayer.isClosed() || !player.isOnline() || !QuestsXL.get().isEnabled()) return;
+        player.sendMessage(Component.translatable(switch (result) {
+            case SOLD -> "qxl.chronicle.bought";
+            case OWNED -> "qxl.chronicle.wardrobe.already";
+            case FAILED -> "qxl.chronicle.wardrobe.failed";
+            case UNKNOWN -> "qxl.chronicle.wardrobe.unknown";
+        }, localize(player, offer.name())));
+        openWardrobe(qPlayer);
     }
 
     private static void buy(QPlayer qPlayer, ChronicleSettings.Offer offer) {

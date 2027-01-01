@@ -22,6 +22,8 @@ import de.erethon.questsxl.common.script.QTranslatable;
 import de.erethon.questsxl.common.doc.AuthoringAssets;
 import de.erethon.questsxl.common.doc.RuntimeDocGenerator;
 import de.erethon.questsxl.common.data.QDatabaseManager;
+import de.erethon.questsxl.content.ContentState;
+import de.erethon.questsxl.content.PublishResult;
 import de.erethon.questsxl.dialogue.QDialogueManager;
 import de.erethon.questsxl.error.FriendlyError;
 import de.erethon.questsxl.global.GlobalObjectives;
@@ -44,8 +46,12 @@ import de.erethon.questsxl.livingworld.LootChestManager;
 import de.erethon.questsxl.livingworld.QEventManager;
 import de.erethon.questsxl.component.objective.event.ObjectiveEventManager;
 import de.erethon.questsxl.player.QPlayer;
+import de.erethon.questsxl.quest.MarkOffers;
+import de.erethon.questsxl.quest.PendingRewards;
 import de.erethon.questsxl.quest.PeriodicQuestManager;
 import de.erethon.questsxl.quest.QuestManager;
+import de.erethon.questsxl.quest.WardrobeOffers;
+import de.erethon.questsxl.runtime.MainThreadExecutor;
 import de.erethon.questsxl.scenery.SceneryLibrary;
 import de.erethon.questsxl.livingworld.region.QRegionManager;
 import de.erethon.questsxl.livingworld.region.RegionInstanceService;
@@ -65,14 +71,17 @@ import org.jetbrains.annotations.NotNull;
 
 import java.io.File;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.function.Supplier;
 
@@ -106,9 +115,11 @@ public final class QuestsXL extends EPlugin {
 
     private final QMessageHandler messageHandler = new QMessageHandler();
 
-    private MacroRegistry macroRegistry;
+    MacroRegistry macroRegistry;
     private QDatabaseManager databaseManager;
-    private RespawnPointManager respawnPointManager;
+    private PendingRewards pendingRewards;
+    private WardrobeOffers wardrobeOffers;
+    RespawnPointManager respawnPointManager;
     private WaypointDisplays waypointDisplays;
     private QuestManager questManager;
     private QEventManager eventManager;
@@ -122,7 +133,7 @@ public final class QuestsXL extends EPlugin {
     private ApartmentService apartmentService;
     private QDialogueManager dialogueManager;
     private QCommandCache commandCache;
-    private GlobalObjectives globalObjectives;
+    GlobalObjectives globalObjectives;
     private PlayerListener playerListener;
     private final PlayerPlacedBlockTracker playerPlacedBlockTracker = new PlayerPlacedBlockTracker();
     private Exploration exploration;
@@ -144,9 +155,12 @@ public final class QuestsXL extends EPlugin {
     private final List<FriendlyError> errors = new ArrayList<>() {
         @Override
         public boolean add(FriendlyError error) {
+            reportedErrors++;
             return size() < MAX_ERRORS && super.add(error);
         }
     };
+    /** Counts on when the list is full or cleared. */
+    private int reportedErrors;
     private final Set<String> reportedProblems = ConcurrentHashMap.newKeySet();
     private boolean showStacktraces = true;
     private static volatile boolean debug;
@@ -155,6 +169,12 @@ public final class QuestsXL extends EPlugin {
     private boolean internalReload = false;
     private volatile boolean coreLoaded = false;
     private volatile de.erethon.questsxl.content.ContentSnapshot activeContentSnapshot;
+    /** What the running content was made of, null if it could not be read completely. */
+    private ContentState activeContent;
+    /** Grows with everything that changes the running content. */
+    private int contentVersion;
+    private final Set<String> waitingForFullReload = new LinkedHashSet<>();
+    private PublishResult lastPublish = PublishResult.empty(true);
 
     private Plugin aergia;
 
@@ -248,6 +268,9 @@ public final class QuestsXL extends EPlugin {
         } catch (Exception exception) {
             throw new IllegalStateException("Failed to connect to the QuestsXL database", exception);
         }
+        scores.putAll(databaseManager.getWorldStateDao().getGlobalScores());
+        pendingRewards = new PendingRewards(this, databaseManager);
+        if (isHephaestusEnabled()) MarkOffers.register(wardrobeOffers = new WardrobeOffers());
         sceneryLibrary = new SceneryLibrary(SCENERY);
         AuthoringAssets.register("qxl.scenery", () -> sceneryLibrary.all().stream()
                 .map(scenery -> new AuthoringAssets.Option(scenery.id(), Character.toUpperCase(scenery.id().charAt(0)) + scenery.id().substring(1).replace('_', ' ') + (scenery.isModel() ? " (model)" : ""))).toList());
@@ -264,6 +287,8 @@ public final class QuestsXL extends EPlugin {
         config.addDefault("apartments.rentDurationMinutes", 1440L);
         config.addDefault("instances.shutdownSaveTimeoutMillis", 5000L);
         config.addDefault("dialogues.backgroundBlur", true);
+        config.addDefault("eventRewards.leftShare", 50);
+        config.addDefault("eventRewards.leftExpiryDays", 14);
         config.addDefault("waypointTravel.enabled", TravelSettings.DEFAULTS.enabled());
         config.addDefault("waypointTravel.baseFee", TravelSettings.DEFAULTS.baseFee());
         config.addDefault("waypointTravel.feePerHundredBlocks", TravelSettings.DEFAULTS.feePerHundredBlocks());
@@ -307,7 +332,8 @@ public final class QuestsXL extends EPlugin {
     // plugins to load their components before QuestsXL loads the content that uses them.
     public void loadCore() {
         try {
-            var compilation = new de.erethon.questsxl.content.ContentCompiler().compileDirectory(getDataFolder().toPath());
+            ContentState content = ContentState.read(getDataFolder().toPath());
+            var compilation = content.compilation();
             if (!compilation.valid()) {
                 int errorCount = 0;
                 for (var diagnostic : compilation.diagnostics()) {
@@ -318,6 +344,7 @@ public final class QuestsXL extends EPlugin {
                 getLogger().warning("Content validation found " + errorCount + " errors. Continuing with tolerant per-content loading.");
             }
             activateCore(compilation.snapshot().orElse(null));
+            rememberActive(content);
         } catch (Throwable failure) {
             String message = failure.getMessage() == null ? failure.toString() : failure.getMessage();
             errors.add(new FriendlyError("QXL-ACTIVATION-FAILED", "Content activation failed", message,
@@ -436,7 +463,15 @@ public final class QuestsXL extends EPlugin {
 
         generateDocs();
         activeContentSnapshot = snapshot;
+        activeContent = null;
+        contentVersion++;
+        waitingForFullReload.clear();
+        lastPublish = PublishResult.empty(true);
         coreLoaded = true;
+    }
+
+    private void rememberActive(ContentState content) {
+        activeContent = content.compilation().snapshot().isPresent() ? content : null;
     }
 
     /** The docs describe the registered components, so a reload of the content only writes them again if a plugin has added some. */
@@ -463,7 +498,13 @@ public final class QuestsXL extends EPlugin {
             stopCore();
         } finally {
             // Later than everything that saves something, even if one part failed to stop
-            if (!internalReload && databaseManager != null) databaseManager.finishWrites(SHUTDOWN_SAVE_TIMEOUT);
+            if (!internalReload && databaseManager != null) {
+                try {
+                    if (wardrobeOffers != null) wardrobeOffers.finish();
+                } finally {
+                    databaseManager.finishWrites(SHUTDOWN_SAVE_TIMEOUT);
+                }
+            }
         }
     }
 
@@ -512,15 +553,19 @@ public final class QuestsXL extends EPlugin {
         // A reload activates files that have just been validated and published.
         // Never write the previous in-memory representation over those files.
         if (!internalReload) {
-            if (regionManager != null) regionManager.save();
-            if (blockCollectionManager != null) blockCollectionManager.save();
-            if (animationManager != null) animationManager.save();
+            // Published files that are not in use yet must stay as they are, too
+            boolean upToDate = lastPublish.applied() && waitingForFullReload.isEmpty();
+            if (upToDate) {
+                if (regionManager != null) regionManager.save();
+                if (blockCollectionManager != null) blockCollectionManager.save();
+                if (animationManager != null) animationManager.save();
+            }
             if (databaseManager != null) {
                 for (QPlayer qPlayer : databaseManager.getPlayers()) {
                     qPlayer.saveToDatabase();
                 }
             }
-            if (explorationManager != null) explorationManager.save();
+            if (upToDate && explorationManager != null) explorationManager.save();
         }
         // Bukkit normally performs this after a real plugin disable. QXL's
         // in-process reload calls this lifecycle method directly, so cancel all
@@ -549,7 +594,15 @@ public final class QuestsXL extends EPlugin {
     }
 
     public void setScore(String score, int amount) {
-        scores.put(score, amount);
+        Integer before = scores.put(score, amount);
+        if (databaseManager == null || before != null && before == amount) return;
+        databaseManager.submitGlobalOperation("scores", () -> {
+            databaseManager.getWorldStateDao().setGlobalScore(score, amount);
+            return null;
+        }).exceptionally(error -> {
+            getLogger().log(java.util.logging.Level.WARNING, "Could not save the global score " + score, error);
+            return null;
+        });
     }
 
     public int getScore(String id) {
@@ -633,6 +686,10 @@ public final class QuestsXL extends EPlugin {
         return playerPlacedBlockTracker;
     }
 
+    public PendingRewards getPendingRewards() {
+        return pendingRewards;
+    }
+
     public QDatabaseManager getDatabaseManager() {
        return databaseManager;
     }
@@ -672,17 +729,103 @@ public final class QuestsXL extends EPlugin {
         return periodicQuestManager;
     }
 
+    /**
+     * Takes the content from the files and replaces only what has changed. Nothing changes if it has errors, see {@link
+     * #getLastPublish} and {@link #getErrors}. Reads everything on the main thread, {@link #publish} does not.
+     */
     public void reload() {
+        if (!coreLoaded || activeContent == null) {
+            reloadEverything();
+            return;
+        }
+        try {
+            apply(ContentState.read(getDataFolder().toPath()));
+        } catch (IOException | RuntimeException exception) {
+            failToRead(exception);
+        }
+    }
+
+    /**
+     * Like {@link #reload}, but reads and checks the files on another thread.
+     *
+     * @return completes on the main thread, so that one must not wait for it
+     */
+    public CompletableFuture<PublishResult> publish() {
+        int version = contentVersion;
+        Path root = getDataFolder().toPath();
+        CompletableFuture<PublishResult> result = new CompletableFuture<>();
+        CompletableFuture.supplyAsync(() -> {
+            try {
+                return ContentState.read(root);
+            } catch (IOException exception) {
+                throw new UncheckedIOException(exception);
+            }
+        }).whenComplete((content, error) -> {
+            MainThreadExecutor.submit(() -> {
+                // Somebody else was faster, and maybe with newer files
+                if (version != contentVersion) {
+                    publish().whenComplete((later, failure) -> {
+                        if (failure == null) result.complete(later);
+                        else result.completeExceptionally(failure);
+                    });
+                    return;
+                }
+                if (error != null) failToRead(error);
+                else if (!coreLoaded || activeContent == null) reloadEverything();
+                else apply(content);
+                result.complete(lastPublish);
+            }).exceptionally(failure -> {
+                result.completeExceptionally(failure);
+                return null;
+            });
+        });
+        return result;
+    }
+
+    public PublishResult getLastPublish() {
+        return lastPublish;
+    }
+
+    private void failToRead(Throwable error) {
+        addRuntimeError(new FriendlyError("QXL-VALIDATION-IO", "Could not read the content", error, getDataFolder().getAbsolutePath()));
+        lastPublish = PublishResult.empty(false);
+    }
+
+    private void apply(ContentState content) {
+        contentVersion++;
+        errors.clear();
+        reportedProblems.clear();
+        for (var diagnostic : content.errors()) errors.add(validationError(diagnostic));
+        ContentSwap swap = content.compilation().snapshot().isEmpty() ? null : new ContentSwap(this, activeContent, content);
+        lastPublish = swap == null || swap.isBlocked(activeContent) ? PublishResult.empty(false) : swap.run();
+        if (!lastPublish.applied()) {
+            addRuntimeError(new FriendlyError("Content", "QXL-NOT-APPLIED", "Nothing was changed because of errors in the new content.", "The server goes on with the old content."));
+            return;
+        }
+        rememberActive(content);
+        activeContentSnapshot = content.compilation().snapshot().orElse(null);
+        waitingForFullReload.addAll(lastPublish.needsFullReload());
+        lastPublish = new PublishResult(true, lastPublish.added(), lastPublish.changed(), lastPublish.removed(), lastPublish.waiting(), List.copyOf(waitingForFullReload));
+        if (!waitingForFullReload.isEmpty()) {
+            addRuntimeError(new FriendlyError("Content", "QXL-FULL-RELOAD-NEEDED", String.join(", ", waitingForFullReload), "Everything else is in use. Run /qxl reload or restart."));
+        }
+        getLogger().info("New content: " + lastPublish.summary());
+    }
+
+    /** Starts all content anew. This ends running events, dialogues and cutscenes and loads the players again. */
+    public void reloadEverything() {
         if (!coreLoaded) {
             loadCore();
             return;
         }
+        ContentState content = null;
         de.erethon.questsxl.content.ContentSnapshot previousSnapshot = activeContentSnapshot;
         de.erethon.questsxl.content.ContentSnapshot nextSnapshot;
         errors.clear();
         reportedProblems.clear();
         try {
-            var compilation = new de.erethon.questsxl.content.ContentCompiler().compileDirectory(getDataFolder().toPath());
+            content = ContentState.read(getDataFolder().toPath());
+            var compilation = content.compilation();
             if (!compilation.valid()) {
                 for (var diagnostic : compilation.diagnostics()) {
                     if (diagnostic.severity() != de.erethon.questsxl.content.DiagnosticSeverity.ERROR) continue;
@@ -711,6 +854,7 @@ public final class QuestsXL extends EPlugin {
         }
         try {
             activateCore(nextSnapshot);
+            if (content != null) rememberActive(content);
         } catch (RuntimeException activationFailure) {
             errors.add(new FriendlyError("QXL-ACTIVATION-FAILED", "Content activation failed",
                     activationFailure.getMessage(), "The previous compiled content was restored.")
@@ -815,6 +959,10 @@ public final class QuestsXL extends EPlugin {
 
     public List<FriendlyError> getErrors() {
         return errors;
+    }
+
+    int getReportedErrors() {
+        return reportedErrors;
     }
 
     public void addRuntimeError(FriendlyError error) {

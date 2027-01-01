@@ -20,7 +20,8 @@ import java.util.Random;
                 "give_item:",
                 "  item: 'minecraft:stone' # The ID needs to be quoted due to the colon",
                 "  amount: 420",
-                "  chance: 69"
+                "  chance: 69",
+                "  level: 20"
         }
 )
 public class GiveItemAction extends QBaseAction {
@@ -31,6 +32,8 @@ public class GiveItemAction extends QBaseAction {
     private String rawAmount = "1";
     @QParamDoc(name = "chance", description = "The chance of the item being given (0-100) — supports %variables%", def="100")
     private String rawChance = "100";
+    @QParamDoc(name = "level", description = "The level of the item — supports %variables%. Without it, the item has the level of the character that gets it")
+    private String rawLevel;
 
     @Override
     public void playInternal(Quester quester) {
@@ -47,9 +50,13 @@ public class GiveItemAction extends QBaseAction {
         if (item == null) {
             return;
         }
-        HItemStack stack = item.rollRandomStack();
-        stack.getBukkitStack().setAmount(amount);
-        execute(quester, (QPlayer player) -> player.getPlayer().getInventory().addItem(stack.getBukkitStack()));
+        int fixedLevel = rawLevel == null ? 0 : ctx != null ? ctx.resolveInt(rawLevel) : parseInt(rawLevel);
+        execute(quester, (QPlayer player) -> {
+            int level = rawLevel == null ? player.getCharacterLevel() : fixedLevel;
+            HItemStack stack = item.rollRandomStack(level, level);
+            stack.getBukkitStack().setAmount(amount);
+            player.getPlayer().getInventory().addItem(stack.getBukkitStack());
+        });
         onFinish(quester);
     }
 
@@ -63,6 +70,7 @@ public class GiveItemAction extends QBaseAction {
         itemID = cfg.getString("item");
         rawAmount = cfg.getString("amount", "1");
         rawChance = cfg.getString("chance", "100");
+        rawLevel = cfg.contains("level") ? cfg.getString("level") : null;
     }
 
 }

@@ -117,6 +117,9 @@ public class QStage implements QComponent {
 
     /** For a player who lost what the start of the stage had set up, such as its mobs. The objectives keep their progress. */
     public void repeatStartActions(ObjectiveHolder holder) {
+        if (holder instanceof QPlayer player && owner instanceof QQuest quest && player.getActiveQuest(quest) != null) {
+            player.getActiveQuest(quest).getHeld().dropStart(id);
+        }
         playActions(holder, startActions, true);
     }
 

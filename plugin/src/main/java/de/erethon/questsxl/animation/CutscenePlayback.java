@@ -29,7 +29,8 @@ final class CutscenePlayback {
     private final AnimationManager manager;
     private final QCutscene scene;
     private final Player player;
-    private final Runnable onFinish;
+    /** Null once it has run. */
+    private Runnable onFinish;
     private final boolean fades;
     private Location origin;
     private GameMode originalMode;
@@ -164,9 +165,18 @@ final class CutscenePlayback {
         } catch (RuntimeException failure) {
             QuestsXL.get().getLogger().warning("Could not start cutscene " + scene.getId() + ": " + failure.getMessage());
             close(false);
-            // As for a cutscene that never started, so that a quest goes on
-            if (onFinish != null) onFinish.run();
         }
+    }
+
+    /** For a cutscene that could not start. Whoever wanted to play it knows by then and goes on without it. */
+    void abandon() {
+        onFinish = null;
+    }
+
+    private void finish() {
+        Runnable next = onFinish;
+        onFinish = null;
+        if (next != null) next.run();
     }
 
     private void load() {
@@ -304,10 +314,11 @@ final class CutscenePlayback {
         manager.removePlayback(player, this);
         sync.reset();
         if (task != null) task.cancel();
+        // Whatever ends it, the quest goes on. Later, because the player may just be dying, leaving or about to see another one
+        if (!completed && QuestsXL.get().isEnabled()) QuestsXL.get().getServer().getScheduler().runTask(QuestsXL.get(), this::finish);
         // Stopped behind the black screen
         if (fades && !completed && phase != Phase.REVEAL && phase != Phase.FLY && player.isOnline()) CutsceneFade.fromBlack(player);
         if (!entered) return;
-        boolean restored = false;
         try {
             if (player.isOnline()) {
                 if (player.getGameMode() == GameMode.SPECTATOR && player.getSpectatorTarget() == camera) {
@@ -324,7 +335,6 @@ final class CutscenePlayback {
                     player.setSpectatorTarget(originalTarget);
                 }
                 manager.clearPlayer(player);
-                restored = true;
             }
         } catch (RuntimeException failure) {
             QuestsXL.get().getLogger().warning("Could not fully restore " + player.getName()
@@ -335,9 +345,9 @@ final class CutscenePlayback {
         }
         if (!completed) return;
         if (fades && player.isOnline()) {
-            CutsceneFade.returnFromBlack(manager, player, restored ? onFinish : null);
-        } else if (restored && onFinish != null) {
-            onFinish.run();
+            CutsceneFade.returnFromBlack(manager, player, this::finish);
+        } else {
+            finish();
         }
     }
 }

@@ -29,6 +29,7 @@ import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import de.erethon.spellbook.spells.vfx.PlainParticles;
 
 /**
  * The stones that stand at the waypoints. All players share one set of displays for each stone, and see its light only
@@ -180,7 +181,9 @@ public final class WaypointDisplays {
         later(2, () -> pose(ring, RING_CENTRE, SCALE, 3, RING_TICKS - 2));
         for (int tick = ROSE_TICKS; tick < RING_TICKS; tick += 2) {
             Location height = base.clone().add(0, 0.6 + (RING_CENTRE - 0.6) * tick / RING_TICKS, 0);
-            later(tick, () -> player.spawnParticle(Particle.DUST, height, 3, 0.7, 0.1, 0.7, 0, SPARK));
+            later(tick, () -> {
+                if (PlainParticles.wantedBy(player)) player.spawnParticle(Particle.DUST, height, 3, 0.7, 0.1, 0.7, 0, SPARK);
+            });
         }
         later(ROSE_TICKS, () -> lightPart(player, point, stone.rose()));
         later(RUNES_TICKS, () -> {
@@ -194,7 +197,7 @@ public final class WaypointDisplays {
             lightPart(player, point, stone.area());
             if (player.getWorld() != world) return;
             player.playSound(base, Sound.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 0.8f, 1.6f);
-            player.spawnParticle(Particle.END_ROD, base.clone().add(0, RING_CENTRE, 0), 24, 0.5, 0.3, 0.5, 0.06);
+            if (PlainParticles.wantedBy(player)) player.spawnParticle(Particle.END_ROD, base.clone().add(0, RING_CENTRE, 0), 24, 0.5, 0.3, 0.5, 0.06);
         });
     }
 

@@ -9,6 +9,7 @@ import de.erethon.questsxl.common.script.QTranslatableConfig;
 import de.erethon.questsxl.error.FriendlyError;
 import de.erethon.questsxl.livingworld.Explorable;
 import de.erethon.questsxl.livingworld.ExplorationSet;
+import de.erethon.questsxl.player.QPlayer;
 import org.bukkit.Bukkit;
 import org.bukkit.Location;
 import org.bukkit.Material;
@@ -31,6 +32,8 @@ public class LootChest implements Explorable {
     private Location chestLocation;
     private List<ItemStack> lootItems = new ArrayList<>();
     private List<HermesLootItem> hermesLootItems = new ArrayList<>();
+    /** Of the rolled items. 0 for the level of whoever opens the chest. */
+    private int level;
 
     public LootChest() {
         // Default constructor for QLineConfig parsing
@@ -129,6 +132,7 @@ public class LootChest implements Explorable {
             World world = Bukkit.getWorld(section.getString("location.world", "Erethon"));
             chest.chestLocation = new Location(world, x, y, z);
 
+            chest.level = Math.max(0, section.getInt("level", 0));
             String lootString = section.getString("loot", "");
             if (!lootString.isEmpty()) {
                 ItemStack[] items = fromString(lootString);
@@ -204,7 +208,8 @@ public class LootChest implements Explorable {
         return Math.max(0, Math.min(100, chance));
     }
 
-    public List<ItemStack> rollHermesLootItems() {
+    public List<ItemStack> rollHermesLootItems(QPlayer opener) {
+        int itemLevel = level > 0 ? level : opener.getCharacterLevel();
         List<ItemStack> result = new ArrayList<>();
         if (!QuestsXL.get().isHephaestusEnabled()) {
             return result;
@@ -221,7 +226,7 @@ public class LootChest implements Explorable {
             if (item == null) {
                 continue;
             }
-            HItemStack stack = item.rollRandomStack();
+            HItemStack stack = item.rollRandomStack(itemLevel, itemLevel);
             if (stack != null && stack.getBukkitStack() != null && stack.getBukkitStack().getType() != Material.AIR) {
                 result.add(stack.getBukkitStack().clone());
             }
@@ -239,6 +244,7 @@ public class LootChest implements Explorable {
         cfg.set("location.y", chestLocation.getY());
         cfg.set("location.z", chestLocation.getZ());
         cfg.set("location.world", chestLocation.getWorld().getName());
+        if (level > 0) cfg.set("level", level);
         if (!lootItems.isEmpty()) {
             cfg.set("loot", toString(lootItems.toArray(new ItemStack[0])));
         }

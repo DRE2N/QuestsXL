@@ -55,7 +55,8 @@ public class ObjectiveDisplayTextAction extends QBaseAction {
 
     private Completable resolveCompletable() {
         if (completableId == null || completableId.isBlank()) {
-            return findTopParent() instanceof Completable parent ? parent : null;
+            QQuest quest = questContext();
+            return quest == null && findTopParent() instanceof Completable parent ? parent : quest;
         }
         Completable quest = QuestsXL.get().getQuestManager().getByName(completableId);
         return quest != null ? quest : QuestsXL.get().getEventManager().getByID(completableId);

@@ -92,6 +92,28 @@ public class InteractionManager {
         }
     }
 
+    /** Reads a changed file without using it yet. Unlike at the start, one mistake in it counts for the whole file. */
+    public List<WorldInteraction> read(File file) {
+        YamlConfiguration config = YamlConfiguration.loadConfiguration(file);
+        QxlDocuments.prepare(config, plugin.getMacroRegistry().getTemplates());
+        List<WorldInteraction> result = new ArrayList<>();
+        for (String key : config.getKeys(false)) {
+            ConfigurationSection section = config.getConfigurationSection(key);
+            if (section != null) result.add(new WorldInteraction(key, section, file.getName()));
+        }
+        return result;
+    }
+
+    /** Whoever stands in one of them enters the new version with the next check. */
+    public void replace(Collection<String> old, Collection<WorldInteraction> replacements) {
+        old.forEach(this::removeInteraction);
+        for (WorldInteraction replacement : replacements) {
+            removeInteraction(replacement.getId());
+            addInteraction(replacement);
+        }
+        if (updateTask == null) startUpdateTask();
+    }
+
     /**
      * Adds an interaction to the manager and spatial index
      */

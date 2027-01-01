@@ -27,7 +27,7 @@ public class ReloadCommand extends ECommand {
             QuestsXL.get().setShowStacktraces(true);
         }
         MessageUtil.sendMessage(commandSender, "&aReloading...");
-        QuestsXL.get().reload();
+        QuestsXL.get().reloadEverything();
         MessageUtil.sendMessage(commandSender, "&aReload complete.");
         List<FriendlyError> errors = QuestsXL.get().getErrors();
         if (!errors.isEmpty()) {
