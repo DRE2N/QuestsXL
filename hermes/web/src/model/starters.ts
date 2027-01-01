@@ -75,7 +75,7 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
   if (type === 'aetherCurves') {
     return stringify({
       attributeCurves: {
-        max_health: { base: 300, growth: 0.2, exponent: 2.03 },
+        max_health: { base: 330, growth: 0.2, exponent: 2.153 },
         advantage_physical: { base: 30, growth: 0.2, exponent: 1.877 },
         advantage_magical: { base: 30, growth: 0.2, exponent: 1.877 },
         resistance_physical: { base: 37, growth: 0.07, exponent: 2.215 },
@@ -83,12 +83,12 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
       },
       defaultRank: 'trash',
       ranks: {
-        minion: { max_health: 0.35, advantage_physical: 0.5, advantage_magical: 0.5 },
+        minion: { max_health: 0.3, advantage_physical: 0.5, advantage_magical: 0.5 },
         trash: { max_health: 1 },
-        dungeon: { max_health: 1.5, advantage_physical: 1.3, advantage_magical: 1.3 },
-        veteran: { max_health: 2.3, advantage_physical: 1.5, advantage_magical: 1.5 },
-        elite: { max_health: 4.3, advantage_physical: 2.2, advantage_magical: 2.2, resistance_physical: 1.25, resistance_magical: 1.25 },
-        boss: { max_health: 10, advantage_physical: 2.5, advantage_magical: 2.5, resistance_physical: 1.5, resistance_magical: 1.5 }
+        dungeon: { max_health: 1.35, advantage_physical: 1.1, advantage_magical: 1.1 },
+        veteran: { max_health: 2.2, advantage_physical: 1.25, advantage_magical: 1.25 },
+        elite: { max_health: 3.8, advantage_physical: 1.9, advantage_magical: 1.9, resistance_physical: 1.25, resistance_magical: 1.25 },
+        boss: { max_health: 7.5, advantage_physical: 2.5, advantage_magical: 2.5, resistance_physical: 1.5, resistance_magical: 1.5 }
       }
     });
   }
