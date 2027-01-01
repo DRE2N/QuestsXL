@@ -96,11 +96,11 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
     const id = idFromEditorPath(path);
     return stringify({
       name: { en: id, de: id }, level: 10, itemLevel: 10, maxPlayers: 4, floors: 1, chambersPerFloor: 6,
-      hordes: { atOnce: [25, 45, 70], boonsPerChamber: 1, boonEvery: 0, soloShare: 0.5, soloStrength: 0.6, guardianHealthPerPlayer: 0.2 },
+      hordes: { atOnce: [10, 12, 14], boonsPerChamber: 1, boonEvery: 0, soloShare: 0.35, soloStrength: 1, guardianHealthPerPlayer: 0.2, eliteHealthPerPlayer: 0.25 },
       creatures: {
-        swarm: [{ id: 'Halls_Restless', health: 0.5, damage: 0.35 }], rusher: [{ id: 'Halls_Hound', health: 0.35, damage: 0.4 }],
-        shooter: [{ id: 'Halls_Archer', health: 0.4, damage: 0.5 }], bruiser: [{ id: 'Halls_Bulwark', health: 1, damage: 0.8, size: 1.3, patterns: ['slam'] }],
-        elite: [{ id: 'Halls_Executioner', health: 2.5, damage: 0.8, size: 1.5, patterns: ['slam', 'charge', 'cross'] }],
+        swarm: [{ id: 'Halls_Restless' }], rusher: [{ id: 'Halls_Hound' }],
+        shooter: [{ id: 'Halls_Archer' }], bruiser: [{ id: 'Halls_Bulwark', size: 1.3, patterns: ['slam'] }],
+        elite: [{ id: 'Halls_Executioner', size: 1.5, patterns: ['slam', 'charge', 'cross'] }],
         guardian: [{ id: 'Halls_Warden', health: 3.3, damage: 0.8, size: 1.4, patterns: ['slam', 'cross', 'rings', 'rain', 'charge'] }]
       },
       mixes: [{ swarm: 8, rusher: 3 }, { swarm: 7, shooter: 3, bruiser: 1 }],

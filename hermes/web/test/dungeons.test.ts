@@ -24,6 +24,8 @@ describe('dungeons', () => {
     expect([powers({ boonsPerChamber: 0, boonEvery: 0 }), powers({ boonsPerChamber: 6 }), powers({ boonEvery: -1 })]).toEqual([0, 1, 1]);
     const solo = (soloStrength: number) => dungeonProblems({ ...dungeon(), hordes: { ...dungeon().hordes, soloStrength } }).fights.length;
     expect([solo(0.6), solo(1), solo(0), solo(1.5)]).toEqual([0, 0, 1, 1]);
+    const elites = (eliteHealthPerPlayer?: number) => dungeonProblems({ ...dungeon(), hordes: { ...dungeon().hordes, eliteHealthPerPlayer } }).fights.length;
+    expect([elites(), elites(0), elites(0.25), elites(-0.1), elites(4)]).toEqual([0, 0, 0, 1, 1]);
   });
 
   test('mistakes on single floors and in rewards show too', () => {
