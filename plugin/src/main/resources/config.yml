@@ -3,3 +3,9 @@ apartments:
   rentDurationMinutes: 1440
 instances:
   shutdownSaveTimeoutMillis: 5000
+waypointTravel:
+  enabled: true
+  baseFee: 10
+  feePerHundredBlocks: 1.0
+  maxFee: 60
+  channelSeconds: 3

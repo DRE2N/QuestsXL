@@ -112,6 +112,46 @@ public class CommonMessages {
         registerMessage("explorer.empty.2", Locale.ENGLISH, "No courses yet.");
         registerMessage("explorer.empty.2", Locale.GERMAN, "Noch keine Strecken.");
 
+        // Travel between waypoints
+        registerMessage("travel.title", Locale.ENGLISH, "Fast travel");
+        registerMessage("travel.title", Locale.GERMAN, "Schnellreise");
+        registerMessage("travel.origin", Locale.ENGLISH, "<gray>Waypoint: <white><arg:0>");
+        registerMessage("travel.origin", Locale.GERMAN, "<gray>Wegpunkt: <white><arg:0>");
+        registerMessage("travel.balance", Locale.ENGLISH, "<gray>Balance: <gold><arg:0> herone");
+        registerMessage("travel.balance", Locale.GERMAN, "<gray>Guthaben: <gold><arg:0> Herone");
+        registerMessage("travel.empty", Locale.ENGLISH, "<gray>No other waypoints yet.");
+        registerMessage("travel.empty", Locale.GERMAN, "<gray>Noch keine weiteren Wegpunkte.");
+        registerMessage("travel.option", Locale.ENGLISH, "<arg:0> herone · <arg:1>");
+        registerMessage("travel.option", Locale.GERMAN, "<arg:0> Herone · <arg:1>");
+        registerMessage("travel.option.free", Locale.ENGLISH, "Free · <arg:0>");
+        registerMessage("travel.option.free", Locale.GERMAN, "Kostenlos · <arg:0>");
+        registerMessage("travel.click", Locale.ENGLISH, "Click to travel");
+        registerMessage("travel.click", Locale.GERMAN, "Klicken zum Reisen");
+        registerMessage("travel.channel", Locale.ENGLISH, "<yellow><arg:0></yellow> <gray>in <arg:1> s · stand still");
+        registerMessage("travel.channel", Locale.GERMAN, "<yellow><arg:0></yellow> <gray>in <arg:1> s · stillstehen");
+        registerMessage("travel.cancelled", Locale.ENGLISH, "<red>Travel cancelled");
+        registerMessage("travel.cancelled", Locale.GERMAN, "<red>Reise abgebrochen");
+        registerMessage("travel.arrived", Locale.ENGLISH, QuestsXL.EXPLORATION + "<gray>Fast travel to <yellow><arg:0></yellow>: <gold><arg:1> herone");
+        registerMessage("travel.arrived", Locale.GERMAN, QuestsXL.EXPLORATION + "<gray>Schnellreise nach <yellow><arg:0></yellow>: <gold><arg:1> Herone");
+        registerMessage("travel.arrived.free", Locale.ENGLISH, QuestsXL.EXPLORATION + "<gray>Fast travel to <yellow><arg:0>");
+        registerMessage("travel.arrived.free", Locale.GERMAN, QuestsXL.EXPLORATION + "<gray>Schnellreise nach <yellow><arg:0>");
+        registerMessage("travel.notEnough", Locale.ENGLISH, "<red>Not enough herone");
+        registerMessage("travel.notEnough", Locale.GERMAN, "<red>Nicht genug Herone");
+        registerMessage("travel.failed", Locale.ENGLISH, "<red>Travel failed");
+        registerMessage("travel.failed", Locale.GERMAN, "<red>Reise fehlgeschlagen");
+        registerMessage("travel.refunded", Locale.ENGLISH, "<red>Travel failed, fee refunded");
+        registerMessage("travel.refunded", Locale.GERMAN, "<red>Reise fehlgeschlagen, Gebühr erstattet");
+        registerMessage("travel.refused.away", Locale.ENGLISH, "<red>Too far from the waypoint");
+        registerMessage("travel.refused.away", Locale.GERMAN, "<red>Zu weit vom Wegpunkt entfernt");
+        registerMessage("travel.refused.combat", Locale.ENGLISH, "<red>Not in combat mode");
+        registerMessage("travel.refused.combat", Locale.GERMAN, "<red>Nicht im Kampfmodus");
+        registerMessage("travel.refused.here", Locale.ENGLISH, "<red>Not from here");
+        registerMessage("travel.refused.here", Locale.GERMAN, "<red>Von hier aus nicht möglich");
+        registerMessage("travel.refused.unknown", Locale.ENGLISH, "<red>Waypoint not unlocked");
+        registerMessage("travel.refused.unknown", Locale.GERMAN, "<red>Wegpunkt nicht freigeschaltet");
+        registerMessage("travel.refused.cooldown", Locale.ENGLISH, "<red>Not ready yet");
+        registerMessage("travel.refused.cooldown", Locale.GERMAN, "<red>Noch nicht bereit");
+
         // Quest GUI messages
         registerMessage("gui.quest.title", Locale.ENGLISH, "Quests");
         registerMessage("gui.quest.title", Locale.GERMAN, "Quests");
@@ -215,6 +255,31 @@ public class CommonMessages {
         registerMessage("chronicle.reroll.noCandidates", Locale.GERMAN, "<red>Es gibt keine andere Quest, die <arg:0><red> ersetzen könnte.");
         registerMessage("chronicle.reroll.failed", Locale.ENGLISH, "<red><arg:0><red> cannot be rerolled right now.");
         registerMessage("chronicle.reroll.failed", Locale.GERMAN, "<red><arg:0><red> kann gerade nicht neu gewürfelt werden.");
+
+        registerMessage("chat.blocked", Locale.ENGLISH, QuestsXL.ERROR + "You cannot use the chat right now.");
+        registerMessage("chat.blocked", Locale.GERMAN, QuestsXL.ERROR + "Du kannst den Chat jetzt nicht nutzen.");
+
+        registerMessage("quest.command.missing", Locale.ENGLISH, QuestsXL.ERROR + "Please name a quest.");
+        registerMessage("quest.command.missing", Locale.GERMAN, QuestsXL.ERROR + "Bitte gib eine Quest an.");
+        registerMessage("quest.command.notActive", Locale.ENGLISH, QuestsXL.ERROR + "This quest is not active or does not exist.");
+        registerMessage("quest.command.notActive", Locale.GERMAN, QuestsXL.ERROR + "Diese Quest ist nicht aktiv oder existiert nicht.");
+        registerMessage("quest.command.tracked", Locale.ENGLISH, "<gray>The quest <green><arg:0> <gray>is now tracked.");
+        registerMessage("quest.command.tracked", Locale.GERMAN, "<gray>Die Quest <green><arg:0> <gray>wird nun getrackt.");
+        registerMessage("quest.command.noneTracked", Locale.ENGLISH, QuestsXL.ERROR + "You have no tracked quest. Please name a quest.");
+        registerMessage("quest.command.noneTracked", Locale.GERMAN, QuestsXL.ERROR + "Du hast keine getrackte Quest. Bitte gib eine Quest an.");
+
+        registerMessage("apartment.notLoaded", Locale.ENGLISH, QuestsXL.ERROR + "Your data is not loaded yet.");
+        registerMessage("apartment.notLoaded", Locale.GERMAN, QuestsXL.ERROR + "Deine Daten sind noch nicht geladen.");
+        registerMessage("apartment.unknown", Locale.ENGLISH, QuestsXL.ERROR + "This apartment does not exist: <arg:0>");
+        registerMessage("apartment.unknown", Locale.GERMAN, QuestsXL.ERROR + "Diese Wohnung gibt es nicht: <arg:0>");
+        registerMessage("apartment.notRentable", Locale.ENGLISH, QuestsXL.ERROR + "This apartment cannot be rented right now.");
+        registerMessage("apartment.notRentable", Locale.GERMAN, QuestsXL.ERROR + "Diese Wohnung kann gerade nicht gemietet werden.");
+        registerMessage("apartment.notAllowed", Locale.ENGLISH, QuestsXL.ERROR + "You cannot rent this right now.");
+        registerMessage("apartment.notAllowed", Locale.GERMAN, QuestsXL.ERROR + "Das kannst du gerade nicht mieten.");
+        registerMessage("apartment.notEnough", Locale.ENGLISH, QuestsXL.ERROR + "You do not have enough money for the rent.");
+        registerMessage("apartment.notEnough", Locale.GERMAN, QuestsXL.ERROR + "Du hast nicht genug Geld für die Miete.");
+        registerMessage("apartment.paymentFailed", Locale.ENGLISH, QuestsXL.ERROR + "The payment failed.");
+        registerMessage("apartment.paymentFailed", Locale.GERMAN, QuestsXL.ERROR + "Die Zahlung ist fehlgeschlagen.");
 
         for (Map.Entry<String, Map<Locale, String>> entry : messages.entrySet()) {
             new QTranslatable(entry.getKey(), entry.getValue());

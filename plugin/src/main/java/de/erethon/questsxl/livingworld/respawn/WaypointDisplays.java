@@ -14,11 +14,13 @@ import org.bukkit.SoundCategory;
 import org.bukkit.World;
 import org.bukkit.entity.Display;
 import org.bukkit.entity.Entity;
+import org.bukkit.entity.Interaction;
 import org.bukkit.entity.ItemDisplay;
 import org.bukkit.entity.Player;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.scheduler.BukkitTask;
 import org.bukkit.util.Transformation;
+import org.jetbrains.annotations.Nullable;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 
@@ -46,6 +48,9 @@ public final class WaypointDisplays {
     private static final float STONE_CENTRE = 44 / 16f;
     private static final float RING_CENTRE = 79 / 16f;
     private static final float VIEW_RANGE = 1.5f;
+    // What players click to travel. Wide enough to reach from the steps around the stone
+    private static final float AREA_WIDTH = 2;
+    private static final float AREA_HEIGHT = 4.5f;
     private static final Quaternionf TILT = new Quaternionf().rotationXYZ((float) Math.toRadians(-9), 0, (float) Math.toRadians(6));
     // When the parts light up after a player has found the stone
     private static final int ROSE_TICKS = 4;
@@ -53,14 +58,14 @@ public final class WaypointDisplays {
     private static final int RING_TICKS = 30;
     private static final Particle.DustOptions SPARK = new Particle.DustOptions(Color.fromRGB(0xFFC247), 0.9f);
 
-    private record Stone(ItemDisplay stone, ItemDisplay ember, ItemDisplay rose, ItemDisplay runes, ItemDisplay ring) {
+    private record Stone(ItemDisplay stone, ItemDisplay ember, ItemDisplay rose, ItemDisplay runes, ItemDisplay ring, Interaction area) {
 
-        List<ItemDisplay> parts() {
-            return List.of(stone, ember, rose, runes, ring);
+        List<Entity> parts() {
+            return List.of(stone, ember, rose, runes, ring, area);
         }
 
         boolean isValid() {
-            for (ItemDisplay part : parts()) {
+            for (Entity part : parts()) {
                 if (!part.isValid()) return false;
             }
             return true;
@@ -113,6 +118,15 @@ public final class WaypointDisplays {
         if (stone != null) stone.parts().forEach(Entity::remove);
     }
 
+    /** The waypoint whose stone this is, null for any other entity. */
+    public @Nullable RespawnPoint pointAt(Entity clicked) {
+        if (!(clicked instanceof Interaction)) return null;
+        for (Map.Entry<RespawnPoint, Stone> stone : stones.entrySet()) {
+            if (stone.getValue().area().equals(clicked)) return stone.getKey();
+        }
+        return null;
+    }
+
     /** Call it when a player has found or lost waypoints, or when their character has changed. */
     public void refresh(Player player) {
         stones.forEach((point, stone) -> show(player, point, stone));
@@ -139,6 +153,8 @@ public final class WaypointDisplays {
         set(player, stone.rose(), lit);
         set(player, stone.runes(), lit);
         set(player, stone.ring(), lit);
+        // Nobody else, as it would only be in the way of their clicks
+        set(player, stone.area(), lit);
     }
 
     private void set(Player player, Entity part, boolean shown) {
@@ -175,6 +191,7 @@ public final class WaypointDisplays {
             rising.remove(ring);
             ring.remove();
             lightPart(player, point, stone.ring());
+            lightPart(player, point, stone.area());
             if (player.getWorld() != world) return;
             player.playSound(base, Sound.BLOCK_BEACON_ACTIVATE, SoundCategory.PLAYERS, 0.8f, 1.6f);
             player.spawnParticle(Particle.END_ROD, base.clone().add(0, RING_CENTRE, 0), 24, 0.5, 0.3, 0.5, 0.06);
@@ -182,7 +199,7 @@ public final class WaypointDisplays {
     }
 
     /** Things may have changed since the light began to run. */
-    private void lightPart(Player player, RespawnPoint point, ItemDisplay part) {
+    private void lightPart(Player player, RespawnPoint point, Entity part) {
         QPlayer character = plugin.getDatabaseManager().getCachedCurrentPlayer(player);
         if (part.isValid() && character != null && point.isUnlockedFor(character)) set(player, part, true);
     }
@@ -193,8 +210,15 @@ public final class WaypointDisplays {
         stone.setVisibleByDefault(point.getUnlockMode() != RespawnPointUnlockMode.QUEST);
         ItemDisplay ring = spawn(base, "ring", RING_CENTRE, SCALE, 15);
         turnRing(ring, 0);
+        Interaction area = base.getWorld().spawn(base, Interaction.class, clicked -> {
+            clicked.setPersistent(false);
+            clicked.setVisibleByDefault(false);
+            clicked.setInteractionWidth(AREA_WIDTH);
+            clicked.setInteractionHeight(AREA_HEIGHT);
+            clicked.setResponsive(true);
+        });
         return new Stone(stone, spawn(base, "ember", STONE_CENTRE, SCALE, 15), spawn(base, "rose", STONE_CENTRE, SCALE, 15),
-                spawn(base, "runes", STONE_CENTRE, SCALE, 15), ring);
+                spawn(base, "runes", STONE_CENTRE, SCALE, 15), ring, area);
     }
 
     /** Where the model stands, with the direction it looks to. */

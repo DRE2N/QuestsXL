@@ -50,7 +50,9 @@ import de.erethon.questsxl.scenery.SceneryLibrary;
 import de.erethon.questsxl.livingworld.region.QRegionManager;
 import de.erethon.questsxl.livingworld.region.RegionInstanceService;
 import de.erethon.questsxl.livingworld.respawn.RespawnPointManager;
+import de.erethon.questsxl.livingworld.respawn.TravelSettings;
 import de.erethon.questsxl.livingworld.respawn.WaypointDisplays;
+import de.erethon.questsxl.livingworld.respawn.WaypointTravel;
 import de.erethon.questsxl.livingworld.worldpoints.WorldPointsManager;
 import org.bukkit.Bukkit;
 import org.bukkit.configuration.file.FileConfiguration;
@@ -262,6 +264,11 @@ public final class QuestsXL extends EPlugin {
         config.addDefault("apartments.rentDurationMinutes", 1440L);
         config.addDefault("instances.shutdownSaveTimeoutMillis", 5000L);
         config.addDefault("dialogues.backgroundBlur", true);
+        config.addDefault("waypointTravel.enabled", TravelSettings.DEFAULTS.enabled());
+        config.addDefault("waypointTravel.baseFee", TravelSettings.DEFAULTS.baseFee());
+        config.addDefault("waypointTravel.feePerHundredBlocks", TravelSettings.DEFAULTS.feePerHundredBlocks());
+        config.addDefault("waypointTravel.maxFee", TravelSettings.DEFAULTS.maxFee());
+        config.addDefault("waypointTravel.channelSeconds", TravelSettings.DEFAULTS.channelSeconds());
         config.addDefault("debug", false);
         config.options().copyDefaults(true);
         saveConfig();
@@ -305,8 +312,7 @@ public final class QuestsXL extends EPlugin {
                 int errorCount = 0;
                 for (var diagnostic : compilation.diagnostics()) {
                     if (diagnostic.severity() != de.erethon.questsxl.content.DiagnosticSeverity.ERROR) continue;
-                    errors.add(new FriendlyError(diagnostic.source() + " - " + diagnostic.path(),
-                            diagnostic.code(), diagnostic.message(), ""));
+                    errors.add(validationError(diagnostic));
                     errorCount++;
                 }
                 getLogger().warning("Content validation found " + errorCount + " errors. Continuing with tolerant per-content loading.");
@@ -426,6 +432,7 @@ public final class QuestsXL extends EPlugin {
         QuestsXL.log("Periodic quest manager initialized");
 
         waypointDisplays = new WaypointDisplays(this);
+        getServer().getPluginManager().registerEvents(new WaypointTravel(this), this);
 
         generateDocs();
         activeContentSnapshot = snapshot;
@@ -679,8 +686,7 @@ public final class QuestsXL extends EPlugin {
             if (!compilation.valid()) {
                 for (var diagnostic : compilation.diagnostics()) {
                     if (diagnostic.severity() != de.erethon.questsxl.content.DiagnosticSeverity.ERROR) continue;
-                    errors.add(new FriendlyError(diagnostic.code(), diagnostic.message(), diagnostic.message(),
-                            diagnostic.source() + " - " + diagnostic.path()));
+                    errors.add(validationError(diagnostic));
                 }
                 getLogger().warning("QuestsXL content validation found errors; continuing reload with tolerant per-content loading.");
             }
@@ -718,6 +724,16 @@ public final class QuestsXL extends EPlugin {
                 databaseManager.getCurrentPlayer(player);
             }
         }
+    }
+
+    /**
+     * With the line, so that an author does not have to search the file. Hermes reads the file from the part of the
+     * location before the dash, so the line is in the text.
+     */
+    private static FriendlyError validationError(de.erethon.questsxl.content.ContentDiagnostic diagnostic) {
+        String text = diagnostic.message() + (diagnostic.line() == null ? "" : " (line " + diagnostic.line() + ")");
+        return new FriendlyError(diagnostic.source() + " - " + diagnostic.path(), diagnostic.code(), text,
+                diagnostic.hint() == null ? "" : diagnostic.hint());
     }
 
     private void restorePreviousSnapshot(de.erethon.questsxl.content.ContentSnapshot previousSnapshot,
