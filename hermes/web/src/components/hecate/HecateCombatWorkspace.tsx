@@ -50,12 +50,19 @@ const SECTIONS: Array<{ title: string; help: string; fields: Field[] }> = [
       { path: ['flow', 'swingCancelGapTicks'], label: 'Gap between readied hits (ticks)', help: 'How often a dodge or dash can ready the weapon. 20 ticks = 1 second.', min: 0, max: 200, fallback: 40 },
       { path: ['flow', 'swingCancelWindowTicks'], label: 'Time to use it (ticks)', help: 'How long the readied hit stays available.', min: 5, max: 60, fallback: 20 }
     ]
+  },
+  {
+    title: 'Players against players',
+    help: 'Only counts when a player hits another player. Mobs are not affected, not even when they use skills of players.',
+    fields: [
+      { path: ['pvp', 'damageMultiplier'], label: 'Damage multiplier', help: 'All damage is multiplied with this: weapon, skills, projectiles and bleeding. 1 changes nothing, lower makes fights longer.', min: 0.1, max: 2, decimal: true, step: 0.05, fallback: 0.7 }
+    ]
   }
 ];
 const FIELDS = SECTIONS.flatMap((section) => section.fields);
 
 /**
- * Editor for plugins/Hecate/combat.yml: dodge, endurance, ultimates and combat flow. Mirrors CombatConfig.validate.
+ * Editor for plugins/Hecate/combat.yml: dodge, endurance, ultimates, combat flow and PVP damage. Mirrors CombatConfig.validate.
  */
 export function HecateCombatWorkspace({ selectedPath, yaml, disabled, onYamlChange }: { selectedPath: string; yaml: string; disabled: boolean; onYamlChange: (yaml: string) => void }) {
   const parsed = useMemo(() => parseYaml(yaml), [yaml]);
@@ -76,7 +83,7 @@ export function HecateCombatWorkspace({ selectedPath, yaml, disabled, onYamlChan
         <Group justify="space-between" mb="md">
           <Box>
             <Title order={2}>{selectedPath || 'combat.yml'}</Title>
-            <Text c="dimmed" size="sm">Dodge, endurance, ultimates and combat flow</Text>
+            <Text c="dimmed" size="sm">Dodge, endurance, ultimates, combat flow and PVP damage</Text>
           </Box>
           <Group gap="xs">
             <Badge variant="outline">Hecate</Badge>
@@ -152,6 +159,7 @@ function validate(data: Data): string[] {
   if (data.flow !== undefined && (!data.flow || typeof data.flow !== 'object' || Array.isArray(data.flow))) hints.push("'flow' must be a section.");
   const swingCancel = data.flow?.swingCancel;
   if (swingCancel !== undefined && typeof swingCancel !== 'boolean') hints.push('flow.swingCancel must be true or false.');
+  if (data.pvp !== undefined && (!data.pvp || typeof data.pvp !== 'object' || Array.isArray(data.pvp))) hints.push("'pvp' must be a section.");
   for (const field of FIELDS) {
     const path = field.path.join('.');
     const raw = get(data, field.path);
