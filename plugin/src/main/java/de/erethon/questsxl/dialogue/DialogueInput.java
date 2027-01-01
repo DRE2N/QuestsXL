@@ -81,6 +81,7 @@ final class DialogueInput extends ChannelDuplexHandler {
     private final Queue<Held> chat = new ArrayDeque<>();
     private volatile boolean capturing;
     private volatile boolean sneaking;
+    private volatile boolean sneaked;
     private volatile boolean dropped;
     /** Others can use the action bar while the dialogue is hidden. */
     private volatile boolean exclusive = true;
@@ -122,13 +123,10 @@ final class DialogueInput extends ChannelDuplexHandler {
         }, LINGER_MILLIS, TimeUnit.MILLISECONDS);
     }
 
-    boolean isCapturing() {
-        return capturing;
-    }
-
     void setCapturing(boolean capture) {
         if (capturing == capture) return;
         actions.clear();
+        sneaked = false;
         if (capture) {
             synchronized (this) {
                 slot = handle.getInventory().getSelectedSlot();
@@ -201,8 +199,11 @@ final class DialogueInput extends ChannelDuplexHandler {
         return actions.poll();
     }
 
-    boolean isSneaking() {
-        return sneaking;
+    /** Whether the player pressed the sneak key since the last call, however short. Who already sneaked has to press it again. */
+    boolean pollSneak() {
+        boolean pressed = sneaked;
+        sneaked = false;
+        return pressed;
     }
 
     void sendActionBar(@NotNull Component text) {
@@ -231,7 +232,11 @@ final class DialogueInput extends ChannelDuplexHandler {
 
     @Override
     public void channelRead(@NotNull ChannelHandlerContext context, @NotNull Object message) throws Exception {
-        if (message instanceof ServerboundPlayerInputPacket packet) sneaking = packet.input().shift();
+        if (message instanceof ServerboundPlayerInputPacket packet) {
+            boolean shift = packet.input().shift();
+            if (shift && !sneaking && capturing) sneaked = true;
+            sneaking = shift;
+        }
         if (!capturing) {
             super.channelRead(context, message);
             return;

@@ -32,7 +32,6 @@ import java.util.UUID;
 public class ActiveDialogue extends BukkitRunnable {
 
     private static final double MAX_NPC_DISTANCE_SQUARED = 8.0 * 8.0;
-    private static final int LEAVE_TICKS = 12;
     /** How long someone who was hurt can fight before the dialogue comes back. */
     private static final int HURT_TICKS = 100;
     /** Time to notice a line. Reading it takes DialogueView.TICKS_PER_LETTER for each letter. */
@@ -67,9 +66,6 @@ public class ActiveDialogue extends BukkitRunnable {
     private boolean interrupted;
     private double health;
     private int hurtTicks;
-    private int sneakTicks;
-    /** Someone who already sneaks does not want to leave. */
-    private boolean sneakReleased;
 
     public ActiveDialogue(QPlayer qPlayer, QDialogue dialogue) {
         this(qPlayer, dialogue, null, null);
@@ -190,13 +186,7 @@ public class ActiveDialogue extends BukkitRunnable {
     }
 
     private boolean wantsToLeave() {
-        if (input == null || !isLeavable()) return false;
-        if (!input.isSneaking()) {
-            sneakReleased = true;
-            sneakTicks = 0;
-            return false;
-        }
-        return sneakReleased && input.isCapturing() && ++sneakTicks >= LEAVE_TICKS;
+        return input != null && isLeavable() && input.pollSneak();
     }
 
     private void act(DialogueInput.Action action) {
