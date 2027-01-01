@@ -55,7 +55,7 @@ const SECTIONS: Array<{ title: string; help: string; fields: Field[] }> = [
     title: 'Players against players',
     help: 'Only counts when a player hits another player. Mobs are not affected, not even when they use skills of players.',
     fields: [
-      { path: ['pvp', 'damageMultiplier'], label: 'Damage multiplier', help: 'All damage is multiplied with this: weapon, skills, projectiles and bleeding. 1 changes nothing, lower makes fights longer.', min: 0.1, max: 2, decimal: true, step: 0.05, fallback: 0.7 }
+      { path: ['pvp', 'damageMultiplier'], label: 'Damage multiplier', help: 'All damage is multiplied with this: weapon, skills, projectiles and bleeding. Healing during such a fight too. 1 changes nothing, lower makes fights longer.', min: 0.1, max: 2, decimal: true, step: 0.05, fallback: 0.7 }
     ]
   }
 ];
