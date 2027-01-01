@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Button, Modal, Stack, Text } from '@mantine/core';
 import { api } from '../../api/client';
-import type { PublishedBundle, WaitingReload } from '../../model/authoring';
+import { notInUse, type PublishedBundle, type PublishedContent, type WaitingReload } from '../../model/authoring';
 import { timeAgo } from '../../model/editBuffers';
 import { errorText } from './draft';
 import './authoring.css';
@@ -9,7 +9,7 @@ import './authoring.css';
 const KINDS = { new: 'new', removed: 'removed', changed: '' };
 
 /** What was published lately. Everything that went live together can be taken back together. */
-export function PublishedChanges({ opened, canEdit, onClose, onRestored }: { opened: boolean; canEdit: boolean; onClose: () => void; onRestored: (changes: PublishedBundle['changes'], waiting?: WaitingReload) => void }) {
+export function PublishedChanges({ opened, canEdit, onClose, onRestored }: { opened: boolean; canEdit: boolean; onClose: () => void; onRestored: (changes: PublishedBundle['changes'], waiting?: WaitingReload, content?: PublishedContent) => void }) {
   const [bundles, setBundles] = useState<PublishedBundle[]>();
   const [asked, setAsked] = useState('');
   const [busy, setBusy] = useState(false);
@@ -20,14 +20,14 @@ export function PublishedChanges({ opened, canEdit, onClose, onRestored }: { ope
     setBusy(true);
     setError('');
     try {
-      const result = await api<{ success: boolean; bundle?: string; errors?: Array<{ title?: string; message?: string }>; files?: Array<{ path: string; errors?: Array<{ message?: string }> }>; waiting?: WaitingReload }>('/api/authoring/bundles/restore', { method: 'POST', body: JSON.stringify({ id: bundle.id }) });
+      const result = await api<{ success: boolean; bundle?: string; errors?: Array<{ title?: string; message?: string }>; files?: Array<{ path: string; errors?: Array<{ message?: string }> }>; waiting?: WaitingReload; content?: PublishedContent }>('/api/authoring/bundles/restore', { method: 'POST', body: JSON.stringify({ id: bundle.id }) });
       if (!result.bundle) {
         const file = result.files?.find(({ errors }) => errors?.length);
         setError(file ? `${file.path}: ${file.errors![0].message}` : result.errors?.[0]?.message ?? 'It could not be taken back.');
         return;
       }
       setAsked('');
-      onRestored(bundle.changes, result.waiting);
+      onRestored(bundle.changes, result.waiting, result.content);
       await refresh();
     } catch (failure) {
       setError(errorText(failure));
@@ -55,7 +55,17 @@ export function PublishedChanges({ opened, canEdit, onClose, onRestored }: { ope
   );
 }
 
-/** Says that published changes load as soon as the running events are over. */
+/** Says what of the published changes is not in use. */
+export function ContentNotice({ content, onClose }: { content: PublishedContent; onClose: () => void }) {
+  const notes = notInUse(content);
+  if (notes.length === 0) return null;
+  return <div className="draftNotice" role={content.applied ? 'status' : 'alert'}>
+    <div>{notes.map((note) => <div key={note}>{note}</div>)}</div>
+    <Button size="compact-xs" variant="light" onClick={onClose}>Close</Button>
+  </div>;
+}
+
+/** Says that enemies, items and classes load as soon as the running events are over. Quests and events do not wait. */
 export function WaitingNotice({ waiting, onChange }: { waiting: WaitingReload; onChange: (waiting: WaitingReload) => void }) {
   const [busy, setBusy] = useState(false);
   const open = waiting.groups.length > 0;
@@ -66,8 +76,8 @@ export function WaitingNotice({ waiting, onChange }: { waiting: WaitingReload; o
   }, [open]);
   if (!open) return null;
   return <div className="draftNotice" role="status">
-    <span>Published. It loads when {waiting.events.length > 0 ? waiting.events.join(', ') : 'the running event'} {waiting.events.length > 1 ? 'end' : 'ends'}, or 15 minutes after publishing.</span>
-    <Button size="compact-xs" variant="light" loading={busy} title="Running events stop without rewards" onClick={() => {
+    <span>Published. Enemies, items or classes of a running event changed, so this loads when {waiting.events.length > 0 ? waiting.events.join(', ') : 'the running event'} {waiting.events.length > 1 ? 'end' : 'ends'}, or 15 minutes after publishing.</span>
+    <Button size="compact-xs" variant="light" loading={busy} title="Running events go on with the changes" onClick={() => {
       setBusy(true);
       void api<WaitingReload>('/api/authoring/reload', { method: 'POST', body: '{}' }).then(onChange).catch(() => undefined).finally(() => setBusy(false));
     }}>Load now</Button>

@@ -15,7 +15,7 @@ type QLine = { id: string; values: Record<string, string> };
 type LootItemRow = { item: string; chance: number };
 type BaseRow = { id: string; parentSet: string; displayName: LocalizedText; world: string; x: number; y: number; z: number; extras: Record<string, string> };
 type PoiRow = BaseRow & { type: 'poi'; flavourText: LocalizedText; radius: number };
-type LootRow = BaseRow & { type: 'lootChest'; description: LocalizedText; loot: string; lootItems: LootItemRow[] };
+type LootRow = BaseRow & { type: 'lootChest'; description: LocalizedText; loot: string; lootItems: LootItemRow[]; /** Of the items, 0 for the level of whoever opens the chest. */ level: number };
 type WaypointRow = Omit<BaseRow, 'extras'> & { type: 'waypoint'; description: LocalizedText; yaw: number; pitch: number; cooldown: number; unlockMode: string; useMode: string; quest: string; extras: Record<string, unknown> };
 type ExplorableRow = PoiRow | LootRow | WaypointRow;
 type SetRow = { id: string; parentSet: string; displayName: LocalizedText; description: LocalizedText; extras: Record<string, string> };
@@ -222,6 +222,7 @@ function ExplorableEditor({ row, sets, disabled, assets, onUpdate }: { row: Expl
         <TextInput label="id" value={row.id} disabled={disabled} error={!row.id.trim()} onChange={(event) => onUpdate({ id: event.currentTarget.value })} />
         <SetSelector label="parentSet" value={row.parentSet} sets={sets} disabled={disabled} error={row.type !== 'waypoint' && !row.parentSet.trim()} onChange={(parentSet) => onUpdate({ parentSet })} />
         {row.type === 'poi' && <NumberInput label="radius" value={row.radius} disabled={disabled} min={0} onChange={(radius) => onUpdate({ radius: Number(radius || 0) })} />}
+        {row.type === 'lootChest' && <NumberInput label="Level of the items" description="0 for the level of whoever opens the chest." value={row.level} disabled={disabled} min={0} allowDecimal={false} onChange={(level) => onUpdate({ level: Number(level || 0) } as Partial<ExplorableRow>)} />}
         {row.type === 'waypoint' && <NumberInput label="cooldown" value={row.cooldown} disabled={disabled} min={0} onChange={(cooldown) => onUpdate({ cooldown: Number(cooldown || 0) } as Partial<ExplorableRow>)} />}
       </Group>
       <LocalizedMiniMessageEditor label="displayName" value={row.displayName} compact disabled={disabled} onChange={(displayName) => onUpdate({ displayName })} />
@@ -335,13 +336,13 @@ function qlineToPoi(text: string): PoiRow {
 
 function qlineToLootChest(text: string): LootRow {
   const parsed = parseQLine(text);
-  return { type: 'lootChest', id: parsed.id, parentSet: parsed.values.parentSet || '', displayName: localizedFromRecord(parsed.values, 'displayName'), description: localizedFromRecord(parsed.values, 'description'), world: parsed.values['location.world'] || 'Erethon', x: Number(parsed.values['location.x'] || 0), y: Number(parsed.values['location.y'] || 0), z: Number(parsed.values['location.z'] || 0), loot: parsed.values.loot || '', lootItems: parseLootItems(parsed.values.lootItems || ''), extras: omitLocalized(parsed.values, ['parentSet', 'displayName', 'description', 'location.world', 'location.x', 'location.y', 'location.z', 'loot', 'lootItems']) };
+  return { type: 'lootChest', id: parsed.id, parentSet: parsed.values.parentSet || '', displayName: localizedFromRecord(parsed.values, 'displayName'), description: localizedFromRecord(parsed.values, 'description'), world: parsed.values['location.world'] || 'Erethon', x: Number(parsed.values['location.x'] || 0), y: Number(parsed.values['location.y'] || 0), z: Number(parsed.values['location.z'] || 0), loot: parsed.values.loot || '', lootItems: parseLootItems(parsed.values.lootItems || ''), level: Number(parsed.values.level || 0), extras: omitLocalized(parsed.values, ['parentSet', 'displayName', 'description', 'location.world', 'location.x', 'location.y', 'location.z', 'loot', 'lootItems', 'level']) };
 }
 
 function serializeExplorables(rows: ExplorableRow[]) {
   return stringify({
     pointsOfInterest: rows.filter((row): row is PoiRow => row.type === 'poi').map((row) => serializeQLine(row.id, { ...row.extras, parentSet: row.parentSet, ...localizedToQLine('displayName', row.displayName), ...localizedToQLine('flavourText', row.flavourText), 'location.x': row.x, 'location.y': row.y, 'location.z': row.z, 'location.world': row.world, radius: row.radius })),
-    lootChests: rows.filter((row): row is LootRow => row.type === 'lootChest').map((row) => serializeQLine(row.id, { ...row.extras, parentSet: row.parentSet, ...localizedToQLine('displayName', row.displayName), ...localizedToQLine('description', row.description), 'location.x': row.x, 'location.y': row.y, 'location.z': row.z, 'location.world': row.world, loot: row.loot, lootItems: serializeLootItems(row.lootItems) }))
+    lootChests: rows.filter((row): row is LootRow => row.type === 'lootChest').map((row) => serializeQLine(row.id, { ...row.extras, parentSet: row.parentSet, ...localizedToQLine('displayName', row.displayName), ...localizedToQLine('description', row.description), 'location.x': row.x, 'location.y': row.y, 'location.z': row.z, 'location.world': row.world, level: row.level || undefined, loot: row.loot, lootItems: serializeLootItems(row.lootItems) }))
   }, { lineWidth: 0 });
 }
 
@@ -487,10 +488,13 @@ function validateExplorables(rows: ExplorableRow[], sets: SetRow[], assets: Asse
     if (!row.world.trim() || [row.x, row.y, row.z].some((value) => Number.isNaN(value))) errors.push(`${row.id || '(new)'}: invalid location`);
   });
   const itemIds = new Set((assets.items || []).map((item) => item.id));
-  rows.filter((row): row is LootRow => row.type === 'lootChest').forEach((chest) => chest.lootItems.forEach((item) => {
+  rows.filter((row): row is LootRow => row.type === 'lootChest').forEach((chest) => {
+    if (!Number.isInteger(chest.level) || chest.level < 0) errors.push(`Loot chest ${chest.id}: the level of the items must be a whole number, or 0 for the level of the player`);
+    chest.lootItems.forEach((item) => {
     if (!item.item.trim()) errors.push(`Loot chest ${chest.id}: missing item key`);
     if ((assets.items || []).length > 0 && item.item && !itemIds.has(item.item)) errors.push(`Loot chest ${chest.id}: ${item.item} is not in the Hephaestus item catalog`);
-  }));
+    });
+  });
   return errors;
 }
 
@@ -499,7 +503,7 @@ function starterPoi(rows: ExplorableRow[], assets: AssetCatalog, parentSet = '')
 }
 
 function starterLoot(rows: ExplorableRow[], assets: AssetCatalog, parentSet = ''): LootRow {
-  return { type: 'lootChest', id: uniqueId(rows, 'loot_chest'), parentSet, displayName: { en: '<gold>Loot Chest', de: '' }, description: { en: '', de: '' }, world: defaultWorld(assets), x: 0, y: 64, z: 0, loot: '', lootItems: [], extras: {} };
+  return { type: 'lootChest', id: uniqueId(rows, 'loot_chest'), parentSet, displayName: { en: '<gold>Loot Chest', de: '' }, description: { en: '', de: '' }, world: defaultWorld(assets), x: 0, y: 64, z: 0, loot: '', lootItems: [], level: 0, extras: {} };
 }
 
 function starterWaypoint(rows: ExplorableRow[], assets: AssetCatalog, parentSet = ''): WaypointRow {

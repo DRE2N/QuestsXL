@@ -13,7 +13,7 @@ import { StructuredValueField } from '../fields/StructuredValueField';
 import type { WorkspaceProps } from '../workspaces';
 import { BUILDING_TAGS_PATH, normalizeTag, parseBuildingTags, serializeBuildingTags, stripMinecraft, uniqueTagId, type BuildingTagRow } from './buildingTags';
 
-const KNOWN = ['displayName', 'description', 'stages', 'size', 'allowOverlap', 'coreRequired', 'warBuilding', 'unique', 'showInBuildingMenu', 'requiredLevel', 'icon',
+const KNOWN = ['displayName', 'description', 'stages', 'size', 'allowOverlap', 'coreRequired', 'warBuilding', 'unique', 'showInBuildingMenu', 'hidden', 'requiredLevel', 'icon',
   'requiredPopulation', 'requiredRegionTypes', 'unlockCost', 'upgrade', 'requiredBuildings', 'requiredBlocks', 'effects'];
 const LEVELS = ['HAMLET', 'VILLAGE', 'TOWN', 'CITY', 'METROPOLIS'].map((level) => ({ value: level, label: humanize(level) }));
 
@@ -55,6 +55,7 @@ export function FactionsBuildingWorkspace({ selectedPath, yaml, assets, disabled
               {flag('coreRequired', 'Must stand in the core region')}
               {flag('warBuilding', 'Is a war building')}
               {flag('showInBuildingMenu', 'Players see it in the building menu', undefined, true)}
+              {flag('hidden', 'Not finished yet, hidden from players', 'It is gone from all menus, and no other building needs it or can become it. Those that stand keep working.')}
             </Card>
             <OtherFields data={data} known={KNOWN} disabled={disabled} onChange={patch} />
           </>

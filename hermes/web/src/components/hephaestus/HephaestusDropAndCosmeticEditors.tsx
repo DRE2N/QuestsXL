@@ -1,5 +1,5 @@
 import { useEffect, useState, type ReactNode } from 'react';
-import { Accordion, Autocomplete, Button, Checkbox, Group, NumberInput, Stack, TagsInput, Text, TextInput } from '@mantine/core';
+import { Accordion, Autocomplete, Button, Checkbox, ColorInput, Group, NumberInput, Select, Stack, TagsInput, Text, TextInput } from '@mantine/core';
 import type { AssetCatalog } from '../../api/types';
 import { LocalizedText } from '../fields/LocalizedText';
 
@@ -21,16 +21,34 @@ export function HephaestusCosmeticsEditor({ data, disabled, assets, onFieldChang
       render={(raw, update) => {
         const entry = asRecord(raw);
         const name = asRecord(entry.name);
+        const title = entry.type === 'title';
+        const origin = asRecord(entry.origin);
+        const originTexts = Object.values(origin).filter((text) => String(text ?? '').trim()).length;
         return (
           <Stack>
+            <Select label="Kind" description="A look changes how an item looks. A title is shown with the name of the player." data={[{ value: 'look', label: 'Look' }, { value: 'title', label: 'Title' }]} allowDeselect={false}
+              value={title ? 'title' : 'look'} disabled={disabled} onChange={(next) => update(withKind(entry, next === 'title'))} />
             <LocalizedText label="Name" value={name} disabled={disabled} onChange={(next) => update({ ...entry, name: next })} />
-            <TextInput label="Item model" description="Use a vanilla model ID or an item model from the server resource pack."
+            {title && <ColorInput label="Color" description="Of the title. Empty for the normal color." value={String(entry.color ?? '')} disabled={disabled}
+              onChange={(color) => update(withOptionalField(entry, 'color', color || undefined))} />}
+            {!title && <TextInput label="Item model" description="Use a vanilla model ID or an item model from the server resource pack."
               value={String(entry.model ?? '')} disabled={disabled}
-              onChange={(event) => update({ ...entry, model: event.currentTarget.value })} />
-            <TagsInput label="Compatible item IDs" data={itemOptions} limit={20}
-              value={stringList(entry.items)} disabled={disabled} onChange={(items) => update({ ...entry, items })} />
+              onChange={(event) => update({ ...entry, model: event.currentTarget.value })} />}
+            {!title && <TagsInput label="Compatible item IDs" data={itemOptions} limit={20}
+              value={stringList(entry.items)} disabled={disabled} onChange={(items) => update({ ...entry, items })} />}
             <Checkbox label="Unlocked by default" checked={entry['unlocked-by-default'] === true} disabled={disabled}
               onChange={(event) => update({ ...entry, 'unlocked-by-default': event.currentTarget.checked })} />
+            <Group grow align="start">
+              <NumberInput label="Price" description="Players can buy it in the wardrobe. Empty if it is not for sale." suffix=" herone" min={1} allowDecimal={false}
+                value={numberValue(entry.price)} placeholder="Not for sale" disabled={disabled}
+                onChange={(value) => update(withOptionalField(entry, 'price', typeof value === 'number' ? value : undefined))} />
+              <NumberInput label="Chronicle marks" description="Players can trade marks for it in the chronicle. Empty if it is not offered there." min={1} allowDecimal={false}
+                value={numberValue(entry.marks)} placeholder="Not offered" disabled={disabled}
+                onChange={(value) => update(withOptionalField(entry, 'marks', typeof value === 'number' ? value : undefined))} />
+            </Group>
+            <LocalizedText label="Where it comes from" hint="Players who do not have it yet see this, such as: Reward from the Sunken Crypt." value={origin} disabled={disabled}
+              error={originTexts === 1 ? 'Needs an English and a German text.' : undefined}
+              onChange={(next) => update(withOptionalField(entry, 'origin', Object.values(next).some((text) => String(text ?? '').trim()) ? next : undefined))} />
           </Stack>
         );
       }} />
@@ -177,6 +195,15 @@ function EntryList({ entries, disabled, label, noun, suggestions, validId, initi
   function setFieldValue(value: string | React.ChangeEvent<HTMLInputElement>) {
     setNewId(typeof value === 'string' ? value : value.currentTarget.value);
   }
+}
+
+/** Titles need neither a model nor items, looks have no color. What is already filled in of a look stays. */
+function withKind(entry: Entries, title: boolean) {
+  if (!title) return withOptionalField(withOptionalField(entry, 'type', undefined), 'color', undefined);
+  const next: Entries = { ...entry, type: 'title' };
+  if (!String(next.model ?? '').trim()) delete next.model;
+  if (stringList(next.items).length === 0) delete next.items;
+  return next;
 }
 
 function asRecord(value: unknown): Entries {

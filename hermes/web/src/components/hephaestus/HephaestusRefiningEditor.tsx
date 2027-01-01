@@ -18,6 +18,7 @@ export function HephaestusRefiningEditor({ data, disabled, assets, onFieldChange
   const reroll = asRecord(orbs.reroll);
   const steps: number[] = Array.isArray(reinforcing.steps) ? reinforcing.steps.map(Number) : [];
   const materials = asRecord(reinforcing.materials);
+  const price = { base: Number(asRecord(reinforcing.price).base ?? 10), perLevel: Number(asRecord(reinforcing.price).perLevel ?? 2) };
   const levels = Object.keys(materials).map(Number).sort((left, right) => left - right);
   const jobs = asRecord(reinforcing.jobs);
   const items = craftingItems(assets);
@@ -44,6 +45,12 @@ export function HephaestusRefiningEditor({ data, disabled, assets, onFieldChange
           {!disabled && steps.length > 1 && <ActionIcon variant="subtle" color="red" aria-label="Remove the last step" onClick={() => setGear({ steps: steps.slice(0, -1) })}><IconTrash size={16} /></ActionIcon>}
           {steps.length < 10 && <AddButton disabled={disabled} onClick={() => setGear({ steps: [...steps, (steps.at(-1) ?? 0) + 2] })}>Step</AddButton>}
         </Group>
+      </Card>
+      <Card title="Price" hint={`The second step costs twice as much as the first, the third three times as much. An item of level 20 costs ${Math.round(price.base + price.perLevel * 20)} herone for the first step and ${Math.round((price.base + price.perLevel * 20) * steps.length * (steps.length + 1) / 2)} for all of them.`}>
+        <div className="fieldRow">
+          <NumberInput label="First step" description="Every item costs at least this much." suffix=" herone" min={0} value={price.base} disabled={disabled} onChange={(value) => setGear({ price: { ...asRecord(reinforcing.price), base: Number(value || 0) } })} />
+          <NumberInput label="More for each item level" description="Makes better gear more expensive." suffix=" herone" min={0} step={0.5} value={price.perLevel} disabled={disabled} onChange={(value) => setGear({ price: { ...asRecord(reinforcing.price), perLevel: Number(value || 0) } })} />
+        </div>
       </Card>
       <Card title="Material" hint="Which ingot an item takes, by its level.">
         <Table>
@@ -99,6 +106,8 @@ export function validateRefining(data: Record<string, any>): string[] {
   const materials = Object.entries(asRecord(reinforcing.materials));
   if (materials.length === 0) problems.push('Reinforcing needs a material.');
   for (const [level, item] of materials) if (!String(item ?? '').trim()) problems.push(`The material from level ${level} needs an item.`);
+  const price = asRecord(reinforcing.price);
+  if (Number(price.base ?? 0) < 0 || Number(price.perLevel ?? 0) < 0) problems.push('The price for reinforcing must not be negative.');
   if (!String(orbs.job ?? '').trim()) problems.push('Choose the job that works with orbs.');
   for (const [color, item] of Object.entries(asRecord(orbs.shards))) if (!String(item ?? '').trim()) problems.push(`The ${color} shards need an item.`);
   return problems;

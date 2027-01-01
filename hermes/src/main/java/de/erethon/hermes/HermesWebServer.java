@@ -1019,6 +1019,7 @@ public class HermesWebServer {
             case "matches" -> readDraft(exchange, (user, body) -> contentService.eventMatches(HermesContentType.byId(requiredString(body, "type")), requiredString(body, "path"), stringValue(body, "yaml")));
             case "uses" -> readDraft(exchange, (user, body) -> contentService.usesOf(HermesContentType.byId(requiredString(body, "type")), requiredString(body, "path"), stringValue(body, "yaml")));
             case "check" -> readDraft(exchange, (user, body) -> contentService.checkBundle(batchItems(body)));
+            case "progress" -> readDraft(exchange, (user, body) -> contentService.runningProgress(batchItems(body), 4));
             case "places" -> readDraft(exchange, (user, body) -> places().preview(IncidentDrafts.read(stringValue(body, "yaml"), patterns(body)), requiredString(body, "recipe"),
                     seed(body), Math.clamp(Objects.requireNonNullElse(optionalInt(body, "count"), 12), 1, 40)));
             case "routes" -> readDraft(exchange, (user, body) -> {

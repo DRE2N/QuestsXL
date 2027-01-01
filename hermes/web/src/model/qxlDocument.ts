@@ -173,7 +173,8 @@ function parseGlobalObjectiveDocument(root: Record<string, unknown>, catalog: Ca
 function parseEntryCollection(raw: unknown, category: EntryCategory, path: string, catalog: Catalog): QxlEntry[] {
   if (raw == null) return [];
   if (Array.isArray(raw)) {
-    return raw.map((item, index) => parseListEntry(item, category, `${path}.${index}`, catalog)).filter(Boolean) as QxlEntry[];
+    // Without a key, the plugin knows an entry by its position.
+    return raw.map((item, index) => parseListEntry(item, category, `${path}.@${index}`, catalog)).filter(Boolean) as QxlEntry[];
   }
   if (isPlainObject(raw)) {
     return Object.entries(raw).map(([key, value]) => parseMapEntry(key, value, category, `${path}.${key}`, catalog));
@@ -185,7 +186,7 @@ function parseListEntry(item: unknown, category: EntryCategory, path: string, ca
   if (typeof item === 'string') {
     const [type, rest = ''] = item.split(/:(.*)/s);
     const cleanType = type.trim();
-    return makeEntry(path, '@' + path.split('.').at(-1), cleanType, category, parseInlineParams(cleanType, category, rest.trim(), catalog), {}, {}, catalog);
+    return makeEntry(path, path.split('.').at(-1)!, cleanType, category, parseInlineParams(cleanType, category, rest.trim(), catalog), {}, {}, catalog);
   }
   if (isPlainObject(item)) {
     if (typeof item.key === 'string' && typeof item.type === 'string') {
@@ -194,7 +195,7 @@ function parseListEntry(item: unknown, category: EntryCategory, path: string, ca
     }
     const [key, value] = Object.entries(item)[0] || [];
     if (!key) return null;
-    return parseMapEntry(key, value, category, path, catalog);
+    return { ...parseMapEntry(key, value, category, path, catalog), key: path.split('.').at(-1)! };
   }
   return null;
 }
@@ -849,7 +850,7 @@ function syntheticParam(name: string, description: string, javaType: string, edi
 }
 
 function typeOptions(types: ContentType[]) {
-  const hephaestusIds = ['hephaestusItems', 'hephaestusUpgrades', 'hephaestusJobs', 'hephaestusVanillaRecipes', 'hephaestusJobRecipes', 'hephaestusShops', 'hephaestusCosmetics', 'hephaestusSilkDrops', 'hephaestusRefining'];
+  const hephaestusIds = ['hephaestusItems', 'hephaestusUpgrades', 'hephaestusJobs', 'hephaestusVanillaRecipes', 'hephaestusJobRecipes', 'hephaestusShops', 'hephaestusCosmetics', 'hephaestusSilkDrops', 'hephaestusRefining', 'hephaestusRepair', 'hephaestusMaterials'];
   const groupedTypeIds = ['ariadneDungeons', 'ariadnePowers', 'ariadneTrials', 'aetherMobs', 'aetherSpawns', 'aetherCurves', 'daedalusModels', ...hephaestusIds, 'hecateClasses', 'hecateTraitlines', 'hecateCombat', 'hecateMasteries', 'hecateTrials', 'hecateTravelLooks', 'spellbookSpells', 'spellbookTraits', 'spellbookEffects', 'factionsBuildings', 'factionsPalettes', 'factionsWarUpgrades', 'factionsLogistics', 'factionsCampaign', 'factionsScoring', 'factionsObjectives', 'factionsEdicts', 'factionsPopulation', 'factionsGear', 'factionsMetas', 'factionsLandsturm', 'factionsEconomy', 'factionsCharters', 'factionsQuarter', 'factionsHome', 'factionsTitles', 'factionsHunger', 'factionsLiving', 'translations', 'wikiArticles'];
   const qxl = types.filter((type) => !groupedTypeIds.includes(type.id)).map((type) => ({ value: type.id, label: type.label }));
   const aether = types.filter((type) => ['aetherMobs', 'aetherSpawns', 'aetherCurves', 'daedalusModels'].includes(type.id)).map((type) => ({ value: type.id, label: type.id === 'daedalusModels' ? 'Daedalus Models' : type.label }));

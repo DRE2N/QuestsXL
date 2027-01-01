@@ -1,4 +1,4 @@
-import { isMap, isScalar, isSeq, parseDocument, type Node } from 'yaml';
+import { isMap, isScalar, isSeq, parseDocument, type Document, type Node } from 'yaml';
 
 function equal(left: unknown, right: unknown) {
   return JSON.stringify(left) === JSON.stringify(right);
@@ -56,5 +56,10 @@ export function patchYaml(source: string, beforeYaml: string, afterYaml: string)
   };
 
   doc.contents = patch(doc.contents as Node, before, after) as typeof doc.contents;
+  return writeYaml(doc, source);
+}
+
+/** Writes a changed document in the style of its source. */
+export function writeYaml(doc: Document.Parsed, source: string) {
   return doc.toString({ lineWidth: 0, flowCollectionPadding: !/[[{][^\s\]}{]/.test(source.replace(/\{\{.*?}}/g, '')) });
 }

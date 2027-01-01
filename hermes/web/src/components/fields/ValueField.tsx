@@ -39,7 +39,7 @@ function TypedField(props: ValueFieldProps) {
   if (inferred === 'location') return <LocationField label={label} block={block} turned={lower === 'target'} value={currentValue} description={description} error={error} disabled={disabled} assets={assets} onChange={onChange} />;
   const plainField = (kind: string) => kind === 'boolean'
     ? <Checkbox label={label} description={description} error={error} checked={Boolean(currentValue)} disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />
-    : <NumberInput label={label} description={description} error={error} value={currentValue == null || currentValue === '' ? '' : Number(currentValue)} placeholder={UNSET_PLACEHOLDER} suffix={unit ? ` ${unit}` : undefined} disabled={disabled} onChange={(next) => onChange(next === '' ? undefined : Number(next))} />;
+    : <NumberInput label={label} description={description} error={error} value={currentValue == null || currentValue === '' ? '' : Number(currentValue)} placeholder={UNSET_PLACEHOLDER} min={param?.min} suffix={unit ? ` ${unit}` : undefined} disabled={disabled} onChange={(next) => onChange(next === '' ? undefined : Number(next))} />;
   const binding = assetBinding(assets, inferred, param?.optionsSource, param?.multiple);
   if (binding) {
     if (binding.multiple) return <AssetMultiSelect label={label} hint={description} error={error} disabled={disabled} choices={assetChoices(binding.options)} value={listValue(currentValue)}

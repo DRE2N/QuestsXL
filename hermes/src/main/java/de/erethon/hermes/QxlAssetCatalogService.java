@@ -245,7 +245,8 @@ public class QxlAssetCatalogService {
 
     private List<Map<String, Object>> hephaestusCosmetics() {
         YamlConfiguration config = YamlConfiguration.loadConfiguration(hephaestusRoot().resolve("cosmetics.yml").toFile());
-        return config.getKeys(false).stream().sorted().map(id -> Map.<String, Object>of("id", id, "label", config.getString(id + ".name.en", id))).toList();
+        return config.getKeys(false).stream().sorted().map(id -> Map.<String, Object>of("id", id, "label", config.getString(id + ".name.en", id)
+                + (config.getString(id + ".type", "look").equals("title") ? " (title)" : ""))).toList();
     }
 
     public List<Map<String, Object>> hephaestusShops() {
@@ -369,6 +370,7 @@ public class QxlAssetCatalogService {
                 dto.put("displayType", mob.getDisplayType() == null ? "" : BuiltInRegistries.ENTITY_TYPE.getKey(mob.getDisplayType()).toString());
                 dto.put("category", mob.getMobCategoryOverride() == null ? "" : mob.getMobCategoryOverride().getName());
                 dto.put("version", mob.getCurrentVersion());
+                if (mob.hasLevels()) dto.put("level", mob.getUsualLevel());
                 String type = mob.getEntityClass() == null ? "" : mob.getEntityClass().getName();
                 dto.put("class", type);
                 MobSettings settings = MobSettingsRegistry.all().get(type);

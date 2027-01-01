@@ -13,7 +13,9 @@ import { LocalizedText } from '../fields/LocalizedText';
 import { TranslationPairField } from '../fields/TranslationField';
 import { ValueField } from '../fields/ValueField';
 import type { WorkspaceProps } from '../workspaces';
+import { HephaestusMaterialsEditor, validateMaterials } from './HephaestusMaterialsEditor';
 import { HephaestusRefiningEditor, validateRefining } from './HephaestusRefiningEditor';
+import { HephaestusRepairEditor, validateRepair } from './HephaestusRepairEditor';
 import { HephaestusCosmeticsEditor, HephaestusSilkDropsEditor } from './HephaestusDropAndCosmeticEditors';
 import { itemSections } from './HephaestusItemEditor';
 import './hephaestus.css';
@@ -30,6 +32,8 @@ export function HephaestusWorkspace({ selectedType, selectedPath, yaml, assets, 
     hephaestusCosmetics: () => single('Cosmetics', HephaestusCosmeticsEditor),
     hephaestusSilkDrops: () => single('Silk drops', HephaestusSilkDropsEditor),
     hephaestusRefining: () => single('Reinforcing and orbs', HephaestusRefiningEditor, validateRefining(data)),
+    hephaestusRepair: () => single('Repairs', HephaestusRepairEditor, validateRepair(data)),
+    hephaestusMaterials: () => single('Materials', HephaestusMaterialsEditor, validateMaterials(data)),
     hephaestusUpgrades: () => single('Upgrade', UpgradeForm),
     hephaestusJobs: () => single('Job', JobForm),
     hephaestusVanillaRecipes: () => single('Recipe', VanillaRecipeForm),

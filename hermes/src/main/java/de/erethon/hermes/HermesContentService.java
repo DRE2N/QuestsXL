@@ -4,6 +4,7 @@ import de.erethon.hecate.Hecate;
 import de.erethon.aether.Aether;
 import de.erethon.factions.Factions;
 import de.erethon.hephaestus.refining.RefiningConfig;
+import de.erethon.hephaestus.repair.RepairConfig;
 import de.erethon.hephaestus.supplies.ItemBonus;
 import de.erethon.hephaestus.Hephaestus;
 import de.erethon.hephaestus.blocks.HBlockLibrary;
@@ -21,6 +22,8 @@ import de.erethon.questsxl.content.ContentDiagnostic;
 import de.erethon.questsxl.content.ContentKind;
 import de.erethon.questsxl.content.ContentSource;
 import de.erethon.questsxl.content.DiagnosticSeverity;
+import de.erethon.questsxl.content.PublishResult;
+import de.erethon.questsxl.content.SavedProgress;
 import de.erethon.questsxl.livingworld.worldpoints.WorldPointsConfig;
 import com.google.gson.JsonParser;
 import org.bukkit.Bukkit;
@@ -49,6 +52,7 @@ import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ForkJoinPool;
+import java.util.concurrent.TimeUnit;
 import java.util.stream.Stream;
 
 public class HermesContentService {
@@ -104,11 +108,6 @@ public class HermesContentService {
         CompletableFuture<List<Map<String, Object>>> future = new CompletableFuture<>();
         Bukkit.getScheduler().runTask(plugin, () -> {
             List<Map<String, Object>> issues = new ArrayList<>();
-            try {
-                qxl.reload();
-            } catch (Throwable e) {
-                issues.add(exceptionError("Reload failed", e, "QuestsXL"));
-            }
             issues.addAll(reloadAether());
             issues.addAll(reloadAllHephaestusContent());
             issues.addAll(reloadHecate());
@@ -134,7 +133,11 @@ public class HermesContentService {
             issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_TITLES));
             issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_HUNGER));
             issues.addAll(reloadFactionsWarConfig(HermesContentType.FACTIONS_LIVING));
-            future.complete(issues);
+            publishQxlContent().thenAccept(loaded -> {
+                issues.addAll(loaded.errors());
+                issues.addAll(notInUse(loaded.content()));
+                future.complete(issues);
+            });
         });
         return future;
     }
@@ -361,7 +364,7 @@ public class HermesContentService {
             ContentCompilation compilation = overlay.compilation();
             String source = qxlSourcePath(type, itemPath);
             List<Map<String, Object>> errors = qxlOverlayErrors(overlay, type, itemPath);
-            List<Map<String, Object>> warnings = qxlDiagnostics(compilation, DiagnosticSeverity.WARNING, source);
+            List<Map<String, Object>> warnings = objectiveNotes(qxlDiagnostics(compilation, DiagnosticSeverity.WARNING, source), yaml);
             List<Map<String, String>> usedBy = new ArrayList<>();
             List<Map<String, String>> references = new ArrayList<>();
             compilation.snapshot().ifPresent(snapshot -> {
@@ -663,14 +666,19 @@ public class HermesContentService {
         CompletableFuture<Map<String, Object>> future = new CompletableFuture<>();
         Bukkit.getScheduler().runTask(plugin, () -> {
             try {
-                Map<String, Object> written = writeBatch(List.of(new BatchItem(type, itemPath, yaml)), List.of(), "", "");
-                List<Map<String, Object>> rows = validationMessages(written, "files");
-                Map<String, Object> result = new LinkedHashMap<>();
-                result.put("success", !rows.isEmpty() && Boolean.TRUE.equals(rows.getFirst().get("success")));
-                result.put("errors", written.get("errors"));
-                result.put("path", displayPath(type, itemPath));
-                if (written.containsKey("waiting")) result.put("waiting", written.get("waiting"));
-                future.complete(result);
+                writeBatch(List.of(new BatchItem(type, itemPath, yaml)), List.of(), "", "").thenAccept(written -> {
+                    List<Map<String, Object>> rows = validationMessages(written, "files");
+                    Map<String, Object> result = new LinkedHashMap<>();
+                    result.put("success", !rows.isEmpty() && Boolean.TRUE.equals(rows.getFirst().get("success")));
+                    result.put("errors", written.get("errors"));
+                    result.put("path", displayPath(type, itemPath));
+                    if (written.containsKey("waiting")) result.put("waiting", written.get("waiting"));
+                    if (written.containsKey("content")) result.put("content", written.get("content"));
+                    future.complete(result);
+                }).exceptionally(failure -> {
+                    future.completeExceptionally(failure);
+                    return null;
+                });
             } catch (Throwable e) {
                 future.complete(Map.of("success", false, "errors", List.of(exceptionError("Publish failed", e, displayPath(type, itemPath)))));
             }
@@ -745,7 +753,10 @@ public class HermesContentService {
         CompletableFuture<Map<String, Object>> future = new CompletableFuture<>();
         Bukkit.getScheduler().runTask(plugin, () -> {
             try {
-                future.complete(writeBatch(batchItems, deletions, author, restored));
+                writeBatch(batchItems, deletions, author, restored).thenAccept(future::complete).exceptionally(failure -> {
+                    future.completeExceptionally(failure);
+                    return null;
+                });
             } catch (Throwable e) {
                 future.complete(Map.of("success", false, "files", fileResults, "reloads", List.of(), "errors", List.of(exceptionError("Batch publish failed", e, "Hermes"))));
             }
@@ -764,7 +775,8 @@ public class HermesContentService {
                 "errors", fileResults.stream().flatMap(result -> validationMessages(result, "errors").stream()).toList());
     }
 
-    private Map<String, Object> writeBatch(List<BatchItem> items, List<PublishedBundles.Change> deletions, String author, String restored) throws IOException {
+    /** Completes on the main thread, once the server uses the files or knows that it has to wait. */
+    private CompletableFuture<Map<String, Object>> writeBatch(List<BatchItem> items, List<PublishedBundles.Change> deletions, String author, String restored) throws IOException {
         List<Map<String, Object>> fileResults = new ArrayList<>();
         List<BatchItem> held = new ArrayList<>();
         for (BatchItem item : items) {
@@ -779,7 +791,7 @@ public class HermesContentService {
             refused.put("conflict", conflict);
             fileResults.add(refused);
         }
-        if (!fileResults.isEmpty()) return refused(fileResults, held);
+        if (!fileResults.isEmpty()) return CompletableFuture.completedFuture(refused(fileResults, held));
 
         List<PublishedBundles.Change> changes = new ArrayList<>();
         List<HermesDrafts.Draft> dropped = new ArrayList<>();
@@ -810,23 +822,30 @@ public class HermesContentService {
         } catch (Throwable failure) {
             undo(changes, dropped);
             String path = changes.isEmpty() ? "Hermes" : changes.getLast().path();
-            return Map.of("success", false, "files", List.of(), "reloads", List.of(), "errors", List.of(exceptionError("Publish failed, nothing was changed", failure, path)));
+            return CompletableFuture.completedFuture(Map.of("success", false, "files", List.of(), "reloads", List.of(),
+                    "errors", List.of(exceptionError("Publish failed, nothing was changed", failure, path))));
         }
         Map<String, Object> result = new LinkedHashMap<>();
         List<Map<String, Object>> errors = new ArrayList<>(fileResults.stream().flatMap(file -> validationMessages(file, "errors").stream()).toList());
         List<Map<String, Object>> reloadResults = new ArrayList<>();
         var reloaded = reloads.request(reloadGroups);
-        if (reloaded == null) result.put("waiting", reloads.state());
-        else reloaded.forEach((group, problems) -> {
-            reloadResults.add(reloadResult(group.startsWith(TRANSLATIONS_KEY) ? group.substring(TRANSLATIONS_KEY.length()) : HermesContentType.byId(group).label(), problems));
-            errors.addAll(problems);
+        if (reloaded == null) {
+            result.put("waiting", reloads.state());
+            reloaded = CompletableFuture.completedFuture(Map.of());
+        }
+        return reloaded.thenApply(groups -> {
+            groups.forEach((group, loaded) -> {
+                reloadResults.add(reloadResult(group.startsWith(TRANSLATIONS_KEY) ? group.substring(TRANSLATIONS_KEY.length()) : HermesContentType.byId(group).label(), loaded.errors()));
+                errors.addAll(loaded.errors());
+                if (loaded.content() != null) result.put("content", loaded.content());
+            });
+            result.put("success", errors.isEmpty());
+            result.put("bundle", bundle);
+            result.put("files", fileResults);
+            result.put("reloads", reloadResults);
+            result.put("errors", errors);
+            return result;
         });
-        result.put("success", errors.isEmpty());
-        result.put("bundle", bundle);
-        result.put("files", fileResults);
-        result.put("reloads", reloadResults);
-        result.put("errors", errors);
-        return result;
     }
 
     /** @return null if there is no such file */
@@ -920,6 +939,30 @@ public class HermesContentService {
             }
         }
         return BundleCheck.of(bundle, live, others, BundleCheck::isVanilla);
+    }
+
+    /** What characters would lose if these quests went live. Other types are left out.
+     *  @param seconds how long to wait for the database */
+    QuestProgress.Answer runningProgress(List<Map<String, String>> items, int seconds) throws IOException {
+        var macros = qxl.getMacroRegistry();
+        Map<String, Object> templates = macros == null ? Map.of() : macros.getTemplates();
+        List<CompletableFuture<List<QuestProgress.Loss>>> questions = new ArrayList<>();
+        try {
+            for (Map<String, String> item : items) {
+                if (!HermesContentType.QUESTS.id().equals(item.get("type"))) continue;
+                String path = displayPathSafe(HermesContentType.QUESTS, item.get("path"));
+                String live = liveYaml(HermesContentType.QUESTS, path);
+                List<QuestProgress.Part> removed = live == null ? List.of() : QuestProgress.removed(live, item.getOrDefault("yaml", ""), templates);
+                if (removed.isEmpty()) continue;
+                String quest = idFromPath(path);
+                questions.add(SavedProgress.of(quest).thenApply(saved -> QuestProgress.losses(path, quest, removed, saved)));
+            }
+            CompletableFuture.allOf(questions.toArray(CompletableFuture[]::new)).orTimeout(seconds, TimeUnit.SECONDS).join();
+        } catch (RuntimeException unanswered) {
+            plugin.getLogger().log(java.util.logging.Level.WARNING, "Could not count the characters with progress in the published quests", unanswered);
+            return new QuestProgress.Answer(List.of(), false);
+        }
+        return new QuestProgress.Answer(questions.stream().flatMap(question -> question.join().stream()).toList(), true);
     }
 
     /** What names a file, in the content of every plugin. */
@@ -1064,9 +1107,24 @@ public class HermesContentService {
                     outcomes.put(file, new FileOutcome(false, List.of(exceptionError("Publish failed", e, file.itemPath()))));
                 }
             });
+            if (!scripts.isEmpty()) {
+                List<Map<String, Object>> notes = outcomes.get(scripts.getFirst()).errors();
+                validationMessages(result, "reloads").forEach(reload -> notes.addAll(validationMessages(reload, "errors")));
+                notes.addAll(notInUse((PublishResult) result.get("content")));
+            }
             var reloaded = changed.isEmpty() ? null : reloads.request(changed.keySet());
-            if (reloaded != null) reloaded.forEach((key, errors) -> outcomes.get(changed.get(key)).errors().addAll(errors));
-            future.complete(outcomes);
+            if (reloaded == null) {
+                future.complete(outcomes);
+                return;
+            }
+            reloaded.thenAccept(groups -> {
+                groups.forEach((key, loaded) -> {
+                    List<Map<String, Object>> notes = outcomes.get(changed.get(key)).errors();
+                    notes.addAll(loaded.errors());
+                    notes.addAll(notInUse(loaded.content()));
+                });
+                future.complete(outcomes);
+            });
         }));
         return future;
     }
@@ -1081,7 +1139,7 @@ public class HermesContentService {
         String path = displayPathSafe(file.type(), file.itemPath());
         for (Map<String, Object> row : validationMessages(result, "files")) {
             if (file.type().id().equals(row.get("type")) && path.equals(row.get("path"))) {
-                return new FileOutcome(Boolean.TRUE.equals(row.get("success")), validationMessages(row, "errors"));
+                return new FileOutcome(Boolean.TRUE.equals(row.get("success")), new ArrayList<>(validationMessages(row, "errors")));
             }
         }
         return new FileOutcome(false, validationMessages(result, "errors"));
@@ -1164,8 +1222,8 @@ public class HermesContentService {
                 List<Map<String, Object>> errors = new ArrayList<>(globalErrors);
                 errors.addAll(qxlOverlayErrors(overlay, item.type(), item.path()));
                 List<Map<String, Object>> warnings = new ArrayList<>(globalWarnings);
-                warnings.addAll(qxlDiagnostics(qxlCompilation, DiagnosticSeverity.WARNING,
-                        qxlSourcePath(item.type(), item.path())));
+                warnings.addAll(objectiveNotes(qxlDiagnostics(qxlCompilation, DiagnosticSeverity.WARNING,
+                        qxlSourcePath(item.type(), item.path())), item.yaml()));
                 fileResults.add(validationFileResult(item.type().id(),
                         displayPathSafe(item.type(), item.path()), errors.isEmpty(), errors, warnings));
             }
@@ -1333,12 +1391,6 @@ public class HermesContentService {
 
     private List<ContentSource> qxlSources() throws IOException {
         List<ContentSource> sources = new ArrayList<>();
-        Path qxlRoot = QuestsXL.get().getDataFolder().toPath();
-        for (String filename : List.of("eventChains.yml")) {
-            Path file = qxlRoot.resolve(filename);
-            if (Files.isRegularFile(file)) sources.add(new ContentSource(ContentCompiler.worldConfigKind(filename),
-                    idFromPath(filename), filename, Files.readString(file, StandardCharsets.UTF_8)));
-        }
         var locationFile = QuestsXL.LOCATIONS.toPath();
         if (Files.isRegularFile(locationFile)) sources.add(new ContentSource(ContentKind.NAMED_LOCATION,
                 "locations", "locations.yml", Files.readString(locationFile, StandardCharsets.UTF_8)));
@@ -1349,7 +1401,7 @@ public class HermesContentService {
         for (HermesContentType type : List.of(HermesContentType.QUESTS, HermesContentType.EVENTS,
                 HermesContentType.DIALOGUES, HermesContentType.INTERACTIONS, HermesContentType.MACROS,
                 HermesContentType.BLOCKS, HermesContentType.EXPLORABLES, HermesContentType.EXPLORATION_SETS,
-                HermesContentType.GLOBAL_OBJECTIVES, HermesContentType.PERIODIC_QUESTS, HermesContentType.PARTICIPATION_PROFILES, HermesContentType.INCIDENT_PATTERNS, HermesContentType.INCIDENTS)) {
+                HermesContentType.GLOBAL_OBJECTIVES, HermesContentType.PERIODIC_QUESTS, HermesContentType.EVENT_CHAINS, HermesContentType.PARTICIPATION_PROFILES, HermesContentType.INCIDENT_PATTERNS, HermesContentType.INCIDENTS)) {
             File rootFile = type.root();
             if (rootFile == null) {
                 continue;
@@ -1380,7 +1432,7 @@ public class HermesContentService {
                 || type == HermesContentType.MACROS || type == HermesContentType.BLOCKS
                 || type == HermesContentType.EXPLORABLES
                 || type == HermesContentType.EXPLORATION_SETS || type == HermesContentType.GLOBAL_OBJECTIVES
-                || type == HermesContentType.PERIODIC_QUESTS || type == HermesContentType.INCIDENTS
+                || type == HermesContentType.PERIODIC_QUESTS || type == HermesContentType.EVENT_CHAINS || type == HermesContentType.INCIDENTS
                 || type == HermesContentType.INCIDENT_PATTERNS || type == HermesContentType.PARTICIPATION_PROFILES;
     }
 
@@ -1393,6 +1445,7 @@ public class HermesContentService {
             case MACROS -> ContentKind.MACRO;
             case BLOCKS -> ContentKind.BLOCK_COLLECTION;
             case EXPLORABLES -> ContentKind.EXPLORABLE;
+            case EVENT_CHAINS -> ContentKind.EVENT_CHAINS;
             case INCIDENTS -> ContentKind.INCIDENTS;
             case INCIDENT_PATTERNS -> ContentKind.INCIDENT_PATTERNS;
             case PARTICIPATION_PROFILES -> ContentKind.PARTICIPATION_PROFILES;
@@ -1408,6 +1461,27 @@ public class HermesContentService {
                 .filter(diagnostic -> diagnostic.severity() == severity)
                 .filter(diagnostic -> normalizeItemPath(diagnostic.source()).equals(normalizedSource))
                 .map(HermesContentService::qxlDiagnostic).toList();
+    }
+
+    /**
+     * Hermes adds the IDs of objectives by itself, so there is nothing to do for authors. Objectives that were live
+     * without one have their old position as ID, which the compiler cannot tell from a missing one.
+     */
+    private static List<Map<String, Object>> objectiveNotes(List<Map<String, Object>> warnings, String yaml) {
+        List<Map<String, Object>> result = new ArrayList<>();
+        for (Map<String, Object> warning : warnings) {
+            if ("QXL-OBJECTIVE-WITHOUT-KEY".equals(warning.get("code"))) {
+                var position = java.util.regex.Pattern.compile("\\.objectives\\[(\\d+)]$").matcher(String.valueOf(warning.get("path")));
+                boolean own = position.find();
+                if (own && java.util.regex.Pattern.compile("\\bkey:\\s*[\"']@" + position.group(1) + "[\"']").matcher(yaml).find()) continue;
+                warning.put("title", "Objective without an ID");
+                warning.put("message", "The progress of players is saved under the ID of an objective. Without one they can lose it when the quest changes.");
+                warning.put("hint", own ? "Nothing to do. Hermes adds the ID when you save or publish." : "This objective comes from a macro. Give it an ID there.");
+                if (own) warning.put("severity", "info");
+            }
+            result.add(warning);
+        }
+        return result;
     }
 
     private static String qxlSourcePath(HermesContentType type, String itemPath) {
@@ -1465,8 +1539,8 @@ public class HermesContentService {
     /** Types that are loaded together have the same key. */
     private String reloadKey(HermesContentType type, String itemPath) {
         if (type == HermesContentType.TRANSLATIONS) return TRANSLATIONS_KEY + translationPluginName(itemPath);
+        if (isQxlContent(type)) return HermesContentType.QUESTS.id();
         return switch (type) {
-            case EVENTS, INTERACTIONS, MACROS, DIALOGUES, BLOCKS, RESPAWNS, EXPLORABLES, EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, INCIDENTS, INCIDENT_PATTERNS, PARTICIPATION_PROFILES, SCENERY -> HermesContentType.QUESTS.id();
             case AETHER_CURVES -> HermesContentType.AETHER_MOBS.id();
             case HEPHAESTUS_UPGRADES -> HermesContentType.HEPHAESTUS_ITEMS.id();
             case HECATE_TRAITLINES, SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> HermesContentType.HECATE_CLASSES.id();
@@ -1475,8 +1549,50 @@ public class HermesContentService {
         };
     }
 
-    private List<Map<String, Object>> reloadByKey(String key) {
-        return key.startsWith(TRANSLATIONS_KEY) ? reloadPluginByName(key.substring(TRANSLATIONS_KEY.length())) : reloadSafely(HermesContentType.byId(key));
+    private CompletableFuture<GentleReloads.Loaded> reloadByKey(String key) {
+        if (!key.startsWith(TRANSLATIONS_KEY)) return load(HermesContentType.byId(key));
+        String pluginName = key.substring(TRANSLATIONS_KEY.length());
+        return pluginName.equalsIgnoreCase("QuestsXL") ? publishQxlContent()
+                : CompletableFuture.completedFuture(new GentleReloads.Loaded(reloadPluginByName(pluginName), null));
+    }
+
+    private CompletableFuture<GentleReloads.Loaded> load(HermesContentType type) {
+        return isQxlContent(type) ? publishQxlContent() : CompletableFuture.completedFuture(new GentleReloads.Loaded(reloadSafely(type), null));
+    }
+
+    private static boolean isQxlContent(HermesContentType type) {
+        return type.gitRootName().equals("QuestsXL");
+    }
+
+    /** QuestsXL reads the files on another thread. Completes on the main thread, which must not wait for it. */
+    private CompletableFuture<GentleReloads.Loaded> publishQxlContent() {
+        CompletableFuture<PublishResult> published;
+        try {
+            published = qxl.publish();
+        } catch (RuntimeException failure) {
+            published = CompletableFuture.failedFuture(failure);
+        }
+        return published.handleAsync((content, failure) -> {
+            // What needs a full reload is no error. The result has it as well.
+            List<Map<String, Object>> issues = new ArrayList<>(qxl.getErrors().stream()
+                    .filter(error -> !"QXL-FULL-RELOAD-NEEDED".equals(error.getTitle())).map(this::errorDto).toList());
+            if (failure != null) issues.add(exceptionError("Reload failed", failure.getCause() == null ? failure : failure.getCause(), "QuestsXL"));
+            return new GentleReloads.Loaded(issues, content);
+        }, task -> {
+            if (Bukkit.isPrimaryThread()) task.run();
+            else Bukkit.getScheduler().runTask(plugin, task);
+        });
+    }
+
+    /** What is published but not in use yet, for places that only show a list of messages. */
+    private static List<Map<String, Object>> notInUse(PublishResult content) {
+        if (content == null) return List.of();
+        List<Map<String, Object>> notes = new ArrayList<>();
+        if (!content.waiting().isEmpty()) notes.add(error("Changes when the running event ends", String.join(", ", content.waiting()), "QuestsXL"));
+        if (!content.needsFullReload().isEmpty()) {
+            notes.add(error("Needs a restart or /qxl reload", String.join(", ", content.needsFullReload()), "QuestsXL"));
+        }
+        return notes;
     }
 
     private Map<String, Object> fileResult(String type, String path, boolean success, List<Map<String, Object>> errors) {
@@ -1540,8 +1656,7 @@ public class HermesContentService {
                 if (isVirtualHephaestusType(type)) {
                     deleteVirtualHephaestus(type, itemPath);
                     deleteDraftIfExists(type, itemPath);
-                    List<Map<String, Object>> reloadWarnings = reloadSafely(type);
-                    List<Map<String, Object>> errors = new ArrayList<>(reloadWarnings);
+                    List<Map<String, Object>> errors = new ArrayList<>(reloadSafely(type));
                     errors.addAll(plugin.getGitExportService().markDirty(type, displayPath(type, itemPath), virtualContentPath(type, itemPath), false));
                     future.complete(Map.of(
                             "success", true,
@@ -1559,15 +1674,17 @@ public class HermesContentService {
                 backup(live, type, itemPath);
                 Files.delete(live);
                 deleteDraftIfExists(type, itemPath);
-                List<Map<String, Object>> reloadWarnings = reloadSafely(type);
-                List<Map<String, Object>> errors = new ArrayList<>(errors());
-                errors.addAll(reloadWarnings);
-                errors.addAll(plugin.getGitExportService().markDirty(type, displayPath(type, itemPath), live, true));
-                future.complete(Map.of(
-                        "success", true,
-                        "errors", errors,
-                        "path", displayPath(type, itemPath)
-                ));
+                List<Map<String, Object>> dirty = plugin.getGitExportService().markDirty(type, displayPath(type, itemPath), live, true);
+                load(type).thenAccept(loaded -> {
+                    Map<String, Object> result = new LinkedHashMap<>();
+                    List<Map<String, Object>> errors = new ArrayList<>(loaded.errors());
+                    errors.addAll(dirty);
+                    result.put("success", true);
+                    result.put("errors", errors);
+                    result.put("path", displayPath(type, itemPath));
+                    if (loaded.content() != null) result.put("content", loaded.content());
+                    future.complete(result);
+                });
             } catch (Throwable e) {
                 future.complete(Map.of("success", false, "errors", List.of(exceptionError("Delete failed", e, displayPath(type, itemPath)))));
             }
@@ -1583,8 +1700,7 @@ public class HermesContentService {
                     moveVirtualHephaestus(type, itemPath, nextPath);
                     String normalizedNextPath = displayPath(type, nextPath);
                     drafts.move(type.id(), draftFile(type, itemPath), draftFile(type, nextPath), normalizedNextPath);
-                    List<Map<String, Object>> reloadWarnings = reloadSafely(type);
-                    List<Map<String, Object>> errors = new ArrayList<>(reloadWarnings);
+                    List<Map<String, Object>> errors = new ArrayList<>(reloadSafely(type));
                     errors.addAll(plugin.getGitExportService().markDirty(type, displayPath(type, itemPath), virtualContentPath(type, itemPath), false));
                     errors.addAll(plugin.getGitExportService().markDirty(type, normalizedNextPath, virtualContentPath(type, nextPath), false));
                     future.complete(Map.of(
@@ -1617,17 +1733,19 @@ public class HermesContentService {
                 Files.createDirectories(target.getParent());
                 Files.move(source, target);
                 drafts.move(type.id(), draftFile(type, itemPath), draftFile(type, nextPath), normalizedNextPath);
-                List<Map<String, Object>> reloadWarnings = reloadSafely(type);
-                List<Map<String, Object>> errors = new ArrayList<>(errors());
-                errors.addAll(reloadWarnings);
-                errors.addAll(plugin.getGitExportService().markDirty(type, displayPath(type, itemPath), source, true));
-                errors.addAll(plugin.getGitExportService().markDirty(type, normalizedNextPath, target, false));
-                future.complete(Map.of(
-                        "success", true,
-                        "errors", errors,
-                        "path", normalizedNextPath,
-                        "oldPath", displayPath(type, itemPath)
-                ));
+                List<Map<String, Object>> dirty = new ArrayList<>(plugin.getGitExportService().markDirty(type, displayPath(type, itemPath), source, true));
+                dirty.addAll(plugin.getGitExportService().markDirty(type, normalizedNextPath, target, false));
+                load(type).thenAccept(loaded -> {
+                    Map<String, Object> result = new LinkedHashMap<>();
+                    List<Map<String, Object>> errors = new ArrayList<>(loaded.errors());
+                    errors.addAll(dirty);
+                    result.put("success", true);
+                    result.put("errors", errors);
+                    result.put("path", normalizedNextPath);
+                    result.put("oldPath", displayPath(type, itemPath));
+                    if (loaded.content() != null) result.put("content", loaded.content());
+                    future.complete(result);
+                });
             } catch (Throwable e) {
                 future.complete(Map.of("success", false, "errors", List.of(exceptionError("Move failed", e, displayPath(type, itemPath)))));
             }
@@ -1996,8 +2114,6 @@ public class HermesContentService {
     private List<Map<String, Object>> reloadSafely(HermesContentType type) {
         try {
             return switch (type) {
-                case QUESTS, EVENTS, INTERACTIONS, MACROS, DIALOGUES, RESPAWNS, EXPLORABLES,
-                        EXPLORATION_SETS, GLOBAL_OBJECTIVES, PERIODIC_QUESTS, INCIDENTS, INCIDENT_PATTERNS, PARTICIPATION_PROFILES, SCENERY -> reloadAllQxlContent();
                 case AETHER_MOBS, AETHER_CURVES -> reloadAether();
                 case AETHER_SPAWNS -> reloadMobSpawns();
                 case HEPHAESTUS_ITEMS, HEPHAESTUS_UPGRADES -> reloadHephaestusItems();
@@ -2008,11 +2124,12 @@ public class HermesContentService {
                 case HEPHAESTUS_COSMETICS -> reloadHephaestusCosmetics();
                 case HEPHAESTUS_SILK_DROPS -> reloadHephaestusSilkDrops();
                 case HEPHAESTUS_REFINING -> reloadHephaestusRefining();
+                case HEPHAESTUS_REPAIR -> reloadHephaestusRepair();
+                case HEPHAESTUS_MATERIALS -> reloadHephaestusMaterials();
                 case HECATE_CLASSES, HECATE_TRAITLINES, SPELLBOOK_SPELLS, SPELLBOOK_TRAITS, SPELLBOOK_EFFECTS -> reloadHecate();
                 case HECATE_COMBAT -> reloadHecateCombat();
                 case HECATE_MASTERIES -> reloadHecateMasteries();
                 case HECATE_TRIALS -> reloadHecateTrials();
-                case WORLD_POINTS -> reloadWorldPoints();
                 case HECATE_TRAVEL_LOOKS -> reloadHecateTravelLooks();
                 case ARIADNE_DUNGEONS, ARIADNE_POWERS, ARIADNE_TRIALS, ARIADNE_CHAMBERS -> reloadAriadne();
                 case WIKI_ARTICLES -> reloadWiki();
@@ -2037,7 +2154,6 @@ public class HermesContentService {
             return List.of(error("Reload skipped", pluginName + " is not enabled on this server.", pluginName));
         }
         return switch (pluginName.toLowerCase(java.util.Locale.ROOT)) {
-            case "questsxl" -> reloadAllQxlContent();
             case "aether" -> reloadAether();
             case "hephaestus" -> reloadAllHephaestusContent();
             case "hecate", "spellbook" -> reloadHecate();
@@ -2046,27 +2162,6 @@ public class HermesContentService {
             case "athena" -> reloadWiki();
             default -> List.of(error("Reload skipped", "Hermes does not know a safe reload path for " + pluginName + ".", pluginName));
         };
-    }
-
-    private List<Map<String, Object>> reloadWorldPoints() {
-        try {
-            qxl.getWorldPointsManager().reload();
-            return List.of();
-        } catch (Throwable exception) {
-            return List.of(exceptionError("Reload failed", exception, "Watchtowers and courses"));
-        }
-    }
-
-    private List<Map<String, Object>> reloadAllQxlContent() {
-        qxl.getErrors().clear();
-        try {
-            qxl.reload();
-            return errors();
-        } catch (Throwable exception) {
-            List<Map<String, Object>> issues = new ArrayList<>(errors());
-            issues.add(exceptionError("Reload failed", exception, "QuestsXL"));
-            return issues;
-        }
     }
 
     private List<Map<String, Object>> reloadAllHephaestusContent() {
@@ -2100,6 +2195,23 @@ public class HermesContentService {
         }
         return hephaestus.getRefining().reload() ? List.of()
                 : List.of(error("Reload failed", "refining.yml is not valid. The old rules are still in use.", "Reinforcing and Orbs"));
+    }
+
+    private List<Map<String, Object>> reloadHephaestusRepair() {
+        if (!(Bukkit.getPluginManager().getPlugin("Hephaestus") instanceof Hephaestus hephaestus) || !hephaestus.isEnabled()) {
+            return List.of(error("Reload skipped", "Hephaestus is not enabled on this server.", "Repairs"));
+        }
+        hephaestus.getRepairs().reload();
+        return List.of();
+    }
+
+    /** Recipes and the items of players depend on the materials, so they start over as well. */
+    private List<Map<String, Object>> reloadHephaestusMaterials() {
+        if (!(Bukkit.getPluginManager().getPlugin("Hephaestus") instanceof Hephaestus hephaestus) || !hephaestus.isEnabled()) {
+            return List.of(error("Reload skipped", "Hephaestus is not enabled on this server.", "Materials"));
+        }
+        hephaestus.itemsReloaded();
+        return List.of();
     }
 
     private List<Map<String, Object>> reloadHephaestusSilkDrops() {
@@ -2413,10 +2525,6 @@ public class HermesContentService {
         }
     }
 
-    private List<Map<String, Object>> errors() {
-        return qxl.getErrors().stream().map(this::errorDto).toList();
-    }
-
     private Map<String, Object> errorDto(FriendlyError error) {
         Map<String, Object> dto = new HashMap<>();
         dto.put("title", blankToDefault(error.getTitle(), "QXL load error"));
@@ -2493,6 +2601,8 @@ public class HermesContentService {
                 case HEPHAESTUS_SHOPS -> validateHephaestusShop(configuration);
                 case HEPHAESTUS_COSMETICS -> CosmeticWardrobe.validateDefinitions(configuration);
                 case HEPHAESTUS_REFINING -> requireValid(RefiningConfig.validate(configuration));
+                case HEPHAESTUS_REPAIR -> requireValid(RepairConfig.validate(configuration));
+                case HEPHAESTUS_MATERIALS -> requireValid(materialProblems(configuration));
                 case HEPHAESTUS_SILK_DROPS -> HBlockLibrary.validateSilkDrops(configuration);
                 default -> {
                 }
@@ -2501,6 +2611,30 @@ public class HermesContentService {
         } catch (Exception e) {
             return new ValidationResult(false, List.of(error("Invalid " + type.label(), e.getMessage(), displayPath(type, itemPath))));
         }
+    }
+
+    private static List<String> materialProblems(ConfigurationSection configuration) {
+        List<String> problems = new ArrayList<>();
+        ConfigurationSection replace = configuration.getConfigurationSection("replace");
+        if (replace == null && configuration.contains("replace")) {
+            problems.add("replace must list Minecraft items with the item of ours that takes their place.");
+        }
+        for (String vanilla : replace == null ? Set.<String>of() : replace.getKeys(false)) {
+            if (!vanilla.matches("minecraft:[a-z0-9_]+")) {
+                problems.add("Only Minecraft items can be replaced, not \"" + vanilla + "\".");
+            } else if (!isItemId(replace.getString(vanilla)) || replace.getString(vanilla).startsWith("minecraft:")) {
+                problems.add("Choose the item of ours that takes the place of " + vanilla + ".");
+            }
+        }
+        if (configuration.contains("unobtainable") && !configuration.isList("unobtainable")) {
+            problems.add("unobtainable must be a list of items.");
+        }
+        configuration.getStringList("unobtainable").stream().filter(id -> !isItemId(id)).forEach(id -> problems.add("\"" + id + "\" is not the ID of an item."));
+        return problems;
+    }
+
+    private static boolean isItemId(String id) {
+        return id != null && id.matches("[a-z0-9_.-]+:[a-z0-9_./-]+");
     }
 
     private static void requireValid(List<String> problems) {
@@ -3204,7 +3338,9 @@ public class HermesContentService {
                 || type == HermesContentType.HEPHAESTUS_SHOPS
                 || type == HermesContentType.HEPHAESTUS_COSMETICS
                 || type == HermesContentType.HEPHAESTUS_SILK_DROPS
-                || type == HermesContentType.HEPHAESTUS_REFINING;
+                || type == HermesContentType.HEPHAESTUS_REFINING
+                || type == HermesContentType.HEPHAESTUS_REPAIR
+                || type == HermesContentType.HEPHAESTUS_MATERIALS;
     }
 
     private static boolean isVirtualHephaestusType(HermesContentType type) {

@@ -45,7 +45,7 @@ final class ContentUses {
             Map.entry("ingredients", HermesContentType.HEPHAESTUS_ITEMS), Map.entry("drops", HermesContentType.HEPHAESTUS_ITEMS), Map.entry("loot", HermesContentType.HEPHAESTUS_ITEMS),
             Map.entry("baseitemid", HermesContentType.HEPHAESTUS_ITEMS), Map.entry("hand", HermesContentType.HEPHAESTUS_ITEMS), Map.entry("offhand", HermesContentType.HEPHAESTUS_ITEMS),
             Map.entry("helmet", HermesContentType.HEPHAESTUS_ITEMS), Map.entry("chestplate", HermesContentType.HEPHAESTUS_ITEMS), Map.entry("leggings", HermesContentType.HEPHAESTUS_ITEMS), Map.entry("boots", HermesContentType.HEPHAESTUS_ITEMS),
-            Map.entry("grantedupgrade", HermesContentType.HEPHAESTUS_UPGRADES), Map.entry("event", HermesContentType.EVENTS), Map.entry("events", HermesContentType.EVENTS), Map.entry("entry", HermesContentType.EVENTS), Map.entry("finaleevent", HermesContentType.EVENTS),
+            Map.entry("unobtainable", HermesContentType.HEPHAESTUS_ITEMS), Map.entry("grantedupgrade", HermesContentType.HEPHAESTUS_UPGRADES), Map.entry("event", HermesContentType.EVENTS), Map.entry("events", HermesContentType.EVENTS), Map.entry("entry", HermesContentType.EVENTS), Map.entry("finaleevent", HermesContentType.EVENTS),
             Map.entry("quest", HermesContentType.QUESTS), Map.entry("quests", HermesContentType.QUESTS), Map.entry("questpool", HermesContentType.QUESTS),
             Map.entry("dialogue", HermesContentType.DIALOGUES), Map.entry("dialogues", HermesContentType.DIALOGUES), Map.entry("shop", HermesContentType.HEPHAESTUS_SHOPS),
             Map.entry("spell", HermesContentType.SPELLBOOK_SPELLS), Map.entry("spells", HermesContentType.SPELLBOOK_SPELLS), Map.entry("skills", HermesContentType.SPELLBOOK_SPELLS),
@@ -124,6 +124,13 @@ final class ContentUses {
             var floors = document.getConfigurationSection("floorStyles");
             if (floors != null) floors.getKeys(false).forEach(floor -> creatures(document, "floorStyles." + floor + ".creatures", references));
         }
+        if (type == HermesContentType.EVENT_CHAINS) {
+            // The steps are called like their events.
+            for (String chain : document.getKeys(false)) {
+                var steps = document.getConfigurationSection(chain + ".steps");
+                if (steps != null) steps.getKeys(false).forEach(event -> add(HermesContentType.EVENTS, event, chain + ".steps." + event, references));
+            }
+        }
         if (type == HermesContentType.AETHER_MOBS) called(document.getString("class")).forEach(mob -> add(HermesContentType.AETHER_MOBS, mob, "class", references));
         Set<String> defines = new LinkedHashSet<>();
         var section = SECTIONS.containsKey(type) ? document.getConfigurationSection(SECTIONS.get(type)) : type == HermesContentType.EVENTS ? document.getConfigurationSection("variants") : null;
@@ -160,6 +167,8 @@ final class ContentUses {
                 String next = at + "." + name;
                 boolean leaf = !(child instanceof Map<?, ?>) && !(child instanceof List<?>) && !(child instanceof org.bukkit.configuration.ConfigurationSection);
                 if (direct && child instanceof Number) add(wanted, String.valueOf(name), next, references);
+                // Materials of the game with the item of ours that takes their place.
+                if (key.equals("replace") && child instanceof String ours) add(HermesContentType.HEPHAESTUS_ITEMS, ours, next, references);
                 collect(String.valueOf(name), child, next, leaf ? null : above, references, half);
             });
         } else if (value instanceof List<?> list) {

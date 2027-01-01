@@ -30,10 +30,12 @@ type ActionResult = { success: boolean; errors?: CheckMessage[] };
 
 const statusColor = (status: ReviewSubmission['status']) => status === 'APPROVED' ? 'green' : status === 'REJECTED' ? 'red' : 'yellow';
 
-export function ReviewQueueModal({ opened, onClose, canReview, onChanged }: {
+export function ReviewQueueModal({ opened, onClose, canReview, mayPublish, onChanged }: {
   opened: boolean;
   onClose: () => void;
   canReview: boolean;
+  /** Asks if characters would lose progress. */
+  mayPublish: (files: Array<{ type: string; path: string; yaml: string }>) => Promise<boolean>;
   onChanged: (queue: ReviewQueue) => void;
 }) {
   const [queue, setQueue] = useState<ReviewQueue | null>(null);
@@ -59,6 +61,7 @@ export function ReviewQueueModal({ opened, onClose, canReview, onChanged }: {
     }
     setBusy(submission.id);
     try {
+      if (action === 'approve' && !await mayPublish([{ type: submission.type, path: submission.path, yaml: submission.yaml ?? '' }])) return;
       const result = await api<ActionResult>(`/api/review/${action}`, {
         method: 'POST',
         body: JSON.stringify({ id: submission.id, note: notes[submission.id] || '' })
