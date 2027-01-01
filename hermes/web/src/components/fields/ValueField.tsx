@@ -98,7 +98,7 @@ function DurationField({ label, value, description, error, disabled, baseUnit, v
   const unit = chosenUnit ?? readableUnit(value, baseUnit);
   const inBase = UNIT_SECONDS[unit] / (baseUnit === 'ticks' ? 0.05 : 1);
   const field = (
-    <Group gap={6} align="end" wrap="nowrap">
+    <Group className="durationField" gap={6} align="end" wrap="nowrap">
       <NumberInput style={{ flex: 1, minWidth: 0 }} label={label} description={description} error={error} value={value == null || value === '' ? '' : Number((Number(value) / inBase).toFixed(3))} placeholder={UNSET_PLACEHOLDER} disabled={disabled}
         onChange={(next) => { setUnit(unit); onChange(next === '' ? undefined : baseUnit === 'ticks' ? Math.round(Number(next) * inBase) : Number(next) * inBase); }} />
       <Select w={105} aria-label={`Unit of ${label}`} allowDeselect={false} value={unit} disabled={disabled} onChange={(next) => setUnit(next as Unit)} data={baseUnit === 'ticks' ? ['ticks', 'seconds'] : ['seconds', 'minutes', 'hours']} />

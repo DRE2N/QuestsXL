@@ -109,8 +109,8 @@ function Amounts({ value, choices, add, disabled, allowDecimal = false, onChange
   );
 }
 
-const OPERATIONS = [{ value: 'ADD_NUMBER', label: 'Add the value' }, { value: 'ADD_SCALAR', label: 'Add a share of the base' }, { value: 'MULTIPLY_SCALAR_1', label: 'Multiply the total' }];
-type EffectField = { name: string; label: string; hint?: string; kind?: 'number' | 'flag' | 'text' | 'tags' | 'resources' | 'population' | 'blocks' | 'mob' | 'attribute' | 'operation' | 'level' | 'data'; fallback?: unknown };
+const OPERATIONS = [{ value: 'ADD_NUMBER', label: 'Add the value' }, { value: 'ADD_SCALAR', label: 'Multiply by the value' }, { value: 'MULTIPLY_SCALAR_1', label: 'Add a share (0.25 is 25% more)' }];
+type EffectField = { name: string; label: string; hint?: string; kind?: 'number' | 'flag' | 'text' | 'tags' | 'resources' | 'shares' | 'buildings' | 'population' | 'blocks' | 'mob' | 'attribute' | 'operation' | 'level' | 'data'; fallback?: unknown };
 const disables: EffectField = { name: 'disableBuilding', label: 'The building stops if there is not enough', kind: 'flag', fallback: true };
 /** What can be set for each effect, with the values Factions uses if it is not set. */
 const EFFECTS: Record<string, EffectField[]> = {
@@ -127,6 +127,7 @@ const EFFECTS: Record<string, EffectField[]> = {
   IncreaseResourceStorage: [{ name: 'storageIncrease', label: 'More room for', kind: 'resources' }],
   ItemConversion: [{ name: 'conversion', label: 'Turns items into others', kind: 'data' }, { name: 'buildingTicksPerItem', label: 'Building ticks for each item', fallback: 20 }],
   ItemProduction: [{ name: 'production', label: 'Items', kind: 'data' }, { name: 'interval', label: 'Every (seconds)', fallback: 60 }],
+  ModifyProduction: [{ name: 'buildings', label: 'For these buildings', hint: 'Empty for all buildings of the town.', kind: 'buildings' }, { name: 'production', label: 'They make more', hint: 'As a share: 0.5 is half more, -0.5 is half less.', kind: 'shares' }, { name: 'consumption', label: 'They use more', hint: 'As a share. -0.5 for the goods of a 4:1 building makes it 2:1.', kind: 'shares' }],
   MoneyConsumption: [{ name: 'amount', label: 'Costs', fallback: 0 }, disables],
   PopulationTax: [{ name: 'taxes', label: 'Tax for each citizen', kind: 'population' }, { name: 'maximumTotal', label: 'At most in total', fallback: 10 }],
   RegeneratingMine: [{ name: 'ores', label: 'Ores', kind: 'data' }],
@@ -173,7 +174,7 @@ function Effects({ value, disabled, assets, blocks, onChange }: { value: Record<
 }
 
 function isSmall({ kind = 'number' }: EffectField) {
-  return !['tags', 'resources', 'population', 'blocks', 'data', 'flag'].includes(kind);
+  return !['tags', 'buildings', 'resources', 'shares', 'population', 'blocks', 'data', 'flag'].includes(kind);
 }
 
 function EffectInput({ field: { name, label, hint, kind = 'number', fallback }, effect, assets, blocks, disabled, onChange }: { field: EffectField; effect: Record<string, any>; assets: AssetCatalog; blocks: Choice[]; disabled: boolean; onChange: (effect: Record<string, any>) => void }) {
@@ -191,6 +192,8 @@ function EffectInput({ field: { name, label, hint, kind = 'number', fallback }, 
     case 'level': return select(assets.factionsPopulationLevels);
     case 'operation': return <Select label={label} allowDeselect={false} data={OPERATIONS} value={String(value).toUpperCase()} disabled={disabled} onChange={set} />;
     case 'resources': return amounts(assetChoices(assets.factionsResources), 'Resource');
+    case 'shares': return amounts(assetChoices(assets.factionsResources), 'Resource', true);
+    case 'buildings': return <AssetMultiSelect label={label} hint={hint} placeholder="All" choices={assetChoices(assets.factionsBuildings)} value={value} disabled={disabled} onChange={set} />;
     case 'population': return amounts(assetChoices(assets.factionsPopulationLevels), 'Population level', true);
     case 'blocks': return amounts(blocks, 'Block', true);
     case 'data': return <StructuredValueField label={label} value={value ?? {}} disabled={disabled} onChange={set} />;
@@ -282,6 +285,17 @@ function validateBuilding(data: Record<string, any>, assets: AssetCatalog, selec
       if (!String(effect.attribute || '').trim()) effectErrors.push(`${humanize(type)}: choose an attribute.`);
       if (!Number.isFinite(Number(effect.value ?? 1))) effectErrors.push(`${humanize(type)}: the value must be a number.`);
       if (effect.operation && !operations.has(String(effect.operation).toUpperCase())) effectErrors.push(`${humanize(type)}: choose how the value is applied.`);
+    }
+    if (type === 'SpawnNPC') {
+      const id = String(effect.id ?? '').trim();
+      if (!id) effectErrors.push(`${humanize(type)}: choose an NPC.`);
+      else if (assets.mobs.length > 0 && !assets.mobs.some((mob) => mob.id.toLowerCase() === id.toLowerCase())) effectErrors.push(`${humanize(type)}: there is no NPC ${id}.`);
+    }
+    if (type === 'ModifyProduction') {
+      const shares = [...Object.entries(asRecord(effect.production)), ...Object.entries(asRecord(effect.consumption))];
+      if (shares.length === 0) effectErrors.push(`${humanize(type)}: add what changes.`);
+      for (const [resource, share] of shares) if (!Number.isFinite(Number(share)) || Number(share) < -1) effectErrors.push(`${humanize(type)}: the share of ${resource} must be a number from -1.`);
+      for (const building of Array.isArray(effect.buildings) ? effect.buildings : []) if (buildingIds.size > 0 && !buildingIds.has(String(building))) effectErrors.push(`${humanize(type)}: the building ${building} does not exist.`);
     }
     if (type === 'ResourceProduction' && Object.keys(asRecord(effect.production)).length === 0) effectErrors.push(`${humanize(type)}: add what it produces.`);
     if (type === 'ResourceConsumption' && Object.keys(asRecord(effect.consumption)).length === 0) effectErrors.push(`${humanize(type)}: add what it uses.`);

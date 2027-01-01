@@ -7,6 +7,7 @@ import de.erethon.aether.combat.MobSettings;
 import de.erethon.aether.combat.MobSettingsRegistry;
 import de.erethon.aether.creature.NPCData;
 import de.erethon.factions.economy.population.PopulationLevel;
+import de.erethon.factions.economy.charter.TownCharters;
 import de.erethon.factions.economy.resource.Resource;
 import de.erethon.factions.region.RegionType;
 import de.erethon.hephaestus.Hephaestus;
@@ -591,7 +592,7 @@ public class QxlAssetCatalogService {
                 effect("AddHappiness"), effect("AddHousing"), effect("AdditionalEntityDrops"), effect("AddMemberPermission"),
                 effect("AddPolicy"), effect("BlockDependentResourceProduction"), effect("ChangeAttribute"), effect("DecreaseHunger"),
                 effect("EnemyRadar"), effect("EntityDependentResourceProduction"), effect("IncreaseResourceStorage"), effect("ItemConversion"),
-                effect("ItemProduction"), effect("MoneyConsumption"), effect("PopulationTax"), effect("RegeneratingMine"),
+                effect("ItemProduction"), effect("ModifyProduction"), effect("MoneyConsumption"), effect("PopulationTax"), effect("RegeneratingMine"),
                 effect("Regeneration"), effect("ResourceConsumption"), effect("ResourceProduction"), effect("SetFHome"),
                 effect("SpawnHorses"), effect("SpawnNPC"), effect("SpeedBoost"), effect("WateringEffect")
         );
@@ -686,6 +687,7 @@ public class QxlAssetCatalogService {
                 "housing_patrician",
                 "housing_noblemen"
         ));
+        attributes.addAll(TownCharters.ATTRIBUTES);
         for (Resource resource : Resource.active()) {
             attributes.add(resource.getId() + "_production");
             attributes.add(resource.getId() + "_storage");

@@ -46,6 +46,8 @@
 @media (hover: none) { .variableField > .variableButton { opacity: 1; } }
 
 .fieldRow { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; align-items: start; }
+/* A time has its unit next to it, which would leave no room for the number. */
+:is(.fieldRow, .aetherArgsGrid):has(.durationField) { grid-template-columns: repeat(auto-fit, minmax(min(100%, 230px), 1fr)); }
 .fieldGroup { display: grid; gap: 8px; padding: 0; border: 0; }
 .fieldGroup details summary { width: fit-content; color: var(--mantine-color-dark-1); font-size: 13px; cursor: pointer; }
 .fieldGroup details[open] > summary { margin-bottom: 8px; }
