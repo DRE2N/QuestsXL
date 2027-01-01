@@ -1,6 +1,6 @@
 import { describe, expect, test } from 'bun:test';
 import type { MobSettingGroup } from '../src/api/types';
-import { settingProblems, settingsOf, valueAt } from '../src/components/aether/mobSettings';
+import { callersOf, settingProblems, settingsOf, valueAt, withValue } from '../src/components/aether/mobSettings';
 
 const groups: MobSettingGroup[] = [
   { title: 'Howling', fields: [
@@ -40,5 +40,20 @@ describe('settings of single mobs', () => {
       'howl.pitch': 'Pitch must be Low or High.'
     });
     expect(settingProblems({ howl: { seconds: 'long' } }, groups)).toEqual({ 'howl.seconds': 'Howls for (seconds) must be a number.' });
+  });
+
+  test('values are set without leaving empty sections', () => {
+    const before = { howl: { seconds: 2 } };
+    expect(withValue(before, 'howl.at.night', true)).toEqual({ howl: { seconds: 2, at: { night: true } } });
+    expect(before).toEqual({ howl: { seconds: 2 } });
+    expect(withValue({ howl: { seconds: 2, at: { night: true } } }, 'howl.at.night', undefined)).toEqual({ howl: { seconds: 2 } });
+    expect(withValue(before, 'howl.seconds', undefined)).toBeUndefined();
+  });
+
+  test('creatures know who calls them', () => {
+    const mobs = [{ id: 'Alpha', class: 'some.Wolf' }, { id: 'Pup', class: 'some.Sheep' }];
+    const mobSettings = [{ id: 'some.Wolf', groups: [{ title: 'Pups', mobs: ['Pup'], fields: [] }] }];
+    expect(callersOf('Pup', { mobs, mobSettings })).toEqual(['Alpha']);
+    expect(callersOf('Alpha', { mobs, mobSettings })).toEqual([]);
   });
 });

@@ -6,11 +6,13 @@ import { assetBinding, isCommaText } from '../../catalog/assetSources';
 import { variableSelectData } from '../../catalog/variables';
 import { isPlainObject, parseScalar } from '../../lib/values';
 import { filledName, filledNumbers } from '../../model/filled';
+import { KINDS } from '../../model/connections';
 import { humanize } from '../../model/labels';
 import { AssetMultiSelect, assetChoices } from './AssetSelect';
 import { IncidentFieldsProvider, useIncidentFields } from './IncidentFields';
 import { LocationField } from './LocationField';
 import { MiniMessageField } from './MiniMessageField';
+import { fileButton } from './OpenFile';
 import { StructuredValueField } from './StructuredValueField';
 import { TranslationField } from './TranslationField';
 import './fields.css';
@@ -43,7 +45,7 @@ function TypedField(props: ValueFieldProps) {
     if (binding.multiple) return <AssetMultiSelect label={label} hint={description} error={error} disabled={disabled} choices={assetChoices(binding.options)} value={listValue(currentValue)}
       onChange={(next) => onChange(isCommaText(inferred, param) ? next.join(',') : next)} />;
     return <PickerField label={label} value={currentValue} description={description} error={error} disabled={disabled}
-      options={binding.options} fallbackPlaceholder={label} onChange={onChange} />;
+      options={binding.options} fallbackPlaceholder={label} opens={KINDS[inferred]} onChange={onChange} />;
   }
   if (inferred === 'enum') return <EnumField label={label} value={currentValue} description={description} error={error} disabled={disabled} options={param?.options || []} onChange={onChange} />;
   if (inferred === 'duration' || inferred === 'ticksDuration') return <DurationField label={label} value={currentValue} description={description} error={error} disabled={disabled} baseUnit={inferred === 'ticksDuration' ? 'ticks' : 'seconds'} variables={param?.supportsVariables ? variables : []} onChange={onChange} />;
@@ -65,14 +67,14 @@ function FilledField({ label, description, error, choices, value, disabled, onCh
   return <div className="filledField">{children}<Select label="Or by region" placeholder="Fixed" data={choices} value={null} disabled={disabled} onChange={(next) => next && onChange(next)} /></div>;
 }
 
-export function PickerField({ label, value, description, error, disabled, options, fallbackPlaceholder, onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; options: AssetOption[]; fallbackPlaceholder: string; onChange: (value: unknown) => void }) {
+export function PickerField({ label, value, description, error, disabled, options, fallbackPlaceholder, opens, onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; options: AssetOption[]; fallbackPlaceholder: string; /** The type of content it names, to open what is chosen. */ opens?: string; onChange: (value: unknown) => void }) {
   const current = value == null ? '' : String(value);
   const optionData = uniqueAssetOptions(options).map((option) => ({ value: option.id, label: optionLabel(option) }));
   const data = current && !optionData.some((option) => option.value === current) ? [...optionData, { value: current, label: current }] : optionData;
   if (data.length === 0) {
     return <TextInput label={label} description={description} error={error} placeholder={fallbackPlaceholder} value={current} disabled={disabled} onChange={(event) => onChange(event.currentTarget.value)} />;
   }
-  return <Select label={label} description={description} error={error} value={current} disabled={disabled} data={data} searchable clearable nothingFoundMessage="No matches" onChange={(next) => onChange(next || '')} />;
+  return <Select label={label} description={description} error={error} value={current} disabled={disabled} data={data} searchable clearable inputContainer={fileButton(opens, current)} nothingFoundMessage="No matches" onChange={(next) => onChange(next || '')} />;
 }
 
 function EnumField({ label, value, description, error, disabled, options, onChange }: { label: string; value: unknown; description?: string; error?: string; disabled: boolean; options: string[]; onChange: (value: unknown) => void }) {

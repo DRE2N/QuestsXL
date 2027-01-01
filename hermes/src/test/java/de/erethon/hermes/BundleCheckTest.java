@@ -38,6 +38,17 @@ class BundleCheckTest {
     }
 
     @Test
+    void findsTheDungeonsOfAMob() {
+        ContentUses.File dungeon = ContentUses.read(HermesContentType.ARIADNE_DUNGEONS, "Lair.yml", """
+                creatures: {swarm: [{id: young_wolf}], guardian: [{id: Old_Wolf, health: 2, settings: {howl: {wolves: 3}}}]}
+                floorStyles: {2: {creatures: {elite: [{id: old_wolf}]}}}
+                """);
+        ContentUses.Use use = ContentUses.of(MOB, List.of(dungeon)).getFirst();
+        assertEquals("Lair", use.id());
+        assertEquals("creatures.guardian[0].id", use.at());
+    }
+
+    @Test
     void findsAnItemInRecipesAndAnswers() {
         ContentUses.File beer = ContentUses.read(HermesContentType.HEPHAESTUS_ITEMS, "beer.yml", "key: erethon:beer");
         ContentUses.File recipes = ContentUses.read(HermesContentType.HEPHAESTUS_JOB_RECIPES, "cook.yml", "recipes: {stew: {ingredients: {'0': {itemId: 'erethon:beer'}}}, beer_keg: {result: {itemId: 'erethon:beer'}}}");

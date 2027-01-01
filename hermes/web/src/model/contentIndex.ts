@@ -48,6 +48,13 @@ export function withNames(assets: AssetCatalog, index: IndexEntry[]): AssetCatal
   return next as AssetCatalog;
 }
 
+/** Finds the file of something by its ID, with or without the namespace of our items. */
+export function fileFinder(index: IndexEntry[]): (type: string, id: string) => string | undefined {
+  const key = (type: string, id: string) => `${type}/${id.replace(/^erethon:/, '').toLowerCase()}`;
+  const paths = new Map(index.map(({ type, id, path }) => [key(type, id.split('/').at(-1)!), path]));
+  return (type, id) => paths.get(key(type, id));
+}
+
 export function recentFiles(): IndexEntry[] {
   try {
     const saved = JSON.parse(localStorage.getItem(RECENT_KEY) ?? '[]');

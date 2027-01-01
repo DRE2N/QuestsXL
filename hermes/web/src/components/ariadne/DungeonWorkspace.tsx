@@ -3,8 +3,10 @@ import { ActionIcon, Checkbox, MultiSelect, NumberInput, SegmentedControl, Selec
 import { IconArrowDown, IconArrowUp } from '@tabler/icons-react';
 import { api } from '../../api/client';
 import type { AssetCatalog } from '../../api/types';
-import { asRecord, isPlainObject } from '../../lib/values';
-import { AddButton, Card, EditorFrame, EmptyNote, OtherFields, RemoveButton, useYamlForm, type FieldChange } from '../editor/EditorFrame';
+import { asRecord, isPlainObject, omit } from '../../lib/values';
+import { MobSettingFields } from '../aether/MobSettingFields';
+import { settingsOf, withValue } from '../aether/mobSettings';
+import { AddButton, Advanced, Card, EditorFrame, EmptyNote, OtherFields, RemoveButton, useYamlForm, type FieldChange } from '../editor/EditorFrame';
 import { AssetMultiSelect, AssetSelect, assetChoices, withCurrent } from '../fields/AssetSelect';
 import { FieldLabel } from '../fields/FieldLabel';
 import { PlainTranslationField } from '../fields/TranslationField';
@@ -19,7 +21,7 @@ type SectionProps = { data: Record<string, any>; assets: AssetCatalog; disabled:
 /** Editor for one dungeon. What a chamber looks like in detail is built in the game or generated. */
 export function DungeonWorkspace({ selectedPath, yaml, assets, disabled, onYamlChange }: WorkspaceProps) {
   const { data, error, update, patch } = useYamlForm(yaml, onYamlChange);
-  const problems = useMemo(() => dungeonProblems(data), [data]);
+  const problems = useMemo(() => dungeonProblems(data, assets), [data, assets]);
   const props = { data, assets, disabled, update };
   const id = selectedPath.split('/').at(-1)!.replace(/\.ya?ml$/, '');
   return (
@@ -116,7 +118,8 @@ function Enemies({ data, assets, disabled, update }: SectionProps) {
       {creatures.map((creature, index) => (
         <div key={index} className="listBox">
           <div className="listRow">
-            <AssetSelect label="Mob" choices={assetChoices(assets.mobs)} value={creature.id} disabled={disabled} onChange={(value) => change(index, 'id', value)} />
+            <AssetSelect label="Mob" choices={assetChoices(assets.mobs)} value={creature.id} opens="aetherMobs" disabled={disabled}
+              onChange={(value) => save(creatures.map((other, at) => at === index ? { ...omit(other, ['settings']), id: value } : other))} />
             <RemoveButton label="Remove mob" disabled={disabled} onClick={() => save(creatures.filter((_, other) => other !== index))} />
           </div>
           <div className="fieldRow">
@@ -131,12 +134,28 @@ function Enemies({ data, assets, disabled, update }: SectionProps) {
             data={withCurrent(arenas.map((name) => ({ value: name, label: name })), creature.chamber ? [creature.chamber] : [])} value={creature.chamber ?? null} onChange={(value) => change(index, 'chamber', value ?? undefined)} />}
           {(strong || attacksOf(creature).length > 0) && <Attacks attacks={attacksOf(creature)} spells={assetChoices(assets.spellbookSpells)} phases={role === 'guardian'} disabled={disabled}
             onChange={(attacks) => save(creatures.map((other, at) => at === index ? withAttacks(other, attacks) : other))} />}
+          <MobSettings creature={creature} assets={assets} disabled={disabled} onChange={(settings) => change(index, 'settings', settings)} />
         </div>
       ))}
       {creatures.length === 0 && <EmptyNote>No mobs of this kind yet.</EmptyNote>}
       <AddButton disabled={disabled} onClick={() => save([...creatures, { id: '', health: 1, damage: 1 }])}>Mob</AddButton>
     </Card>
   );
+}
+
+/** What the file of a mob says about the creatures it calls and its attacks, and what is different in this dungeon. */
+function MobSettings({ creature, assets, disabled, onChange }: { creature: Record<string, any>; assets: AssetCatalog; disabled: boolean; onChange: (settings: Record<string, unknown> | undefined) => void }) {
+  const mob = assets.mobs.find(({ id }) => id === creature.id);
+  const groups = settingsOf(mob ?? {}, assets).filter(({ fields }) => fields.length > 0);
+  if (groups.length === 0) return null;
+  const values = asRecord(creature.settings);
+  const fields = (shown: typeof groups) => <MobSettingFields groups={shown} values={values} instead={mob?.settings ?? {}} assets={assets} disabled={disabled} onChange={(path, value) => onChange(withValue(values, path, value))} />;
+  const called = groups.filter(({ mobs }) => mobs?.length);
+  const others = groups.filter(({ mobs }) => !mobs?.length);
+  return <>
+    {called.length > 0 && <div><FieldLabel label="Creatures it calls" hint="What you leave empty is the same as in the file of the mob." />{fields(called)}</div>}
+    {others.length > 0 && <Advanced label={called.length > 0 ? 'Its other settings in this dungeon' : 'Its settings in this dungeon'}><EmptyNote>What you leave empty is the same as in the file of the mob.</EmptyNote>{fields(others)}</Advanced>}
+  </>;
 }
 
 function useBuiltChambers() {
@@ -302,7 +321,7 @@ function RewardItems({ label, hint, items, assets, disabled, onChange }: { label
     <FieldLabel label={label} hint={hint} />
     {items.map((item, index) => (
       <div key={index} className="listRow">
-        <AssetSelect label="Item" choices={assetChoices(assets.items)} value={item.item} disabled={disabled} onChange={(value) => change(index, { item: value })} />
+        <AssetSelect label="Item" opens="hephaestusItems" choices={assetChoices(assets.items)} value={item.item} disabled={disabled} onChange={(value) => change(index, { item: value })} />
         <Whole label="Amount" min={1} max={64} value={item.amount ?? 1} disabled={disabled} onChange={(value) => change(index, { amount: value })} />
         <NumberInput label="Chance" suffix=" %" min={1} max={100} value={Math.round(Number(item.chance ?? 1) * 100)} disabled={disabled} onChange={(value) => Number(value) > 0 && change(index, { chance: Number(value) / 100 })} />
         <RemoveButton label="Remove item" disabled={disabled} onClick={() => onChange(items.filter((_, other) => other !== index))} />

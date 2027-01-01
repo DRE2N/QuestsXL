@@ -32,6 +32,15 @@ describe('dungeons', () => {
     expect([problems.rewards.length, problems.finds.length, problems.difficulty.length]).toEqual([1, 1, 1]);
   });
 
+  test('what a dungeon changes about a mob is checked like its file', () => {
+    const assets = { mobs: [{ id: 'Den_Mother', class: 'some.Wolf' }], mobSettings: [{ id: 'some.Wolf', groups: [{ title: 'Pups', fields: [
+      { type: 'number' as const, path: 'pup.healthPercent', label: 'Health of a pup (%)', description: 'Share.', fallback: 1, min: 0.1, max: 20, step: 0.1, whole: false }
+    ] }] }] };
+    const enemies = (healthPercent: number) => dungeonProblems({ ...dungeon(), creatures: { ...dungeon().creatures, guardian: [{ id: 'Den_Mother', settings: { pup: { healthPercent } } }] } }, assets).enemies;
+    expect(enemies(3)).toEqual([]);
+    expect(enemies(30)).toEqual(['Guardians, Den mother: Health of a pup (%) must be between 0.1 and 20.']);
+  });
+
   test('attacks keep their short form', () => {
     const old = { id: 'a', patterns: ['SLAM', 'rings'] };
     expect(withAttacks(old, attacksOf(old))).toEqual({ id: 'a', attacks: ['slam', 'rings'] });

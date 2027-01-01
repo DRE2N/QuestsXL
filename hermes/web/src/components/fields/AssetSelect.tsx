@@ -2,6 +2,7 @@ import { MultiSelect, Select, TagsInput, TextInput, type ComboboxItem, type Opti
 import type { AssetOption } from '../../api/types';
 import { plainText } from '../../model/describe';
 import { humanize } from '../../model/labels';
+import { fileButton } from './OpenFile';
 
 export type Choice = { value: string; label: string };
 
@@ -35,9 +36,9 @@ export function withCurrent(choices: Choice[], values: string[]): Choice[] {
 
 type Props = { label: string; hideLabel?: boolean; hint?: string; error?: string; choices: Choice[]; disabled: boolean; placeholder?: string };
 
-export function AssetSelect({ label, hideLabel, hint, error, choices, value, disabled, placeholder, onChange }: Props & { value: unknown; onChange: (value: string) => void }) {
+export function AssetSelect({ label, hideLabel, hint, error, choices, value, disabled, placeholder, opens, onChange }: Props & { value: unknown; /** The type of content it names, to open what is chosen. */ opens?: string; onChange: (value: string) => void }) {
   const current = value == null ? '' : String(value);
-  const labels = { ...(hideLabel ? { 'aria-label': label } : { label }), description: hideLabel ? undefined : hint, error, disabled, placeholder };
+  const labels = { ...(hideLabel ? { 'aria-label': label } : { label }), description: hideLabel ? undefined : hint, error, disabled, placeholder, inputContainer: fileButton(opens, current) };
   // Without a catalog, such as offline, the id can still be typed.
   if (choices.length === 0) return <TextInput {...labels} value={current} onChange={(event) => onChange(event.currentTarget.value)} />;
   return <Select {...labels} searchable clearable filter={byNameOrId} limit={100} nothingFoundMessage="Nothing found" value={current || null} data={withCurrent(choices, [current])} onChange={(next) => onChange(next ?? '')} />;

@@ -24,6 +24,7 @@ import org.bukkit.NamespacedKey;
 import org.bukkit.Tag;
 import org.bukkit.World;
 import org.bukkit.attribute.Attribute;
+import org.bukkit.configuration.ConfigurationSection;
 import org.bukkit.configuration.file.YamlConfiguration;
 import org.bukkit.entity.EntityType;
 import org.bukkit.plugin.Plugin;
@@ -305,7 +306,7 @@ public class QxlAssetCatalogService {
     }
 
     private static List<Map<String, Object>> mobSettingGroups(MobSettings settings) {
-        return settings.groups().stream().map(group -> Map.of("title", group.title(), "fields",
+        return settings.groups().stream().map(group -> Map.of("title", group.title(), "mobs", group.mobs(), "fields",
                 group.fields().stream().map(QxlAssetCatalogService::mobSettingField).toList())).toList();
     }
 
@@ -338,6 +339,17 @@ public class QxlAssetCatalogService {
         return dto;
     }
 
+    /** What the file of a mob sets of what its class has, by path. */
+    private static Map<String, Object> setIn(ConfigurationSection mob, MobSettings settings) {
+        Map<String, Object> values = new LinkedHashMap<>();
+        for (MobSettings.Group group : settings.groups()) {
+            for (MobSettings.Field field : group.fields()) {
+                if (mob.isSet(field.path())) values.put(field.path(), mob.get(field.path()));
+            }
+        }
+        return values;
+    }
+
     public List<Map<String, Object>> mobs() {
         Plugin aether = Bukkit.getPluginManager().getPlugin("Aether");
         if (!(aether instanceof Aether plugin) || !aether.isEnabled()) {
@@ -357,6 +369,10 @@ public class QxlAssetCatalogService {
                 dto.put("displayType", mob.getDisplayType() == null ? "" : BuiltInRegistries.ENTITY_TYPE.getKey(mob.getDisplayType()).toString());
                 dto.put("category", mob.getMobCategoryOverride() == null ? "" : mob.getMobCategoryOverride().getName());
                 dto.put("version", mob.getCurrentVersion());
+                String type = mob.getEntityClass() == null ? "" : mob.getEntityClass().getName();
+                dto.put("class", type);
+                MobSettings settings = MobSettingsRegistry.all().get(type);
+                if (settings != null) dto.put("settings", setIn(mob.getCfg(), settings));
                 result.add(dto);
             }
             return sortedUniqueById(result);

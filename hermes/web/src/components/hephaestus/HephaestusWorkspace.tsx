@@ -118,7 +118,7 @@ function VanillaRecipeForm({ data, disabled, assets, onFieldChange }: FormProps)
     <>
       <Card title="Result">
         <div className="listRow">
-          <div className="wide"><AssetSelect label="Item" choices={items} value={result.item} disabled={disabled} onChange={(item) => onFieldChange('result', { ...result, item })} /></div>
+          <div className="wide"><AssetSelect opens="hephaestusItems" label="Item" choices={items} value={result.item} disabled={disabled} onChange={(item) => onFieldChange('result', { ...result, item })} /></div>
           <NumberInput className="narrow" label="Amount" min={1} value={Number(result.amount || 1)} disabled={disabled} onChange={(amount) => onFieldChange('result', { ...result, amount: Number(amount || 1) })} />
         </div>
         <ResultLevel result={result} disabled={disabled} onChange={(value) => onFieldChange('result', value)} />
@@ -131,7 +131,7 @@ function VanillaRecipeForm({ data, disabled, assets, onFieldChange }: FormProps)
         {!shapeless && <CraftingGrid pattern={patternRows(data.pattern)} ingredients={asRecord(data.ingredients)} items={items} disabled={disabled} onChange={(pattern, next) => onFieldChange('$patch', { pattern, ingredients: next })} />}
         {ingredients.map((ingredient, index) => (
           <div key={index} className="listRow">
-            <div><AssetSelect hideLabel label={`Ingredient ${index + 1}`} placeholder="Choose an item" choices={items} value={ingredient} disabled={disabled} onChange={(value) => onFieldChange('ingredients', ingredients.map((old, other) => other === index ? value : old))} /></div>
+            <div><AssetSelect opens="hephaestusItems" hideLabel label={`Ingredient ${index + 1}`} placeholder="Choose an item" choices={items} value={ingredient} disabled={disabled} onChange={(value) => onFieldChange('ingredients', ingredients.map((old, other) => other === index ? value : old))} /></div>
             <RemoveButton label="Remove this ingredient" disabled={disabled} onClick={() => onFieldChange('ingredients', ingredients.filter((_, other) => other !== index))} />
           </div>
         ))}
@@ -195,7 +195,7 @@ function JobRecipeForm({ data, disabled, assets, onFieldChange }: FormProps) {
         {byTier ? <ResultByTier value={asRecord(data.resultModifier)} items={items} assets={assets} disabled={disabled} onChange={(value) => onFieldChange('resultModifier', value)} /> : (
           <>
             <div className="listRow">
-              <div className="wide"><AssetSelect label="Item" choices={items} value={result.itemId ?? result.item} disabled={disabled} onChange={(itemId) => onFieldChange('result', { ...omit(result, ['item']), itemId })} /></div>
+              <div className="wide"><AssetSelect opens="hephaestusItems" label="Item" choices={items} value={result.itemId ?? result.item} disabled={disabled} onChange={(itemId) => onFieldChange('result', { ...omit(result, ['item']), itemId })} /></div>
               <NumberInput className="narrow" label="Amount" min={1} value={Number(result.amount || 1)} disabled={disabled} onChange={(amount) => onFieldChange('result', { ...result, amount: Number(amount || 1) })} />
             </div>
             <ItemQuality value={result} assets={assets} disabled={disabled} onChange={(value) => onFieldChange('result', value)} />
@@ -221,13 +221,13 @@ function Ingredient({ value, items, disabled, onChange, onRemove }: { value: Rec
     <div className="listBox">
       <div className="listRow">
         {choice ? <TextInput label="Name of the choice" value={String(asRecord(value.choice).choiceId ?? '')} disabled={disabled} onChange={(event) => onChange({ ...value, choice: { ...asRecord(value.choice), choiceId: event.currentTarget.value } })} />
-          : <div><AssetSelect label="Item" choices={items} value={value.itemId} disabled={disabled} onChange={(itemId) => onChange({ ...value, itemId })} /></div>}
+          : <div><AssetSelect opens="hephaestusItems" label="Item" choices={items} value={value.itemId} disabled={disabled} onChange={(itemId) => onChange({ ...value, itemId })} /></div>}
         <NumberInput className="narrow" label="Amount" min={1} value={Number(value.amount || 1)} disabled={disabled} onChange={(amount) => onChange({ ...value, amount: Number(amount || 1) })} />
         <RemoveButton label="Remove this ingredient" disabled={disabled} onClick={onRemove} />
       </div>
       {choice && options.map((option, index) => (
         <div key={index} className="listRow">
-          <div><AssetSelect label="One of" choices={items} value={option.itemId} disabled={disabled} onChange={(itemId) => setOption(index, { itemId })} /></div>
+          <div><AssetSelect opens="hephaestusItems" label="One of" choices={items} value={option.itemId} disabled={disabled} onChange={(itemId) => setOption(index, { itemId })} /></div>
           <NumberInput className="narrow" label="Quality" value={Number(option.tier || 0)} disabled={disabled} onChange={(tier) => setOption(index, { tier: Number(tier || 0) })} />
           <NumberInput className="narrow" label="From item level" min={0} value={Number(option.minLevel || 0)} disabled={disabled} onChange={(minLevel) => setOption(index, { minLevel: Number(minLevel || 0) })} />
           <RemoveButton label="Remove this option" disabled={disabled} onClick={() => setOptions(options.filter((_, other) => other !== index))} />
@@ -265,7 +265,7 @@ function ResultByTier({ value, items, assets, disabled, onChange }: { value: Rec
   return (
     <>
       <div className="listRow">
-        <div className="wide"><AssetSelect label="Item" choices={items} value={value.baseItemId} disabled={disabled} onChange={(baseItemId) => onChange({ ...value, baseItemId })} /></div>
+        <div className="wide"><AssetSelect opens="hephaestusItems" label="Item" choices={items} value={value.baseItemId} disabled={disabled} onChange={(baseItemId) => onChange({ ...value, baseItemId })} /></div>
         <NumberInput className="narrow" label="Amount" min={1} value={Number(value.baseAmount || 1)} disabled={disabled} onChange={(amount) => onChange({ ...value, baseAmount: Number(amount || 1) })} />
       </div>
       {rows.map((row, index) => (

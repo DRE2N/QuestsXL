@@ -7,6 +7,8 @@ import de.erethon.ariadne.dungeon.Attack;
 import java.util.function.Consumer;
 import de.erethon.ariadne.run.RunOptions;
 import de.erethon.aether.Aether;
+import de.erethon.aether.combat.MobSettingsRegistry;
+import de.erethon.aether.creature.NPCData;
 import de.erethon.ariadne.Ariadne;
 import de.erethon.ariadne.dungeon.Difficulty;
 import de.erethon.ariadne.dungeon.Dungeon;
@@ -54,7 +56,9 @@ final class HermesDungeons {
         List<String> problems = new ArrayList<>(problemsInFile(type, yaml));
         if (problems.isEmpty() && type == HermesContentType.ARIADNE_TRIALS) return missingForTrials(yaml);
         if (!problems.isEmpty() || type != HermesContentType.ARIADNE_DUNGEONS) return problems;
-        problems.addAll(missingContent(load("check", yaml)));
+        Dungeon dungeon = load("check", yaml);
+        problems.addAll(missingContent(dungeon));
+        problems.addAll(wrongSettings(dungeon));
         return problems;
     }
 
@@ -110,6 +114,17 @@ final class HermesDungeons {
         return problems;
     }
 
+    /** What the dungeon changes about the settings of its mobs. Mobs that are not there yet are left out. */
+    private static List<String> wrongSettings(Dungeon dungeon) {
+        List<String> problems = new ArrayList<>();
+        everyCreature(dungeon).filter(creature -> !creature.settings().isEmpty()).forEach(creature -> {
+            NPCData mob = Aether.getInstance().getCreatureManager().getByID(creature.id());
+            if (mob == null || mob.getEntityClass() == null) return;
+            MobSettingsRegistry.validateOverrides(mob.getEntityClass().getName(), creature.settings()).forEach(problem -> problems.add(creature.id() + ": " + problem));
+        });
+        return problems;
+    }
+
     /** Also plays many runs without players, to find what only goes wrong now and then. */
     static List<String> problemsBeforePublishing(HermesContentType type, String yaml) {
         List<String> problems = problems(type, yaml);
@@ -118,7 +133,8 @@ final class HermesDungeons {
 
     /** Like {@link #problemsBeforePublishing}, but new mobs and items may be published together with the dungeon. */
     static List<String> problemsInBatch(HermesContentType type, String yaml) {
-        List<String> problems = problemsInFile(type, yaml);
+        List<String> problems = new ArrayList<>(problemsInFile(type, yaml));
+        if (problems.isEmpty() && type == HermesContentType.ARIADNE_DUNGEONS) problems.addAll(wrongSettings(load("check", yaml)));
         return problems.isEmpty() ? problemsInRuns(type, yaml) : problems;
     }
 

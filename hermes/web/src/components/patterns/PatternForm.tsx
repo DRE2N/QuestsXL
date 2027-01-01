@@ -31,7 +31,7 @@ function Field({ parameter, value, assets, disabled, onChange }: { parameter: Pa
   if (type === 'number' && THREAT_FIELDS.includes(id)) return <Select label={label} allowDeselect={false} maw={220} data={THREATS.map((name, index) => ({ value: String(index), label: name }))} value={String(value ?? 0)} disabled={disabled} onChange={(next) => next && onChange(Number(next))} />;
   if (type === 'number') return <NumberInput label={label} description={help} maw={220} min={minimum} max={maximum} allowDecimal={false} placeholder={suggested != null ? `Such as ${suggested}` : undefined}
     value={typeof value === 'number' ? value : ''} disabled={disabled} onChange={(next) => onChange(next === '' ? undefined : Math.round(Number(next)))} />;
-  if (type === 'mob') return <div style={{ maxWidth: 460 }}><AssetSelect label={label} hint={help} placeholder="Choose" choices={assetChoices(assets.mobs)} value={filledName(value) ? '' : value} disabled={disabled} onChange={(next) => onChange(next || undefined)} /></div>;
+  if (type === 'mob') return <div style={{ maxWidth: 460 }}><AssetSelect label={label} hint={help} placeholder="Choose" opens="aetherMobs" choices={assetChoices(assets.mobs)} value={filledName(value) ? '' : value} disabled={disabled} onChange={(next) => onChange(next || undefined)} /></div>;
   if (type === 'route') return <div><FieldLabel label={label} hint={help} /><RouteField value={value as Route | undefined} disabled={disabled} onChange={onChange} /></div>;
   return <ValueField name={id} label={label} description={help} value={value} disabled={disabled} assets={assets} onChange={onChange} />;
 }

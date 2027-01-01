@@ -107,7 +107,7 @@ import { UsersModal } from './components/layout/UsersModal';
 import { ShortcutHelp, useShortcuts } from './components/layout/shortcuts';
 import { Toasts, useToasts } from './components/layout/Toasts';
 import { createNames } from './model/describe';
-import { folderOf, rememberFile, withNames, type IndexEntry } from './model/contentIndex';
+import { fileFinder, folderOf, rememberFile, withNames, type IndexEntry } from './model/contentIndex';
 import { copiedStep, copyStep, pasteStep } from './model/stepClipboard';
 import { useHistory } from './model/useHistory';
 import { WIKI, articleName } from './model/wiki';
@@ -202,6 +202,7 @@ export default function App() {
   const [reviewQueue, setReviewQueue] = useState<ReviewQueue | null>(null);
   const [gitStatus, setGitStatus] = useState<GitStatus | null>(null);
   const assets = useMemo(() => withNames(loadedAssets, index), [loadedAssets, index]);
+  const findFile = useMemo(() => fileFinder(index), [index]);
   const contentNavigation = useRef(0);
   const topNav = useRef<HTMLElement>(null);
   // On a phone the pages do not fit next to each other.
@@ -698,6 +699,7 @@ export default function App() {
   const openRecipe = doc.incident?.id ?? doc.patternRecipe;
   const draftAccess = {
     draft: view === 'content' && selectedPath ? { type: selectedType, path: selectedPath, yaml, recipe: openRecipe, patterns: changedBuffers.find(({ type }) => type === 'incidentPatterns')?.yaml } : null,
+    find: findFile,
     open: (type: string, path: string) => void openFile(type, path),
     jump: (path: string) => {
       void goToCheck({ title: '', message: '', path: openRecipe ? `recipes.${openRecipe}.event.${path}` : path });

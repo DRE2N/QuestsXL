@@ -2,8 +2,28 @@ import type { AssetCatalog, MobSetting, MobSettingGroup } from '../../api/types'
 import { asRecord } from '../../lib/values';
 
 /** The fields that only mobs with this class have. Aether knows them, see MobSettings there. */
-export function settingsOf(mob: Record<string, unknown>, assets: Pick<AssetCatalog, 'mobSettings'>): MobSettingGroup[] {
+export function settingsOf(mob: { class?: unknown }, assets: Pick<AssetCatalog, 'mobSettings'>): MobSettingGroup[] {
   return assets.mobSettings?.find(({ id }) => id === mob.class)?.groups ?? [];
+}
+
+/** The mobs that call this one, or have it as a part of them. */
+export function callersOf(mob: string, assets: Pick<AssetCatalog, 'mobs' | 'mobSettings'>): string[] {
+  return (assets.mobs ?? []).filter((other) => settingsOf(other, assets).some(({ mobs }) => mobs?.includes(mob))).map(({ id }) => id);
+}
+
+/** A copy with this value somewhere inside, without sections that are empty then. */
+export function withValue(section: Record<string, unknown>, path: string, value: unknown): Record<string, unknown> | undefined {
+  const [key, ...rest] = path.split('.');
+  const inner = rest.length > 0 ? withValue(asRecord(section[key]), rest.join('.'), value) : value;
+  const next = { ...section, [key]: inner };
+  if (inner === undefined) delete next[key];
+  return Object.keys(next).length > 0 ? next : undefined;
+}
+
+/** A value in the words of its field. */
+export function shownValue(field: MobSetting, value: unknown) {
+  if (field.type === 'switch') return value === true ? 'On' : 'Off';
+  return field.type === 'choice' ? field.choices.find((choice) => choice.value === String(value).toLowerCase())?.label ?? String(value) : String(value);
 }
 
 export function valueAt(mob: Record<string, unknown>, path: string) {

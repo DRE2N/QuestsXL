@@ -42,7 +42,7 @@ export function SoloTrialsWorkspace({ selectedPath, yaml, assets, disabled, onYa
           action={<RemoveButton label="Remove trial" disabled={disabled} onClick={() => update('trials', omit(trials, [id]))} />}>
           <Select label="Task" description={TASKS.find((entry) => entry.value === task)?.hint} allowDeselect={false} disabled={disabled} data={TASKS.map(({ value, label }) => ({ value, label }))} value={task || null}
             onChange={(next) => next && change({ task: next, companion: next === 'companion' ? trial.companion : undefined, chamber: chamberKind(next) === chamberKind(task) ? trial.chamber : undefined })} />
-          {task === 'companion' && <AssetSelect label="Who to protect" choices={assetChoices(assets.mobs)} value={trial.companion} disabled={disabled} onChange={(next) => change({ companion: next })} />}
+          {task === 'companion' && <AssetSelect label="Who to protect" opens="aetherMobs" choices={assetChoices(assets.mobs)} value={trial.companion} disabled={disabled} onChange={(next) => change({ companion: next })} />}
           <Select label="Twist" description={TWISTS.find((entry) => entry.value === trial.twist)?.hint} placeholder="None" clearable disabled={disabled} data={TWISTS.map(({ value, label }) => ({ value, label }))}
             value={trial.twist ? String(trial.twist).toLowerCase() : null} onChange={(next) => change({ twist: next ?? undefined })} />
         </Card>
@@ -51,7 +51,7 @@ export function SoloTrialsWorkspace({ selectedPath, yaml, assets, disabled, onYa
             choices={chambers.filter((chamber) => chamber.kind === chamberKind(task)).map(({ name }) => ({ value: name, label: humanize(name) }))} />
         </Card>
         <Card title="Enemies and look">
-          <AssetSelect label="Dungeon" hint="Its enemies, blocks and level are used." choices={dungeons} value={trial.dungeon} disabled={disabled} onChange={(dungeon) => change({ dungeon })} />
+          <AssetSelect label="Dungeon" opens="ariadneDungeons" hint="Its enemies, blocks and level are used." choices={dungeons} value={trial.dungeon} disabled={disabled} onChange={(dungeon) => change({ dungeon })} />
           <div className="fieldRow">
             <NumberInput label="Floor" min={1} max={10} allowDecimal={false} value={Number(trial.floor ?? 1)} disabled={disabled} onChange={(next) => next !== '' && change({ floor: Number(next) === 1 ? undefined : Number(next) })} />
             <NumberInput label="Strength of the enemies" suffix=" %" min={10} max={1000} step={10} value={Math.round(Number(trial.strength ?? 1) * 100)} disabled={disabled}

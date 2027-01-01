@@ -3,6 +3,7 @@ import { Button, Checkbox, NumberInput, Select } from '@mantine/core';
 import { asRecord, omit } from '../../lib/values';
 import { Card, EditorFrame, EmptyNote, RemoveButton, useYamlForm } from '../editor/EditorFrame';
 import { AssetSelect, assetChoices, withCurrent } from '../fields/AssetSelect';
+import { FileLink } from '../fields/OpenFile';
 import type { WorkspaceProps } from '../workspaces';
 import { mobSpawnProblems, placeChoices, placeLabel, type PlaceKind } from './mobSpawns';
 
@@ -47,7 +48,7 @@ function Places({ kind, places, assets, disabled, onChange }: { kind: PlaceKind;
       <Card title="Monsters" hint="The higher the weight, the more often a monster appears. Three to five live in a camp.">
         {entries.length === 0 && <EmptyNote>{region ? 'None of its own. The monsters of the biome live here.' : 'No monsters.'}</EmptyNote>}
         {entries.map(([id, weight]) => <div key={id} className="amountRow">
-          <span>{mobs.find((mob) => mob.value.toLowerCase() === id.toLowerCase())?.label ?? `${id} (not found)`} <small>{isMonster(id) ? `${total > 0 ? Math.round((Number(weight) || 0) / total * 100) : 0} %` : 'Not a monster, never appears'}</small></span>
+          <span><FileLink type="aetherMobs" id={id}>{mobs.find((mob) => mob.value.toLowerCase() === id.toLowerCase())?.label ?? `${id} (not found)`}</FileLink> <small>{isMonster(id) ? `${total > 0 ? Math.round((Number(weight) || 0) / total * 100) : 0} %` : 'Not a monster, never appears'}</small></span>
           <NumberInput aria-label={`Weight of ${id}`} min={1} allowDecimal={false} value={Number(weight) || 0} disabled={disabled} onChange={(next) => next !== '' && setMobs(entries.map(([other, value]) => [other, other === id ? Number(next) : value]))} />
           <RemoveButton label={`Remove ${id}`} disabled={disabled} onClick={() => setMobs(entries.filter(([other]) => other !== id))} />
         </div>)}

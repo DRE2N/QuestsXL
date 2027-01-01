@@ -5,7 +5,8 @@ import { humanize } from './labels';
 
 export type Connection = { type: string; id: string; label: string; entryId: string };
 
-const KINDS: Record<string, string> = { mob: 'aetherMobs', mobList: 'aetherMobs', item: 'hephaestusItems', itemList: 'hephaestusItems', dialogue: 'dialogues', quest: 'quests', event: 'events', shop: 'hephaestusShops' };
+/** The content that kinds of fields name. */
+export const KINDS: Record<string, string> = { mob: 'aetherMobs', mobList: 'aetherMobs', item: 'hephaestusItems', itemList: 'hephaestusItems', dialogue: 'dialogues', quest: 'quests', event: 'events', shop: 'hephaestusShops' };
 
 /** Other content the steps of a document refer to, each once. */
 export function outgoingConnections(doc: QxlDocument, catalog: Catalog, names: Names): Connection[] {

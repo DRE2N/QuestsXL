@@ -1,5 +1,6 @@
 package de.erethon.hermes;
 
+import org.bukkit.Bukkit;
 import org.bukkit.configuration.InvalidConfigurationException;
 import org.bukkit.configuration.file.YamlConfiguration;
 
@@ -118,10 +119,35 @@ final class ContentUses {
         List<Reference> references = new ArrayList<>();
         List<String> half = new ArrayList<>();
         document.getValues(false).forEach((key, value) -> collect(key, value, key, null, references, half));
+        if (type == HermesContentType.ARIADNE_DUNGEONS) {
+            creatures(document, "creatures", references);
+            var floors = document.getConfigurationSection("floorStyles");
+            if (floors != null) floors.getKeys(false).forEach(floor -> creatures(document, "floorStyles." + floor + ".creatures", references));
+        }
+        if (type == HermesContentType.AETHER_MOBS) called(document.getString("class")).forEach(mob -> add(HermesContentType.AETHER_MOBS, mob, "class", references));
         Set<String> defines = new LinkedHashSet<>();
         var section = SECTIONS.containsKey(type) ? document.getConfigurationSection(SECTIONS.get(type)) : type == HermesContentType.EVENTS ? document.getConfigurationSection("variants") : null;
         if (section != null) section.getKeys(false).forEach(key -> defines.add(type == HermesContentType.EVENTS ? id + "_" + key : key));
         return new File(type, path, id, ContentNames.read(yaml.lines().toList()), references, defines, half);
+    }
+
+    /** Dungeons only call them "id", below what they do in a fight. */
+    private static void creatures(YamlConfiguration dungeon, String at, List<Reference> references) {
+        var roles = dungeon.getConfigurationSection(at);
+        if (roles == null) return;
+        for (String role : roles.getKeys(false)) {
+            List<Map<?, ?>> creatures = roles.getMapList(role);
+            for (int index = 0; index < creatures.size(); index++) {
+                if (creatures.get(index).get("id") instanceof String id) add(HermesContentType.AETHER_MOBS, id, at + "." + role + "[" + index + "].id", references);
+            }
+        }
+    }
+
+    /** @return the mobs that a mob calls because of its class */
+    private static List<String> called(String mob) {
+        if (mob == null || Bukkit.getServer() == null || !Bukkit.getPluginManager().isPluginEnabled("Aether")) return List.of();
+        var settings = de.erethon.aether.combat.MobSettingsRegistry.all().get(mob);
+        return settings == null ? List.of() : settings.groups().stream().flatMap(group -> group.mobs().stream()).distinct().toList();
     }
 
     private static void collect(String key, Object value, String at, HermesContentType above, List<Reference> references, List<String> half) {

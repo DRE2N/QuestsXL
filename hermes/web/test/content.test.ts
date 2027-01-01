@@ -3,7 +3,7 @@ import { parse } from 'yaml';
 import { bendThrough, bonusValue, bonusesFromTable, readBonus, writeBonus } from '../src/lib/levelBonus';
 import { parseLocationValue, readCoordinate, writeCoordinate } from '../src/lib/locations';
 import { readTranslation, writeTranslation } from '../src/lib/translations';
-import { searchIndex, treeRows } from '../src/model/contentIndex';
+import { fileFinder, searchIndex, treeRows } from '../src/model/contentIndex';
 import { freeId, idFromName, replaceOwnId, setName } from '../src/model/copyContent';
 import { TEMPLATES } from '../src/model/templates';
 
@@ -77,4 +77,10 @@ describe('files', () => {
       expect(text).not.toMatch(/undefined|NaN|\[object|&a1/);
     }
   });
+});
+
+test('files are found by the ID that other content uses', () => {
+  const find = fileFinder([{ type: 'hephaestusItems', path: 'ores/iron_ingot.yml', id: 'iron_ingot' }, { type: 'aetherMobs', path: 'den/Den_Mother.yml', id: 'Den_Mother' }]);
+  expect([find('hephaestusItems', 'erethon:iron_ingot'), find('aetherMobs', 'den_mother')]).toEqual(['ores/iron_ingot.yml', 'den/Den_Mother.yml']);
+  expect([find('aetherMobs', 'iron_ingot'), find('hephaestusItems', 'minecraft:iron_ingot')]).toEqual([undefined, undefined]);
 });

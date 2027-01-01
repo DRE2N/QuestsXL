@@ -9,9 +9,9 @@ export type Draft = {
   /** The patterns file, if it was changed in this browser. */
   patterns?: string;
 };
-type DraftAccess = { draft: Draft | null; /** Opens another file. */ open: (type: string, path: string) => void; /** Goes to a component of the draft. */ jump: (path: string) => void };
+type DraftAccess = { draft: Draft | null; /** Where the content with this ID is, if it has a file. */ find: (type: string, id: string) => string | undefined; /** Opens another file. */ open: (type: string, path: string) => void; /** Goes to a component of the draft. */ jump: (path: string) => void };
 
-const Context = createContext<DraftAccess>({ draft: null, open: () => undefined, jump: () => undefined });
+const Context = createContext<DraftAccess>({ draft: null, find: () => undefined, open: () => undefined, jump: () => undefined });
 
 export const DraftProvider = Context.Provider;
 export const useDraft = () => useContext(Context);

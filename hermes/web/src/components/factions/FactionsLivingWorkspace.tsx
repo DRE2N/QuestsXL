@@ -46,7 +46,7 @@ export function FactionsLivingWorkspace({ selectedPath, yaml, assets, disabled, 
       </> },
       { id: 'leaders', label: 'Leaders', problems: problems.leaders, render: () => <Card title="Leaders" hint="Named enemies that gather in threatened regions. Their names are in Enemies.">
         <Numbers {...props} section="leaders" />
-        <AssetSelect label="Final event" hint="Starts when a leader who stays occupies a region. Empty for none." choices={assetChoices(assets.events)} value={data.leaders?.finaleEvent} disabled={disabled} onChange={(next) => update('leaders.finaleEvent', next)} />
+        <AssetSelect label="Final event" opens="events" hint="Starts when a leader who stays occupies a region. Empty for none." choices={assetChoices(assets.events)} value={data.leaders?.finaleEvent} disabled={disabled} onChange={(next) => update('leaders.finaleEvent', next)} />
       </Card> },
       { id: 'enemies', label: 'Enemies', problems: problems.enemies, render: () => <Enemies {...props} mobs={mobs} /> }
     ]} />

@@ -1,3 +1,7 @@
+import type { AssetCatalog } from '../../api/types';
+import { humanize } from '../../model/labels';
+import { settingProblems, settingsOf } from '../aether/mobSettings';
+
 /** The words the editor uses for what a dungeon file contains. */
 export const ROLES: Array<{ id: string; label: string; hint: string }> = [
   { id: 'swarm', label: 'Swarm', hint: 'Weak on their own. Most enemies are of this kind.' },
@@ -117,7 +121,7 @@ export type Problems = Record<'about' | 'enemies' | 'fights' | 'look' | 'chamber
 const between = (value: unknown, min: number, max: number) => Number.isInteger(value) && Number(value) >= min && Number(value) <= max;
 
 /** The mistakes that can be found without the server. The server checks everything again. */
-export function dungeonProblems(data: Record<string, any>): Problems {
+export function dungeonProblems(data: Record<string, any>, assets?: Pick<AssetCatalog, 'mobs' | 'mobSettings'>): Problems {
   const problems: Problems = { about: [], enemies: [], fights: [], look: [], chambers: [], difficulty: [], finds: [], rewards: [] };
   if (!String(data.name?.en ?? '').trim()) problems.about.push('The dungeon needs an English name.');
   if (!between(data.level, 1, 100) || !between(data.itemLevel, 1, 100)) problems.about.push('Both levels must be from 1 to 100.');
@@ -138,6 +142,8 @@ export function dungeonProblems(data: Record<string, any>): Problems {
         if (creature?.fullGroup != null && !(creature.fullGroup >= 0.1 && creature.fullGroup <= 1)) problems.enemies.push(`${floor}${label}: the health for a full group must be from 10 to 100 %.`);
         if (creature?.chamber != null && !raid?.includes(creature.chamber)) problems.enemies.push(`${floor}${label}: ${creature.chamber} is not a chamber of the raid.`);
         if (creature && attacksOf(creature).some((attack) => !attack.pattern && !attack.spell)) problems.enemies.push(`${floor}${label}: choose what the special attack is.`);
+        const mob = creature?.settings && assets?.mobs.find((other) => other.id === creature.id);
+        if (mob) problems.enemies.push(...Object.values(settingProblems(creature.settings, settingsOf(mob, assets!))).map((problem) => `${floor}${label}, ${humanize(mob.id)}: ${problem}`));
       }
     }
   }

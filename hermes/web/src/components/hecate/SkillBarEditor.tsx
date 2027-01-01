@@ -40,17 +40,17 @@ export function SkillBarEditor({ data, assets, disabled, onChange }: { data: Rec
         {rows.map((spell, index) => (
           <div key={index}>
             <span>Slot {index + 1}</span>
-            <AssetSelect hideLabel label={`Skill in slot ${index + 1}`} placeholder={index < SLOTS ? 'Choose a skill' : 'Add another skill'} choices={choices} value={spell} disabled={disabled} onChange={(next) => setSlot(index, next)} />
+            <AssetSelect hideLabel opens="spellbookSpells" label={`Skill in slot ${index + 1}`} placeholder={index < SLOTS ? 'Choose a skill' : 'Add another skill'} choices={choices} value={spell} disabled={disabled} onChange={(next) => setSlot(index, next)} />
             <span style={{ display: 'flex' }}>
               <ActionIcon variant="subtle" aria-label={`Move slot ${index + 1} up`} disabled={disabled || !spell || index === 0} onClick={() => move(index, -1)}><IconArrowUp size={16} /></ActionIcon>
               <ActionIcon variant="subtle" aria-label={`Move slot ${index + 1} down`} disabled={disabled || !spell || !rows[index + 1]} onClick={() => move(index, 1)}><IconArrowDown size={16} /></ActionIcon>
             </span>
           </div>
         ))}
-        <div><span>Ultimate</span><AssetSelect hideLabel label="Ultimate" placeholder="Choose a skill" choices={choices} value={ultimate} disabled={disabled}
+        <div><span>Ultimate</span><AssetSelect hideLabel opens="spellbookSpells" label="Ultimate" placeholder="Choose a skill" choices={choices} value={ultimate} disabled={disabled}
           onChange={(next) => save(slots.filter((spell) => spell !== next), next, spellsWith(ultimate, next))} /></div>
         {KEYS.filter(({ id }) => id === 'RIGHT_CLICK' || actions[id]).map(({ id, label }) => (
-          <div key={id}><span>{label}</span><AssetSelect hideLabel label={label} placeholder="Nothing" choices={choices} value={asRecord(actions[id]).spell} disabled={disabled}
+          <div key={id}><span>{label}</span><AssetSelect hideLabel opens="spellbookSpells" label={label} placeholder="Nothing" choices={choices} value={asRecord(actions[id]).spell} disabled={disabled}
             onChange={(next) => {
               const { [id]: old, ...rest } = actions;
               const keys = next ? { ...actions, [id]: { ...asRecord(old), spell: next } } : rest;
