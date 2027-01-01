@@ -2667,6 +2667,8 @@ public class HermesContentService {
         problems.addAll(de.erethon.hecate.progression.LevelBonus.validate(yaml));
         double health = yaml.contains("healthMultiplier") ? yaml.getDouble("healthMultiplier", Double.NaN) : 1;
         if (!Double.isFinite(health) || health <= 0) problems.add("healthMultiplier must be greater than 0.");
+        double playerDamage = yaml.contains("playerDamageMultiplier") ? yaml.getDouble("playerDamageMultiplier", Double.NaN) : 1;
+        if (!Double.isFinite(playerDamage) || playerDamage <= 0) problems.add("playerDamageMultiplier must be greater than 0.");
         var levels = yaml.getConfigurationSection("spellUnlockLevels");
         var slots = yaml.getStringList("defaultSpellSlots");
         String ultimate = yaml.getString("ultimate", "");
