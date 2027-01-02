@@ -3,6 +3,7 @@ import { Badge, Box, Button, Code, Divider, Group, NumberInput, Paper, ScrollAre
 import { IconCopy, IconMapPin, IconPlus, IconRefresh, IconTrash } from '@tabler/icons-react';
 import { api } from '../../api/client';
 import type { AssetOption, NamedLocation } from '../../api/types';
+import { BlockHint } from '../fields/BlockHint';
 import { PlaceButtons } from '../ingame/PlaceButtons';
 
 const emptyLocation = (world: string): NamedLocation => ({
@@ -209,6 +210,7 @@ export function NamedLocationsWorkspace({ canEdit, worlds }: { canEdit: boolean;
                 <NumberInput label="Y" decimalScale={3} value={draft.y || 0} disabled={!canEdit} onChange={(value) => update('y', Number(value || 0))} />
                 <NumberInput label="Z" decimalScale={3} value={draft.z || 0} disabled={!canEdit} onChange={(value) => update('z', Number(value || 0))} />
               </SimpleGrid>
+              {(draft.set || selectedId === '') && <BlockHint point={{ world: draft.world || defaultWorld, x: draft.x || 0, y: draft.y || 0, z: draft.z || 0 }} />}
               <SimpleGrid cols={2}>
                 <NumberInput label="Yaw" decimalScale={2} value={draft.yaw || 0} disabled={!canEdit} onChange={(value) => update('yaw', Number(value || 0))} />
                 <NumberInput label="Pitch" decimalScale={2} value={draft.pitch || 0} disabled={!canEdit} onChange={(value) => update('pitch', Number(value || 0))} />

@@ -4,13 +4,14 @@ import { readCoordinate, parseLocationValue, writeCoordinate } from '../../lib/l
 import { useInGame } from '../ingame/InGame';
 import { PlaceButtons } from '../ingame/PlaceButtons';
 import { humanize } from '../../model/labels';
+import { BlockHint } from './BlockHint';
 import { FieldLabel } from './FieldLabel';
 import { useIncidentFields } from './IncidentFields';
 import { PickerField } from './ValueField';
 
 const AXES = ['x', 'y', 'z'] as const;
 
-export function LocationField({ label, block, turned, value, description, error, disabled, assets, onChange }: { label: string; block?: boolean; /** The direction matters as well. */ turned?: boolean; value: unknown; description?: string; error?: string; disabled: boolean; assets: AssetCatalog; onChange: (value: unknown) => void }) {
+export function LocationField({ label, block, used, turned, value, description, error, disabled, assets, onChange }: { label: string; block?: boolean; /** Players use that block. */ used?: boolean; /** The direction matters as well. */ turned?: boolean; value: unknown; description?: string; error?: string; disabled: boolean; assets: AssetCatalog; onChange: (value: unknown) => void }) {
   const game = useInGame();
   const current = parseLocationValue(value);
   const incident = useIncidentFields();
@@ -59,6 +60,7 @@ export function LocationField({ label, block, turned, value, description, error,
         {axes.map(({ axis, ...part }) => <NumberInput key={axis} aria-label={axis.toUpperCase()} leftSection={<small>{axis.toUpperCase()}</small>} prefix={part.relative && part.value >= 0 ? '+' : undefined} hideControls value={part.value} disabled={disabled}
           onChange={(next) => update({ [axis]: writeCoordinate({ relative: part.relative, value: Number(next || 0) }) })} />)}
       </div>}
+      {block && !picked && !spread && <BlockHint point={game.resolve(value)} used={used} onMove={disabled || !inline || relative > 0 ? undefined : update} />}
       {error && <p className="fieldError">{error}</p>}
       <details>
         <summary>{[spread && `spread ${current.randomxz ?? 0}`, inline && relative > 0 && 'relative to the start', inline && world !== 'Erethon' && `world ${world}`, named && axes.some((axis) => axis.value) && 'moved'].filter(Boolean).join(', ').replace(/^./, (first) => first.toUpperCase()) || 'More'}</summary>

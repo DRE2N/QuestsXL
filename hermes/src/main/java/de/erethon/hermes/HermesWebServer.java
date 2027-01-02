@@ -629,6 +629,12 @@ public class HermesWebServer {
                         if (y == null) sendJson(exchange, 404, Map.of("error", "There is no ground here."));
                         else sendJson(exchange, 200, Map.of("y", y));
                     })));
+            case "block" -> requireUser(exchange, HermesWebRole.VIEWER, user -> plugin.getWorldMap()
+                    .block(world, wholeNumber(query, "x"), wholeNumber(query, "y"), wholeNumber(query, "z"))
+                    .whenComplete((block, exception) -> answer(exchange, () -> {
+                        if (block == null) sendJson(exchange, 404, Map.of("error", "This part of the world does not exist."));
+                        else sendJson(exchange, 200, block);
+                    })));
             case "dots" -> requireUser(exchange, HermesWebRole.EDITOR, user -> sendJson(exchange, 200, plugin.getInGameLink().dots(user, world,
                     wholeNumber(query, "x"), wholeNumber(query, "z"), Math.clamp(wholeNumber(query, "radius"), 1, 1024), query.getOrDefault("event", ""))));
             default -> sendJson(exchange, 404, Map.of("error", "Not found"));

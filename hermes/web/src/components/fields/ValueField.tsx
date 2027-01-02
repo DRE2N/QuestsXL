@@ -19,7 +19,7 @@ import './fields.css';
 
 const UNSET_PLACEHOLDER = 'Not set';
 
-type ValueFieldProps = { /** Decides the kind of field if the label is a readable one. */ name?: string; /** A location of a block, not of a spot to stand on. */ block?: boolean; label: string; value: unknown; description?: string; /** Shown beside a number. The value stays as it is. */ unit?: string; error?: string; kind?: EditorKind; param?: ComponentParam; disabled: boolean; onChange: (value: unknown) => void; assets?: AssetCatalog; variables?: VariableOption[] };
+type ValueFieldProps = { /** Decides the kind of field if the label is a readable one. */ name?: string; /** A location of a block, not of a spot to stand on. */ block?: boolean; /** Players use that block. */ used?: boolean; label: string; value: unknown; description?: string; /** Shown beside a number. The value stays as it is. */ unit?: string; error?: string; kind?: EditorKind; param?: ComponentParam; disabled: boolean; onChange: (value: unknown) => void; assets?: AssetCatalog; variables?: VariableOption[] };
 
 /** A field for any kind of value. Technical names such as `displayName` are shown as words. */
 export function ValueField({ label, name, ...props }: ValueFieldProps) {
@@ -27,7 +27,7 @@ export function ValueField({ label, name, ...props }: ValueFieldProps) {
 }
 
 function TypedField(props: ValueFieldProps) {
-  const { name, block, label, value, description, unit, error, kind, param, disabled, onChange, assets = emptyAssets(), variables = [] } = props;
+  const { name, block, used, label, value, description, unit, error, kind, param, disabled, onChange, assets = emptyAssets(), variables = [] } = props;
   const incident = useIncidentFields();
   const lower = (param?.name ?? name ?? label).toLowerCase();
   const currentValue = value ?? defaultDisplayValue(param);
@@ -36,7 +36,7 @@ function TypedField(props: ValueFieldProps) {
   if (filled.length > 0) return <FilledField label={label} description={description} error={error} choices={filled} value={currentValue} disabled={disabled} onChange={onChange}>
     <IncidentFieldsProvider value={null}><TypedField {...props} /></IncidentFieldsProvider>
   </FilledField>;
-  if (inferred === 'location') return <LocationField label={label} block={block} turned={lower === 'target'} value={currentValue} description={description} error={error} disabled={disabled} assets={assets} onChange={onChange} />;
+  if (inferred === 'location') return <LocationField label={label} block={block} used={used} turned={lower === 'target'} value={currentValue} description={description} error={error} disabled={disabled} assets={assets} onChange={onChange} />;
   const plainField = (kind: string) => kind === 'boolean'
     ? <Checkbox label={label} description={description} error={error} checked={Boolean(currentValue)} disabled={disabled} onChange={(event) => onChange(event.currentTarget.checked)} />
     : <NumberInput label={label} description={description} error={error} value={currentValue == null || currentValue === '' ? '' : Number(currentValue)} placeholder={UNSET_PLACEHOLDER} min={param?.min} suffix={unit ? ` ${unit}` : undefined} disabled={disabled} onChange={(next) => onChange(next === '' ? undefined : Number(next))} />;

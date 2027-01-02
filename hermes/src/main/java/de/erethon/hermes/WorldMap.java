@@ -104,6 +104,34 @@ final class WorldMap {
         });
     }
 
+    /** @param beside the block that was probably meant if there is none here, as a position like -490.6 is block -491 */
+    record BlockAt(String block, Beside beside) {}
+    record Beside(String block, int x, int z) {}
+
+    /** @return null if the world has no chunk there */
+    CompletableFuture<BlockAt> block(String worldName, int x, int y, int z) {
+        World world = world(worldName);
+        if (y < world.getMinHeight() || y >= world.getMaxHeight()) return CompletableFuture.completedFuture(new BlockAt("air", null));
+        return material(world, x, y, z).thenCompose(here -> {
+            if (here == null) return CompletableFuture.completedFuture(null);
+            if (!here.isAir()) return CompletableFuture.completedFuture(new BlockAt(here.getKey().getKey(), null));
+            List<int[]> candidates = new ArrayList<>();
+            if (z < 0) candidates.add(new int[]{x, z - 1});
+            if (x < 0) candidates.add(new int[]{x - 1, z});
+            if (x < 0 && z < 0) candidates.add(new int[]{x - 1, z - 1});
+            CompletableFuture<Beside> beside = CompletableFuture.completedFuture(null);
+            for (int[] at : candidates) {
+                beside = beside.thenCompose(found -> found != null ? CompletableFuture.completedFuture(found) : material(world, at[0], y, at[1])
+                        .thenApply(block -> block == null || block.isAir() ? null : new Beside(block.getKey().getKey(), at[0], at[1])));
+            }
+            return beside.thenApply(found -> new BlockAt("air", found));
+        });
+    }
+
+    private CompletableFuture<Material> material(World world, int x, int y, int z) {
+        return snapshot(world, x >> 4, z >> 4).thenApply(chunk -> chunk == null ? null : chunk.getBlockType(x & 15, y, z & 15));
+    }
+
     /** Heights of a square, so that every chunk is only read once. Water has none. */
     java.util.function.BiFunction<Integer, Integer, Integer> grounds(String worldName, int x, int z, int radius) {
         World world = world(worldName);
