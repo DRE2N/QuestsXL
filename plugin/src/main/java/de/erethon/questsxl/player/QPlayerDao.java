@@ -94,7 +94,7 @@ public interface QPlayerDao {
     void clearPeriodicQuestProgress(UUID characterId, String questType);
 
     @SqlUpdate("UPDATE q_character_periodic_progress SET bonus_claimed = ? WHERE character_id = ? AND quest_type = ?")
-    void setPeriodicBonusClaimed(UUID characterId, String questType, boolean claimed);
+    void setPeriodicBonusClaimed(boolean claimed, UUID characterId, String questType);
 
     @SqlQuery("SELECT bonus_claimed FROM q_character_periodic_progress WHERE character_id = ? AND quest_type = ? LIMIT 1")
     Optional<Boolean> getPeriodicBonusClaimed(UUID characterId, String questType);

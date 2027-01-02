@@ -482,12 +482,12 @@ public class PeriodicQuestManager {
             if (daily) earned.add(PendingReward.Kind.DAILY);
             if (weekly) earned.add(PendingReward.Kind.WEEKLY);
             if (daily && !progress.dailyBonusClaimed() && progress.daily().containsAll(dailyIds)) {
-                dao.setPeriodicBonusClaimed(characterId, "DAILY", true);
+                dao.setPeriodicBonusClaimed(true, characterId, "DAILY");
                 progress = progress.withDaily(progress.daily(), true);
                 earned.add(PendingReward.Kind.DAILY_BONUS);
             }
             if (weekly && !progress.weeklyBonusClaimed() && progress.weekly().containsAll(weeklyIds)) {
-                dao.setPeriodicBonusClaimed(characterId, "WEEKLY", true);
+                dao.setPeriodicBonusClaimed(true, characterId, "WEEKLY");
                 progress = progress.withWeekly(progress.weekly(), true);
                 earned.add(PendingReward.Kind.WEEKLY_BONUS);
             }
