@@ -31,6 +31,10 @@ const IMAGE_TYPES: Record<string, (bytes: Uint8Array) => boolean> = {
   'image/webp': (bytes) => bytes[0] === 0x52 && bytes[8] === 0x57
 };
 const MAX_IMAGE = 8 * 1024 * 1024;
+const MAX_FILE = 2 * 1024 ** 3;
+/** Files arrive in pieces, so that no proxy or slow connection ends a large upload. The editor uses the same size. */
+const MAX_PART = 4 * 1024 * 1024;
+const FILE_ID = /^[0-9a-f]{32}$/;
 const MAX_BODY = 1024 * 1024;
 
 export function createDocs({ db, authenticate, loadCatalog }: Options) {
@@ -111,6 +115,50 @@ export function createDocs({ db, authenticate, loadCatalog }: Options) {
     return new Response(row.data, { headers: { 'Content-Type': row.type, 'Cache-Control': 'private, max-age=31536000, immutable', 'X-Content-Type-Options': 'nosniff' } });
   }
 
+  async function startFile(body: Record<string, unknown>, user: DocsUser) {
+    const name = String(body.name ?? '').replace(/[\p{Cc}/\\]/gu, '').trim().slice(0, 200);
+    const size = Number(body.size);
+    if (!name) return fail('The file needs a name.');
+    if (!Number.isSafeInteger(size) || size <= 0) return fail('The file is empty.');
+    if (size > MAX_FILE) return fail('The file is larger than 2 GB.', 413);
+    await db`DELETE FROM hermes_docs.files WHERE NOT complete AND uploaded_at < now() - interval '1 day'`;
+    const id = Buffer.from(crypto.getRandomValues(new Uint8Array(16))).toString('hex');
+    await db`INSERT INTO hermes_docs.files (id, name, size, uploaded_by) VALUES (${id}, ${name}, ${size}, ${user.playerName})`;
+    return answer({ id });
+  }
+
+  async function uploadPart(request: Request, id: string, part: number) {
+    if (!FILE_ID.test(id) || !Number.isInteger(part) || part < 0 || part >= MAX_FILE / MAX_PART) return fail('Not found', 404);
+    if (Number(request.headers.get('content-length') ?? 0) > MAX_PART) return fail('This piece of the file is too large.', 413);
+    const data = Buffer.from(await request.arrayBuffer());
+    if (data.length > MAX_PART) return fail('This piece of the file is too large.', 413);
+    const saved = await db`INSERT INTO hermes_docs.file_parts (file_id, part, data) SELECT id, ${part}, ${data} FROM hermes_docs.files WHERE id = ${id} AND NOT complete
+      ON CONFLICT (file_id, part) DO UPDATE SET data = excluded.data RETURNING part`;
+    return saved.length ? answer({ success: true }) : fail('This upload does not exist anymore.', 404);
+  }
+
+  async function finishFile(id: string) {
+    const saved = await db`UPDATE hermes_docs.files SET complete = true WHERE id = ${id}
+      AND size = (SELECT coalesce(sum(length(data)), 0) FROM hermes_docs.file_parts WHERE file_id = ${id}) RETURNING id`;
+    return saved.length ? answer({ url: `/api/docs/files/${id}` }) : fail('The file did not arrive completely.');
+  }
+
+  async function file(id: string) {
+    const [row] = await db`SELECT name FROM hermes_docs.files WHERE id = ${id} AND complete`;
+    if (!row) return fail('This file does not exist.', 404);
+    let part = 0;
+    const data = new ReadableStream<Uint8Array>({
+      async pull(controller) {
+        const [next] = await db`SELECT data FROM hermes_docs.file_parts WHERE file_id = ${id} AND part = ${part++}`;
+        if (next) controller.enqueue(next.data);
+        else controller.close();
+      }
+    }, { highWaterMark: 1 });
+    // Always a download, so that an uploaded page cannot run as part of Hermes.
+    const name = encodeURIComponent(row.name).replace(/['()*]/g, (letter) => `%${letter.charCodeAt(0).toString(16)}`);
+    return new Response(data, { headers: { 'Content-Type': 'application/octet-stream', 'Content-Disposition': `attachment; filename*=UTF-8''${name}`, 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' } });
+  }
+
   async function reference(request: Request) {
     const fresh = await loadCatalog(request).catch(() => null);
     if (fresh && Array.isArray(fresh.actions)) {
@@ -142,6 +190,7 @@ export function createDocs({ db, authenticate, loadCatalog }: Options) {
       if (area === 'search') return answer(search((await pages()).filter((entry) => !entry.deleted), url.searchParams.get('q') ?? ''));
       if (area === 'reference') return await reference(request);
       if (area === 'images') return await image(name);
+      if (area === 'files' && !detail) return await file(name);
       if (area === 'page' && !detail) {
         const found = await page(name);
         return found ? answer(pageDto(found)) : fail('This page does not exist.', 404);
@@ -161,6 +210,10 @@ export function createDocs({ db, authenticate, loadCatalog }: Options) {
     }
     if (!hasRole(user.role, 'EDITOR')) return fail('Only editors can change the documentation.', 403);
     if (area === 'images' && method === 'POST') return await uploadImage(request, user);
+    if (area === 'files') {
+      if (method === 'POST') return name ? await finishFile(name) : await startFile(await request.json(), user);
+      if (method === 'PUT' && detail) return await uploadPart(request, name, Number(detail));
+    }
     if (area === 'order' && method === 'PUT') return await order(await request.json());
     if (area === 'page' && !detail) {
       if (!SLUG.test(name)) return fail('This address cannot be used for a page.');
@@ -219,6 +272,10 @@ export async function createTables(db: Sql) {
       CREATE TABLE IF NOT EXISTS hermes_docs.versions (
         slug text NOT NULL, version int NOT NULL, title text NOT NULL, body text NOT NULL, author text NOT NULL, saved_at timestamptz NOT NULL DEFAULT now(), PRIMARY KEY (slug, version));
       CREATE TABLE IF NOT EXISTS hermes_docs.images (id text PRIMARY KEY, type text NOT NULL, data bytea NOT NULL, uploaded_by text NOT NULL, uploaded_at timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE IF NOT EXISTS hermes_docs.files (
+        id text PRIMARY KEY, name text NOT NULL, size bigint NOT NULL, complete boolean NOT NULL DEFAULT false, uploaded_by text NOT NULL, uploaded_at timestamptz NOT NULL DEFAULT now());
+      CREATE TABLE IF NOT EXISTS hermes_docs.file_parts (
+        file_id text NOT NULL REFERENCES hermes_docs.files ON DELETE CASCADE, part int NOT NULL, data bytea NOT NULL, PRIMARY KEY (file_id, part));
       CREATE TABLE IF NOT EXISTS hermes_docs.catalog (id int PRIMARY KEY, data jsonb NOT NULL, updated_at timestamptz NOT NULL DEFAULT now());
       CREATE TABLE IF NOT EXISTS hermes_docs.read_keys (player_id text PRIMARY KEY, hash text NOT NULL, created_at timestamptz NOT NULL DEFAULT now());
     `);

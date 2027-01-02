@@ -1,17 +1,19 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Button, Menu, MultiSelect, Popover, Select, TextInput, Textarea } from '@mantine/core';
-import { IconBlockquote, IconBold, IconBraces, IconCode, IconInfoSquareRounded, IconItalic, IconLink, IconList, IconListNumbers, IconPhoto, IconSourceCode, IconTable } from '@tabler/icons-react';
+import { IconBlockquote, IconBold, IconBraces, IconCode, IconInfoSquareRounded, IconItalic, IconLink, IconList, IconListNumbers, IconPaperclip, IconPhoto, IconSourceCode, IconTable } from '@tabler/icons-react';
 import Placeholder from '@tiptap/extension-placeholder';
 import { EditorContent, useEditor, useEditorState, type Editor, type UseEditorOptions } from '@tiptap/react';
+import type { Transaction } from '@tiptap/pm/state';
 import { apiRaw } from '../../api/client';
 import { displayNameOf, searchIndex } from '../../model/contentIndex';
-import { REFERENCES, contentLink, LINKED_VIEWS, viewLink, type LinkedView, docsTree, pageLink, type DocsDraft } from '../../model/docs';
+import { REFERENCES, contentLink, fileSize, uploadFile, LINKED_VIEWS, viewLink, type LinkedView, docsTree, pageLink, type DocsDraft } from '../../model/docs';
 import { useDocs } from './DocsContext';
 import { NOTE_KINDS, docsExtensions } from './extensions';
 import './docs.css';
 
 /** Empty lines at the end are not part of the page. */
 const markdownOf = (editor: Editor) => editor.getMarkdown().replace(/(?:\s|&nbsp;)+$/, '');
+const IMAGES = ['image/png', 'image/jpeg', 'image/gif', 'image/webp'];
 const WEBSITE = /^(https?:\/\/|mailto:)\S+$/;
 
 /** Writes one page. Without `placed` it is a remark that has no title or place of its own. */
@@ -22,36 +24,70 @@ export function DocsEditor({ slug, draft, placed = true, saving, onChange, onSav
   const [source, setSource] = useState(false);
   const current = useRef({ draft, onChange });
   current.current = { draft, onChange };
+  const imageInput = useRef<HTMLInputElement>(null);
   const fileInput = useRef<HTMLInputElement>(null);
+  const [uploading, setUploading] = useState<{ name: string; share: number } | null>(null);
+  const leaving = useRef<AbortController>(null);
+  useEffect(() => {
+    const controller = leaving.current = new AbortController();
+    return () => controller.abort();
+  }, []);
   const [linking, setLinking] = useState(false);
+  const busy = useRef(false);
 
-  const upload = async (files: Iterable<File>, target: Editor) => {
+  const upload = async (files: File[], target: Editor) => {
+    if (files.length === 0) return;
+    if (busy.current) return notify('Wait until the other upload is done.', 'error');
+    busy.current = true;
+    const { signal } = leaving.current!;
     for (const file of files) {
+      // Large files take a while, and the text can change in the meantime.
+      let place = target.state.selection.getBookmark();
+      const follow = ({ transaction }: { transaction: Transaction }) => { place = place.map(transaction.mapping); };
+      const isImage = IMAGES.includes(file.type);
       try {
+        setUploading({ name: file.name, share: 0 });
+        if (!isImage) {
+          target.on('transaction', follow);
+          const url = await uploadFile(file, signal, (share) => setUploading({ name: file.name, share }));
+          target.off('transaction', follow);
+          const at = place.resolve(target.state.doc).to;
+          target.chain().insertContentAt(at, [{ type: 'text', text: file.name, marks: [{ type: 'link', attrs: { href: url, title: fileSize(file.size) } }] }, { type: 'text', text: ' ' }]).run();
+          continue;
+        }
         const { url } = await (await apiRaw('/api/docs/images', { method: 'POST', headers: { 'Content-Type': file.type }, body: file })).json();
         target.chain().focus().setImage({ src: url, alt: file.name.replace(/\.\w+$/, '') }).run();
       } catch (error) {
-        notify(`The image could not be added: ${error instanceof Error ? error.message : String(error)}`, 'error');
+        target.off('transaction', follow);
+        if (signal.aborted) return;
+        notify(`${file.name} could not be added: ${error instanceof Error ? error.message : String(error)}`, 'error');
       }
     }
+    busy.current = false;
+    setUploading(null);
   };
+  const save = () => { if (!busy.current) onSave(); };
   const editorRef = useRef<Editor | null>(null);
-  const takeImages = (data: DataTransfer | null) => {
-    const images = [...data?.files ?? []].filter((file) => file.type.startsWith('image/'));
-    if (images.length === 0 || !editorRef.current) return false;
-    void upload(images, editorRef.current);
+  const takeFiles = (data: DataTransfer | null) => {
+    const files = [...data?.files ?? []];
+    if (files.length === 0 || !editorRef.current) return false;
+    void upload(files, editorRef.current);
     return true;
   };
   // They must stay the same, or the editor is set up again with every letter.
   const [options] = useState<UseEditorOptions>(() => ({
-    extensions: [...docsExtensions(), Placeholder.configure({ placeholder: placed ? 'Write here. Images can be pasted.' : 'What should others know about it?' })],
+    extensions: [...docsExtensions(), Placeholder.configure({ placeholder: placed ? 'Write here. Images and files can be dropped here.' : 'What should others know about it?' })],
     content: draft.body,
     contentType: 'markdown',
     autofocus: draft.title || !placed ? 'start' : false,
     editorProps: {
       attributes: { class: 'docsText', 'aria-label': 'Text of the page' },
-      handlePaste: (_, event) => takeImages(event.clipboardData),
-      handleDrop: (_, event) => takeImages(event.dataTransfer)
+      handlePaste: (_, event) => takeFiles(event.clipboardData),
+      handleDrop: (view, event) => {
+        const at = event.dataTransfer?.files.length ? view.posAtCoords({ left: event.clientX, top: event.clientY }) : null;
+        if (at) editorRef.current?.commands.setTextSelection(at.pos);
+        return takeFiles(event.dataTransfer);
+      }
     },
     onUpdate: ({ editor: changed }) => current.current.onChange({ ...current.current.draft, body: markdownOf(changed) })
   }));
@@ -70,7 +106,7 @@ export function DocsEditor({ slug, draft, placed = true, saving, onChange, onSav
       // Otherwise the editor beside it would save its draft.
       event.preventDefault();
       event.stopPropagation();
-      onSave();
+      save();
     }}>
       {placed && <>
         <TextInput className="docsTitle" aria-label="Title" placeholder="Title" value={draft.title} autoFocus={!draft.title} onChange={(event) => onChange({ ...draft, title: event.currentTarget.value })} />
@@ -81,16 +117,18 @@ export function DocsEditor({ slug, draft, placed = true, saving, onChange, onSav
         </div>
       </>}
       <div className="docsTools" role="toolbar" aria-label="Formatting">
-        {editor && !source && <Tools editor={editor} linking={linking} onLinking={setLinking} onImage={() => fileInput.current?.click()} />}
-        <button type="button" className="docsSource" aria-pressed={source} title="Edit the Markdown" onClick={() => setSource(!source)}><IconSourceCode size={16} />Markdown</button>
-        <input ref={fileInput} hidden type="file" multiple accept="image/png,image/jpeg,image/gif,image/webp" onChange={(event) => { void upload([...event.currentTarget.files ?? []], editor!); event.currentTarget.value = ''; }} />
+        {editor && !source && <Tools editor={editor} linking={linking} onLinking={setLinking} onImage={() => imageInput.current?.click()} onFile={() => fileInput.current?.click()} />}
+        <button type="button" className="docsSource" aria-pressed={source} disabled={Boolean(uploading)} title="Edit the Markdown" onClick={() => setSource(!source)}><IconSourceCode size={16} />Markdown</button>
+        <input ref={imageInput} hidden type="file" multiple accept={IMAGES.join()} onChange={(event) => { void upload([...event.currentTarget.files ?? []], editor!); event.currentTarget.value = ''; }} />
+        <input ref={fileInput} hidden type="file" multiple onChange={(event) => { void upload([...event.currentTarget.files ?? []], editor!); event.currentTarget.value = ''; }} />
       </div>
       {source
         ? <Textarea aria-label="Markdown" autosize minRows={placed ? 20 : 5} value={draft.body} onChange={(event) => onChange({ ...draft, body: event.currentTarget.value })} styles={{ input: { fontFamily: 'var(--mantine-font-family-monospace)', fontSize: 13 } }} />
         : <EditorContent editor={editor} className="docsWriting" />}
       <div className="docsActions">
-        <Button loading={saving} disabled={!draft.title.trim() || (!placed && !draft.body.trim())} onClick={onSave}>Save</Button>
+        <Button loading={saving} disabled={Boolean(uploading) || !draft.title.trim() || (!placed && !draft.body.trim())} onClick={save}>Save</Button>
         <Button variant="subtle" onClick={onCancel}>Discard changes</Button>
+        {uploading && <span className="docsUpload" role="status">Uploading {uploading.name} <progress value={uploading.share} aria-label="Progress" /> {Math.floor(uploading.share * 100)} %</span>}
       </div>
     </div>
   );
@@ -98,7 +136,7 @@ export function DocsEditor({ slug, draft, placed = true, saving, onChange, onSav
 
 const STYLES = [{ value: '0', label: 'Text' }, { value: '2', label: 'Heading' }, { value: '3', label: 'Small heading' }, { value: '4', label: 'Smallest heading' }];
 
-function Tools({ editor, linking, onLinking, onImage }: { editor: Editor; linking: boolean; onLinking: (open: boolean) => void; onImage: () => void }) {
+function Tools({ editor, linking, onLinking, onImage, onFile }: { editor: Editor; linking: boolean; onLinking: (open: boolean) => void; onImage: () => void; onFile: () => void }) {
   const state = useEditorState({
     editor,
     selector: ({ editor: now }) => ({
@@ -126,6 +164,7 @@ function Tools({ editor, linking, onLinking, onImage }: { editor: Editor; linkin
     {tool('Note box', <IconInfoSquareRounded size={16} />, state.note, () => state.note ? run().lift('noteBox').run() : run().wrapIn('noteBox').run())}
     {tool('Table', <IconTable size={16} />, state.table, () => { if (!state.table) run().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(); })}
     {tool('Image', <IconPhoto size={16} />, false, onImage)}
+    {tool('File', <IconPaperclip size={16} />, false, onFile)}
     {state.table && <Menu position="bottom-start">
       <Menu.Target><Button size="compact-xs" variant="light">Change table</Button></Menu.Target>
       <Menu.Dropdown>

@@ -14,6 +14,7 @@ describe('docs', () => {
     '3. Run **/q sync** and `x`\n4. [Link](?view=docs&page=a)\n   1. *C*\n   2. D',
     ':::caution Title\nText\n\n- one\n- two\n:::\n\nAfter',
     'Run **/q ibc create &lt;Name&gt;** with `a|b` and [Quests](?view=docs&page=quests#start)',
+    '[Pack (2).zip](/api/docs/files/0a "42 MB") text',
     '```yaml\nmessage: <red>Hi\n\n:::note\n```'
   ])('pages stay as they are: %p', (text) => {
     expect(markdown.serialize(markdown.parse(text))).toBe(text);
@@ -52,5 +53,5 @@ test('without an account only the public page can be read', async () => {
   const docs = createDocs({ db: db as never, authenticate: async () => null, loadCatalog: async () => null });
   const get = async (path: string) => { const url = new URL(`https://h.de${path}`); const response = await docs.handle(new Request(url), url); return { status: response.status, text: await response.text() }; };
   expect(await get('/api/docs/public/grundlagen')).toEqual({ status: 200, text: '{"slug":"grundlagen","title":"A","body":"x"}' });
-  for (const path of ['/api/docs', '/api/docs/public/secret', '/api/docs/page/grundlagen', '/api/docs/page/secret', '/api/docs/search?q=y', '/docs/secret.md', `/api/docs/images/${'a'.repeat(32)}`]) expect((await get(path)).status).toBe(401);
+  for (const path of ['/api/docs', '/api/docs/public/secret', '/api/docs/page/grundlagen', '/api/docs/page/secret', '/api/docs/search?q=y', '/docs/secret.md', `/api/docs/images/${'a'.repeat(32)}`, `/api/docs/files/${'a'.repeat(32)}`]) expect((await get(path)).status).toBe(401);
 });

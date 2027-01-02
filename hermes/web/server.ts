@@ -84,6 +84,8 @@ const server = Bun.serve<{ pod?: string; target?: ControlServer; kubectl?: any; 
         return json({ error: 'WebSocket upgrade failed' }, 400);
       }
       if (docs.handles(url.pathname)) {
+        // Large files over a slow connection can pause for longer than the usual ten seconds.
+        if (url.pathname.startsWith('/api/docs/files/')) server.timeout(request, 120);
         return await docs.handle(request, url);
       }
       if (url.pathname.startsWith('/api/control')) {

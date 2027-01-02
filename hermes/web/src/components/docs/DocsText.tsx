@@ -2,7 +2,7 @@ import { useLayoutEffect, useMemo, useRef, type MouseEvent } from 'react';
 import { getSchema } from '@tiptap/core';
 import { MarkdownManager } from '@tiptap/markdown';
 import { DOMSerializer, Node } from '@tiptap/pm/model';
-import { docsTarget, headingId } from '../../model/docs';
+import { docsTarget, headingId, isFileLink } from '../../model/docs';
 import { useDocs } from './DocsContext';
 import { docsExtensions } from './extensions';
 import './docs.css';
@@ -52,6 +52,11 @@ export function DocsText({ body, anchor }: { body: string; anchor?: string }) {
       table.replaceWith(scroll);
       scroll.append(table);
     });
+    element.querySelectorAll('a').forEach((link) => {
+      if (!isFileLink(link.getAttribute('href') ?? '')) return;
+      link.download = '';
+      link.removeAttribute('target');
+    });
     element.querySelectorAll('pre').forEach((block) => {
       const copy = document.createElement('button');
       copy.type = 'button';
@@ -72,7 +77,7 @@ export function DocsText({ body, anchor }: { body: string; anchor?: string }) {
       return;
     }
     const href = clicked.closest('a')?.getAttribute('href');
-    if (!href || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (!href || isFileLink(href) || event.ctrlKey || event.metaKey || event.shiftKey) return;
     event.preventDefault();
     const target = docsTarget(href, window.location.origin);
     if (target?.kind === 'page') openPage(target.slug, target.anchor);

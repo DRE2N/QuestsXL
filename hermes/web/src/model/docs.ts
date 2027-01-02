@@ -1,3 +1,4 @@
+import { api, apiRaw } from '../api/client';
 import type { Catalog, ComponentEntry, EntryCategory } from '../api/types';
 import { freeId, idFromName } from './copyContent';
 
@@ -67,6 +68,30 @@ export type DocsTarget = { kind: 'page'; slug: string; anchor: string } | { kind
 export const pageLink = (slug: string, anchor = '') => `?view=docs&page=${slug}${anchor && `#${anchor}`}`;
 /** Everybody can read these without an account. The server has the same list. */
 export const PUBLIC_PAGES: ReadonlySet<string> = new Set(['grundlagen']);
+
+const FILES = '/api/docs/files/';
+export const isFileLink = (href: string) => href.startsWith(FILES);
+
+export function fileSize(bytes: number) {
+  const units = ['B', 'KB', 'MB', 'GB'];
+  const unit = bytes > 0 ? Math.min(units.length - 1, Math.floor(Math.log2(bytes) / 10)) : 0;
+  const value = bytes / 1024 ** unit;
+  return `${value.toLocaleString('en', { maximumFractionDigits: value < 10 && unit > 0 ? 1 : 0, useGrouping: false })} ${units[unit]}`;
+}
+
+/** The server takes pieces up to this size. */
+const FILE_PART = 4 * 1024 * 1024;
+
+/** Sends a file of any size and returns the address to download it. */
+export async function uploadFile(file: File, signal: AbortSignal, onProgress: (share: number) => void): Promise<string> {
+  const { id } = await api<{ id: string }>('/api/docs/files', { method: 'POST', body: JSON.stringify({ name: file.name, size: file.size }), signal });
+  for (let part = 0; part * FILE_PART < file.size; part++) {
+    const data = file.slice(part * FILE_PART, (part + 1) * FILE_PART);
+    await apiRaw(`${FILES}${id}/${part}`, { method: 'PUT', headers: { 'Content-Type': 'application/octet-stream' }, body: data, signal });
+    onProgress(Math.min(1, (part + 1) * FILE_PART / file.size));
+  }
+  return (await api<{ url: string }>(`${FILES}${id}`, { method: 'POST', signal })).url;
+}
 
 /** Without a path it leads to the list of that type. */
 export const contentLink = (type: string, path = '') => `?type=${encodeURIComponent(type)}${path && `&path=${encodeURIComponent(path)}`}`;

@@ -52,6 +52,10 @@ span.docsFold { cursor: default; }
 .docsText :is(ul, ol) { margin: 0 0 0.85em; padding-left: 1.6em; }
 .docsText li > p { margin: 0 0 0.25em; }
 .docsText a { color: var(--mantine-color-gold-3); text-underline-offset: 0.2em; }
+.docsText a[href^='/api/docs/files/'] { display: inline-block; max-width: 100%; margin: 2px 0; padding: 7px 14px 7px 11px; border: 1px solid var(--mantine-color-dark-4); border-radius: 6px; background: var(--mantine-color-dark-6); color: var(--mantine-color-dark-0); font-weight: 600; line-height: 1.4; text-decoration: none; }
+.docsText a[href^='/api/docs/files/']:hover { border-color: var(--mantine-color-gold-4); }
+.docsText a[href^='/api/docs/files/']::before { content: ''; display: inline-block; width: 18px; height: 18px; margin-right: 9px; background: var(--mantine-color-gold-3); mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23000' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2M7 11l5 5 5-5M12 4v12'/%3E%3C/svg%3E") center / contain no-repeat; vertical-align: -4px; }
+.docsText a[href^='/api/docs/files/'][title]::after { content: attr(title); margin-left: 10px; color: var(--mantine-color-dark-2); font-size: 0.87em; font-weight: 400; white-space: nowrap; }
 .docsText code, .docsComponent code { padding: 0.1em 0.35em; border-radius: 3px; background: var(--mantine-color-dark-6); font-family: var(--mantine-font-family-monospace); font-size: 0.88em; }
 .docsText pre, .docsExample { position: relative; margin: 0 0 1em; padding: 12px 14px; border-radius: 6px; background: var(--mantine-color-dark-9); font-family: var(--mantine-font-family-monospace); font-size: 13px; line-height: 1.55; overflow-x: auto; white-space: pre; overflow-wrap: normal; }
 .docsText pre code { padding: 0; background: none; font-size: inherit; }
@@ -103,7 +107,9 @@ span.docsFold { cursor: default; }
 .docsWriting .docsText:focus-visible { border-color: var(--mantine-color-gold-4); outline: none; }
 .docsEditor.small .docsWriting .docsText { min-height: 90px; padding: 10px 12px; }
 .docsEditor.small .docsTools { position: static; }
-.docsActions { display: flex; gap: 8px; }
+.docsActions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.docsUpload { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; color: var(--mantine-color-dark-1); font-size: 14px; }
+.docsUpload progress { width: 140px; accent-color: var(--mantine-color-gold-4); }
 .docsLinks { display: grid; gap: 2px; }
 .docsLinks button { display: flex; justify-content: space-between; gap: 12px; padding: 6px 10px; border: 0; border-radius: 4px; background: none; color: inherit; font: inherit; font-size: 14px; text-align: left; cursor: pointer; }
 .docsLinks button:hover { background: var(--mantine-color-dark-5); }
