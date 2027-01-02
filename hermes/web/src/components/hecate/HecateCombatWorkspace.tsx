@@ -37,6 +37,8 @@ const SECTIONS: Array<{ title: string; help: string; fields: Field[] }> = [
     help: 'Direction follows the held movement keys, backwards if none are held.',
     fields: [
       { path: ['dodge', 'evadeTicks'], label: 'Evade window (ticks)', help: 'Entity damage and negative effects are ignored for this long. 20 ticks = 1 second.', min: 1, max: 40 },
+      { path: ['dodge', 'skill', 'evadeTicks'], label: 'Evade window of dashes (ticks)', help: 'For skills that count as a dodge, such as Blade Dash of the Cutthroat.', min: 0, max: 40, fallback: 6 },
+      { path: ['dodge', 'skill', 'gapTicks'], label: 'Gap between dashes that evade (ticks)', help: 'Earlier dashes still move, but do not avoid hits.', min: 0, max: 400, fallback: 40 },
       { path: ['dodge', 'cooldownTicks'], label: 'Minimum gap (ticks)', help: 'Ticks between two dodges.', min: 0, max: 100 },
       { path: ['dodge', 'strength'], label: 'Speed', help: 'Horizontal speed of the roll.', min: 0, max: 3, decimal: true, step: 0.05 },
       { path: ['dodge', 'lift'], label: 'Lift', help: 'Upward speed when dodging from the ground.', min: 0, max: 1, decimal: true, step: 0.05 }
@@ -57,12 +59,31 @@ const SECTIONS: Array<{ title: string; help: string; fields: Field[] }> = [
     fields: [
       { path: ['pvp', 'damageMultiplier'], label: 'Damage multiplier', help: 'All damage is multiplied with this: weapon, skills, projectiles and bleeding. Healing during such a fight too. 1 changes nothing, lower makes fights longer.', min: 0.1, max: 2, decimal: true, step: 0.05, fallback: 0.6 }
     ]
+  },
+  {
+    title: 'Combat feel',
+    help: 'Help for melee skills, slow connections, and what combos give.',
+    fields: [
+      { path: ['feel', 'aimStep'], label: 'Step towards enemies (blocks)', help: 'Melee skills carry the player to an enemy just out of reach. Half of it against players.', min: 0, max: 3, decimal: true, step: 0.25, fallback: 1.5 },
+      { path: ['feel', 'aimTurnDegrees'], label: 'Turn of a blow (degrees)', help: 'How far a blow turns towards an enemy it would just miss. A third of it against players.', min: 0, max: 45, decimal: true, fallback: 15 },
+      { path: ['feel', 'rewindMillis'], label: 'Slow connections (ms)', help: 'Skills hit players where the attacker saw them, up to this far back. 0 turns it off.', min: 0, max: 300, step: 50, fallback: 150 },
+      { path: ['feel', 'windupDodgeCost'], label: 'Cooldown after a broken-off skill', help: 'Share that stays when a dodge ends a long windup. 1 = the whole cooldown.', min: 0, max: 1, decimal: true, step: 0.1, fallback: 0.5 },
+      { path: ['feel', 'finisherBonus'], label: 'Finisher bonus', help: 'Extra damage of finishers against enemies that are off balance. 0.3 = 30 %.', min: 0, max: 1, decimal: true, step: 0.05, fallback: 0.3 },
+      { path: ['feel', 'finisherBonusPlayers'], label: 'Finisher bonus against players', help: 'The same against players.', min: 0, max: 1, decimal: true, step: 0.05, fallback: 0.15 },
+      { path: ['feel', 'airHolds'], label: 'Hits in the air', help: 'How many hits hold an enemy up after a launch before it falls.', min: 0, max: 20, fallback: 6 },
+      { path: ['feel', 'airHoldsPlayers'], label: 'Hits in the air against players', help: 'The same for players.', min: 0, max: 20, fallback: 2 }
+    ]
   }
+];
+const FEEL_SWITCHES: Array<{ key: string; label: string }> = [
+  { key: 'hitStop', label: 'Strong hits hold both sides for a moment' },
+  { key: 'slowMotion', label: 'The strongest hits slow the picture for a moment' },
+  { key: 'confirmSounds', label: 'Attackers hear what their hit did' }
 ];
 const FIELDS = SECTIONS.flatMap((section) => section.fields);
 
 /**
- * Editor for plugins/Hecate/combat.yml: dodge, endurance, ultimates, combat flow and PVP damage. Mirrors CombatConfig.validate.
+ * Editor for plugins/Hecate/combat.yml: dodge, endurance, ultimates, combat flow, PVP damage and feel. Mirrors CombatConfig.validate.
  */
 export function HecateCombatWorkspace({ selectedPath, yaml, disabled, onYamlChange }: { selectedPath: string; yaml: string; disabled: boolean; onYamlChange: (yaml: string) => void }) {
   const parsed = useMemo(() => parseYaml(yaml), [yaml]);
@@ -83,7 +104,7 @@ export function HecateCombatWorkspace({ selectedPath, yaml, disabled, onYamlChan
         <Group justify="space-between" mb="md">
           <Box>
             <Title order={2}>{selectedPath || 'combat.yml'}</Title>
-            <Text c="dimmed" size="sm">Dodge, endurance, ultimates, combat flow and PVP damage</Text>
+            <Text c="dimmed" size="sm">Dodge, endurance, ultimates, combat flow, PVP damage and feel</Text>
           </Box>
           <Group gap="xs">
             <Badge variant="outline">Hecate</Badge>
@@ -112,6 +133,7 @@ export function HecateCombatWorkspace({ selectedPath, yaml, disabled, onYamlChan
                     {key === 'STRAFE' && <Switch label="Double-tap S dodges backwards by default" checked={data.dodge?.back !== false} disabled={disabled} onChange={(event) => setIn(['dodge', 'back'], event.currentTarget.checked)} />}
                     <Switch label="Stun or fear interrupts an ultimate windup" checked={data.ultimate?.interruptOnHardCC !== false} disabled={disabled} onChange={(event) => setIn(['ultimate', 'interruptOnHardCC'], event.currentTarget.checked)} />
                     <Switch label="A dodge or dash skill readies the next weapon hit" checked={data.flow?.swingCancel !== false} disabled={disabled} onChange={(event) => setIn(['flow', 'swingCancel'], event.currentTarget.checked)} />
+                    {FEEL_SWITCHES.map((item) => <Switch key={item.key} label={item.label} checked={data.feel?.[item.key] !== false} disabled={disabled} onChange={(event) => setIn(['feel', item.key], event.currentTarget.checked)} />)}
                   </Stack>
                 </Paper>
                 {SECTIONS.map((section) => (
@@ -160,6 +182,10 @@ function validate(data: Data): string[] {
   const swingCancel = data.flow?.swingCancel;
   if (swingCancel !== undefined && typeof swingCancel !== 'boolean') hints.push('flow.swingCancel must be true or false.');
   if (data.pvp !== undefined && (!data.pvp || typeof data.pvp !== 'object' || Array.isArray(data.pvp))) hints.push("'pvp' must be a section.");
+  if (data.feel !== undefined && (!data.feel || typeof data.feel !== 'object' || Array.isArray(data.feel))) hints.push("'feel' must be a section.");
+  for (const { key } of FEEL_SWITCHES) {
+    if (data.feel?.[key] !== undefined && typeof data.feel[key] !== 'boolean') hints.push(`feel.${key} must be true or false.`);
+  }
   for (const field of FIELDS) {
     const path = field.path.join('.');
     const raw = get(data, field.path);

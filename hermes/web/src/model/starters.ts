@@ -162,7 +162,8 @@ export function starterYaml(type: string, path: string, catalog: Catalog) {
     return stringify({
       dodge: { enabled: true, key: 'SNEAK', doubleTapMillis: 300, endurance: { max: 100, regenPerSecond: 6 }, cost: 50, evadeTicks: 12, cooldownTicks: 8, strength: 1, lift: 0.2 },
       ultimate: { windupTicks: 10, cooldownSeconds: 60, telegraphRadius: 32, interruptOnHardCC: true },
-      flow: { inputBufferMillis: 250, swingCancel: true, swingCancelGapTicks: 40, swingCancelWindowTicks: 20 }
+      flow: { inputBufferMillis: 250, swingCancel: true, swingCancelGapTicks: 40, swingCancelWindowTicks: 20 },
+      feel: { hitStop: true, slowMotion: true, confirmSounds: true, aimStep: 1.5, aimTurnDegrees: 15, rewindMillis: 150, windupDodgeCost: 0.5, finisherBonus: 0.3, finisherBonusPlayers: 0.15, airHolds: 6, airHoldsPlayers: 2 }
     });
   }
   if (type === 'factionsEconomy') {
